@@ -9,6 +9,9 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
 type Push = { title: string; body: string; data: Record<string, string>; tag?: string; image?: string; channel?: string };
 
+const STUDENT_APP = "com.campusos.app";
+const BUSINESS_APP = "com.campusos.business";
+
 // Flip to true once phones run the app version that creates the new channels (1.2.0+).
 // Before that, a channel the phone does not know falls back to a quiet default.
 const USE_NEW_CHANNELS = false;
@@ -140,6 +143,7 @@ Deno.serve(async (req) => {
 
   let users: string[] = [];
   let push: Push | null = null;
+  let apps: string[] | null = null; // which app(s) should get it (null = any)
 
   if (kind === "test" && test_token) {
     const result = await sendAll([test_token], { title: "CampusOS", body: "Push test", data: {} }).catch((e) => ({
@@ -151,18 +155,24 @@ Deno.serve(async (req) => {
   if (kind === "notification" && id) {
     const { data: n } = await admin
       .from("notifications")
-      .select("user_id, title, body, link, category, image_url, group_key")
+      .select("user_id, title, body, link, category, image_url, group_key, app_audience, priority, data")
       .eq("id", id)
       .maybeSingle();
     if (!n) return Response.json({ skipped: "not_found" });
     users = [n.user_id];
+    const extra: Record<string, string> = {};
+    for (const [k, v] of Object.entries((n.data ?? {}) as Record<string, unknown>)) extra[k] = typeof v === "string" ? v : JSON.stringify(v);
+    const forBusiness = n.app_audience === "business";
+    if (forBusiness) apps = [BUSINESS_APP];
+    else if (n.app_audience === "student") apps = [STUDENT_APP];
     push = {
       title: n.title || "CampusOS",
       body: n.body || "",
-      data: { link: n.link || "/notifications", notification_id: id, category: n.category || "general" },
+      data: { ...extra, link: n.link || "/notifications", notification_id: id, category: n.category || "general", priority: n.priority || "normal" },
       tag: n.group_key || undefined,
       image: n.image_url || undefined,
-      channel: channelFor(n.category),
+      // The Business app creates its own channels, so it can always use the loud one.
+      channel: forBusiness ? (n.priority === "alert" ? "campusos_alert" : "campusos_business") : channelFor(n.category),
     };
   } else if (kind === "message" && id) {
     const { data: m } = await admin
@@ -202,7 +212,11 @@ Deno.serve(async (req) => {
 
   if (!push || !users.length) return Response.json({ skipped: "nothing_to_send" });
 
-  const { data: tokens } = await admin.rpc("push_tokens_for", { p_users: users });
+  let { data: tokens } = await admin.rpc("push_tokens_for", { p_users: users, p_apps: apps });
+  // Nobody has the right app yet (for example no Business app installed): use any phone they have.
+  if (apps && !((tokens as string[] | null) ?? []).length) {
+    ({ data: tokens } = await admin.rpc("push_tokens_for", { p_users: users, p_apps: null }));
+  }
   const list = (tokens as string[] | null) ?? [];
   if (!list.length) return Response.json({ skipped: "no_tokens" });
 
