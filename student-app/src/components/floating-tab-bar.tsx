@@ -10,13 +10,20 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStudentKind } from "@/src/lib/student-kind";
-import { useTenancy } from "@/src/lib/tenancy";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 type TabRoute = { key: string; name: string; params?: object };
 type TabBarProps = {
   state: { index: number; routes: TabRoute[] };
+};
+
+const CHAT_TAB = {
+  name: "inbox",
+  label: "Chat",
+  href: "/(tabs)/inbox",
+  active: "chatbubble" as const,
+  idle: "chatbubble-outline" as const,
 };
 
 const PRIMARY_TABS = [
@@ -28,11 +35,11 @@ const PRIMARY_TABS = [
     idle: "home-outline" as const,
   },
   {
-    name: "housing",
-    label: "Housing",
-    href: "/(tabs)/housing",
-    active: "business" as const,
-    idle: "business-outline" as const,
+    name: "community",
+    label: "Community",
+    href: "/(tabs)/community",
+    active: "people" as const,
+    idle: "people-outline" as const,
   },
   {
     name: "marketplace",
@@ -48,6 +55,7 @@ const PRIMARY_TABS = [
     active: "sparkles" as const,
     idle: "sparkles-outline" as const,
   },
+  CHAT_TAB,
 ];
 
 const MORE_MENU = [
@@ -62,14 +70,14 @@ const MORE_MENU = [
     icon: "settings-outline" as const,
   },
   {
-    title: "AI study",
-    href: "/study/ai",
-    icon: "sparkles-outline" as const,
+    title: "Housing",
+    href: "/(tabs)/housing",
+    icon: "business-outline" as const,
   },
   {
-    title: "Chat",
-    href: "/(tabs)/inbox",
-    icon: "chatbubble-outline" as const,
+    title: "My study notes",
+    href: "/study/notes",
+    icon: "document-text-outline" as const,
   },
   {
     title: "Classes",
@@ -96,25 +104,20 @@ const EXAM_MORE_MENU = [
   { title: "Settings", href: "/settings", icon: "settings-outline" as const },
   { title: "Exam goals", href: "/exam-goals", icon: "flag-outline" as const },
   { title: "AI tutor", href: "/study/ai", icon: "sparkles-outline" as const },
+  { title: "Housing", href: "/(tabs)/housing", icon: "business-outline" as const },
+  { title: "My study notes", href: "/study/notes", icon: "document-text-outline" as const },
   { title: "Past Questions", href: "/study/past-questions", icon: "document-text-outline" as const },
-  { title: "Chat", href: "/(tabs)/inbox", icon: "chatbubble-outline" as const },
 ];
 
 export function FloatingTabBar({ state }: TabBarProps) {
   const colors = useTheme();
   const { isExamPrep } = useStudentKind();
-  // Exam candidates browse housing and the market around the school they want. The AI tab makes
-  // way for the Study hub (the AI tutor stays in the menu and on Home).
-  const { hasActiveHome } = useTenancy();
-  // Once a student has collected a house, the Housing tab makes way: their apartment lives in
-  // Settings, and "Find new house" still reaches the marketplace from there.
-  const basePrimary = hasActiveHome ? PRIMARY_TABS.filter((t) => t.name !== "housing") : PRIMARY_TABS;
+  // Exam candidates get the Study hub in place of the AI tab (the AI tutor stays in the menu and on Home).
+  // Housing now lives inside the Market tab.
   const primaryTabs = isExamPrep
     ? PRIMARY_TABS.map((t) => (t.name === "ai" ? EXAM_STUDY_TAB : t))
-    : basePrimary;
-  const primaryNames = isExamPrep
-    ? new Set(["index", "housing", "marketplace", "study"])
-    : new Set(primaryTabs.map((t) => t.name));
+    : PRIMARY_TABS;
+  const primaryNames = new Set(primaryTabs.map((t) => t.name));
   const moreMenu = isExamPrep ? EXAM_MORE_MENU : MORE_MENU;
   const insets = useSafeAreaInsets();
   const segments = useSegments();
@@ -275,8 +278,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    width: "78%",
-    maxWidth: 340,
+    width: "90%",
+    maxWidth: 400,
     minHeight: 66,
     borderRadius: radii.pill,
     paddingHorizontal: 8,

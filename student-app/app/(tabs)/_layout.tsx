@@ -71,12 +71,13 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="housing" options={{ title: "Housing" }} />
+      <Tabs.Screen name="community" options={{ title: "Community" }} />
       <Tabs.Screen name="marketplace" options={{ title: "Market" }} />
       <Tabs.Screen name="ai" options={{ title: "AI Study" }} />
       {/* Keep study/inbox/profile as real tabs (no href:null). Expo Router 58
           redirects hidden tabs back to Home when focused. FloatingTabBar still
-          only highlights the four primary icons. */}
+          only highlights the five primary icons. */}
+      <Tabs.Screen name="housing" options={{ title: "Housing" }} />
       <Tabs.Screen name="study" options={{ title: "Study" }} />
       <Tabs.Screen name="inbox" options={{ title: "Chat" }} />
       <Tabs.Screen name="profile" options={{ title: "Profile" }} />

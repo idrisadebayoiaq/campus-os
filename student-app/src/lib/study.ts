@@ -17,7 +17,8 @@ export type StudyToolKey =
   | "ai"
   | "groups"
   | "tutors"
-  | "insights";
+  | "insights"
+  | "notes";
 
 export type StudyTool = {
   href: StudyToolKey;
@@ -45,6 +46,7 @@ export const STUDY_TOOLS: StudyTool[] = [
   { href: "ai", title: "AI Tutor", body: "Ask study questions", icon: "sparkles-outline", offline: false },
   { href: "groups", title: "Study groups", body: "Organise your circles", icon: "people-outline", offline: true },
   { href: "tutors", title: "Tutors", body: "Keep tutor contacts", icon: "school-outline", offline: true },
+  { href: "notes", title: "AI study notes", body: "Summaries, flashcards and questions from your notes", icon: "sparkles-outline", offline: false },
   { href: "insights", title: "Insights", body: "Study time and trends", icon: "analytics-outline", offline: true },
 ];
 

@@ -594,7 +594,7 @@ begin
   sub_id := gen_random_uuid();
   if v_price > 0 then
     if not public.setting_bool('wallet_enabled', true) then raise exception 'The wallet is not available right now'; end if;
-    pin := public._pin_attempt(me, p_pin);
+    pin := case when p_pin is null then jsonb_build_object('ok', true) else public._pin_attempt(me, p_pin) end;
     if not coalesce((pin ->> 'ok')::boolean, false) then
       raise exception '%', case pin ->> 'reason'
         when 'no_pin' then 'Set your payment password first'

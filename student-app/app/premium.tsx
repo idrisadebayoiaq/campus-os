@@ -8,6 +8,7 @@ import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify } from "@/src/lib/feedback";
 import { callPaystack } from "@/src/lib/payments";
+import { usePayAuth } from "@/src/lib/pay-auth";
 import { PAY_RETURN_URL, usePaySheet } from "@/src/lib/pay-sheet";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -51,6 +52,7 @@ export default function PremiumScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<"card" | "wallet" | "renew" | null>(null);
   const { payByCard } = usePaySheet();
+  const { confirm } = usePayAuth();
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -96,11 +98,18 @@ export default function PremiumScreen() {
 
   async function payFromWallet() {
     if (!state) return;
+    const ok = await new Promise<boolean>((resolve) =>
+      notify("Pay from wallet?", `CampusOS Premium: ${formatNaira(price)} for 1 month\n\nBalance now: ${formatNaira(balance)}\nBalance after: ${formatNaira(balance - price)}`, [
+        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+        { text: "Pay", onPress: () => resolve(true) },
+      ]),
+    );
+    if (!ok || !(await confirm(`Pay ${formatNaira(price)} for Premium`))) return;
     setBusy("wallet");
     const { error } = await supabase.rpc("subscribe_premium");
     setBusy(null);
     if (error) notify("Couldn't activate Premium", error.message, undefined, { tone: "danger" });
-    else notify("Premium is active", "Paid from your wallet.", undefined, { tone: "success" });
+    else notify("Premium is active", `Paid from your wallet. Balance ${formatNaira(balance - price)}.`, undefined, { tone: "success" });
     void load();
   }
 

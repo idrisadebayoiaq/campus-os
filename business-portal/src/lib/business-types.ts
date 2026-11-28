@@ -19,6 +19,11 @@ export const BUSINESS_TYPES = [
     title: "Marketplace seller",
     description: "Commercial sellers of used goods and campus essentials.",
   },
+  {
+    key: "tutor",
+    title: "Tutor / teacher",
+    description: "Run rooms with live classes, files, quizzes and debates. Free or paid, and you keep 100% of what students pay.",
+  },
 ] as const;
 
 export type BusinessTypeKey = (typeof BUSINESS_TYPES)[number]["key"];

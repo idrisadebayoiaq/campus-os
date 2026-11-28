@@ -1,7 +1,7 @@
 import type { Ionicons } from "@expo/vector-icons";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type TxType = "funding" | "purchase" | "refund" | "sale" | "withdrawal" | "other";
+export type TxType = "funding" | "purchase" | "transfer" | "refund" | "sale" | "withdrawal" | "other";
 
 export type Tx = {
   id: string;
@@ -18,6 +18,7 @@ export const TYPE_FILTERS: { value: "all" | TxType; label: string }[] = [
   { value: "all", label: "All" },
   { value: "funding", label: "Funding" },
   { value: "purchase", label: "Purchases" },
+  { value: "transfer", label: "Transfers" },
   { value: "refund", label: "Refunds" },
   { value: "sale", label: "Sales" },
   { value: "withdrawal", label: "Withdrawals" },
@@ -26,6 +27,7 @@ export const TYPE_FILTERS: { value: "all" | TxType; label: string }[] = [
 export const TYPE_ICON: Record<TxType, keyof typeof Ionicons.glyphMap> = {
   funding: "arrow-down-circle-outline",
   purchase: "bag-handle-outline",
+  transfer: "paper-plane-outline",
   refund: "return-down-back-outline",
   sale: "pricetag-outline",
   withdrawal: "arrow-up-circle-outline",

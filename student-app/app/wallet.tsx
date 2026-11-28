@@ -14,6 +14,7 @@ import { usePayAuth, useWalletGate, WalletLocked } from "@/src/lib/pay-auth";
 import { PAY_RETURN_URL, usePaySheet } from "@/src/lib/pay-sheet";
 import { supabase } from "@/src/lib/supabase";
 import { loadTransactions, type Tx } from "@/src/lib/transactions";
+import { loadWalletAccount, type WalletAccount } from "@/src/lib/wallet";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 type Quote = { credit: number; fee: number; total: number };
@@ -46,6 +47,7 @@ export default function WalletScreen() {
   const [name, setName] = useState("Student");
   const [card, setCard] = useState<LinkedCard>(null);
   const [seller, setSeller] = useState<Seller | null>(null);
+  const [account, setAccount] = useState<WalletAccount | null>(null);
   const [recent, setRecent] = useState<Tx[]>([]);
   const [page, setPage] = useState(0);
   const [info, setInfo] = useState<Info>({ enabled: true, min: 500, max: 100000, cap: 200000 });
@@ -64,14 +66,16 @@ export default function WalletScreen() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [w, profile, s, cardRes, sellerRes, tx] = await Promise.all([
+    const [w, profile, s, cardRes, sellerRes, tx, acc] = await Promise.all([
       supabase.from("wallets").select("balance, status").eq("user_id", user.id).maybeSingle(),
       supabase.from("profiles").select("first_name, last_name, preferred_name, full_name").eq("id", user.id).maybeSingle(),
       callPaystack(supabase, { action: "status" }),
       supabase.rpc("my_wallet_card"),
       supabase.rpc("my_seller_summary"),
       loadTransactions(supabase, { limit: 5 }),
+      loadWalletAccount(),
     ]);
+    setAccount(acc);
     const p = profile.data;
     const legal = [p?.first_name, p?.last_name].filter(Boolean).join(" ").trim();
     setName(legal || p?.full_name?.trim() || p?.preferred_name?.trim() || "Student");
@@ -196,7 +200,7 @@ export default function WalletScreen() {
           style={{ height: WALLET_CARD_HEIGHT }}
         >
           <View style={{ width: cardWidth }}>
-            <DebitCard name={name} balance={balance} card={card} frozen={frozen} />
+            <DebitCard name={name} balance={balance} card={card} frozen={frozen} account={account?.account_number} onAccount={() => router.push("/wallet-account")} />
           </View>
           {showSeller && seller ? (
             <View style={{ width: cardWidth }}>
@@ -224,6 +228,7 @@ export default function WalletScreen() {
 
       <View style={styles.actions}>
         <Action icon="add-circle-outline" label="Add money" active={showTopUp} onPress={() => setShowTopUp((v) => !v)} />
+        <Action icon="paper-plane-outline" label="Send" onPress={() => router.push(account?.account_number ? "/transfer" : "/wallet-account")} />
         <Action icon="receipt-outline" label="History" onPress={() => router.push("/transactions")} />
         <Action icon="bag-handle-outline" label="Purchases" onPress={() => router.push("/market-orders")} />
         <Action icon="diamond-outline" label="Premium" onPress={() => router.push("/premium")} />
@@ -252,7 +257,7 @@ export default function WalletScreen() {
             loading={busy}
           />
           <AppText size={12} muted>
-            The card fee is shown before you pay. Wallet money can only be spent inside CampusOS. It can't be withdrawn or sent to others.
+            The card fee is shown before you pay. Wallet money is spent inside CampusOS and can be sent to other verified students' OS Wallet accounts. It can't be sent to a bank.
           </AppText>
         </Section>
       ) : null}
@@ -283,6 +288,7 @@ export default function WalletScreen() {
       <Section title="More">
         <Group>
           <ListRow icon="bag-handle-outline" title="Purchases & sales" subtitle="Marketplace orders, handovers and disputes" onPress={() => router.push("/market-orders")} />
+          <ListRow icon="keypad-outline" title="My account number" subtitle={account?.account_number ? "OS Wallet · share it to receive money" : "Generate one to send and receive money"} onPress={() => router.push("/wallet-account")} />
           <ListRow icon="receipt-outline" title="Payment requests" subtitle="Rent, deposits and fees sent to you" onPress={() => router.push("/payments")} />
           <ListRow icon="cash-outline" title="Earnings & bank account" subtitle="Your sales money and where it is paid" onPress={() => router.push("/earnings")} />
           <ListRow icon="lock-closed-outline" title="Payment password & fingerprint" subtitle="Protect your wallet and payments" onPress={() => router.push("/payment-security")} />

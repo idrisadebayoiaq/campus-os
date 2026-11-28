@@ -8,6 +8,11 @@ const PUBLIC_PATHS = [
   "/privacy",
   "/terms",
   "/download",
+  "/teach",
+  "/schools",
+  "/p",
+  "/r",
+  "/u",
 ];
 
 function isPublicPath(pathname: string) {

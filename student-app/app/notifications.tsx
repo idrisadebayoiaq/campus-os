@@ -47,6 +47,9 @@ function iconFor(n: NotificationRow): keyof typeof Ionicons.glyphMap {
   if (link.startsWith("/support")) return "headset-outline";
   if (link.startsWith("/roles")) return "ribbon-outline";
   if (link.startsWith("/study/assignments")) return "document-text-outline";
+  if (link.startsWith("/rooms")) return "people-circle-outline";
+  if (link.startsWith("/post") || link.startsWith("/hashtag")) return "chatbubble-ellipses-outline";
+  if (link.startsWith("/people") || link.startsWith("/inbox/requests")) return "person-add-outline";
   if (link.startsWith("/study")) return "school-outline";
   return "notifications-outline";
 }
@@ -87,6 +90,7 @@ export default function NotificationsScreen() {
       .from("notifications")
       .select("id, title, body, link, is_read, created_at, category")
       .eq("user_id", user.id)
+      .in("app_audience", ["student", "all"])
       .order("created_at", { ascending: false })
       .limit(100);
     if (qErr) setError(qErr.message);

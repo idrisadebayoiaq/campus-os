@@ -1,7 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { Pressable, StyleSheet, View } from "react-native";
 import { AppText } from "@/src/components/ui";
+import { toast } from "@/src/lib/feedback";
 import { maskNaira, usePayAuth } from "@/src/lib/pay-auth";
+import { formatAccount, OS_BANK } from "@/src/lib/wallet";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 export const WALLET_CARD_HEIGHT = 208;
@@ -27,21 +30,31 @@ function Brand({ brand }: { brand: string | null | undefined }) {
   );
 }
 
-/** The wallet drawn as a debit card: name, last 4 digits of the linked card, balance. */
+/** The wallet drawn as a debit card: name, OS Wallet account number, balance. */
 export function DebitCard({
   name,
   balance,
   card,
   frozen,
+  account,
+  onAccount,
 }: {
   name: string;
   balance: number;
   card: LinkedCard;
   frozen?: boolean;
+  account?: string | null;
+  onAccount?: () => void;
 }) {
   const colors = useTheme();
   const { hidden, toggleHidden } = usePayAuth();
-  const digits = card?.last4 ? card.last4 : "••••";
+
+  async function copyAccount() {
+    if (!account) return;
+    await Clipboard.setStringAsync(account);
+    toast.success("Account number copied");
+  }
+
   return (
     <View style={[styles.card, { backgroundColor: colors.heroBg }]}>
       <View style={[styles.circle, { width: 230, height: 230, right: -70, top: -90, backgroundColor: "rgba(171,159,242,0.28)" }]} />
@@ -85,10 +98,31 @@ export function DebitCard({
         </View>
       </View>
 
-      <AppText size={19} weight="600" style={{ color: colors.heroFg, letterSpacing: 2.5 }}>
-        {"••••  ••••  ••••  "}
-        {digits}
-      </AppText>
+      {account ? (
+        <Pressable onPress={() => void copyAccount()} onLongPress={onAccount} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 10 }} accessibilityLabel="Copy account number">
+          <View>
+            <AppText size={9} weight="700" style={{ color: colors.heroMuted, letterSpacing: 1 }}>
+              {OS_BANK.toUpperCase()} · ACCOUNT NUMBER
+            </AppText>
+            <AppText size={20} weight="600" style={{ color: colors.heroFg, letterSpacing: 2.5 }}>
+              {formatAccount(account)}
+            </AppText>
+          </View>
+          <Ionicons name="copy-outline" size={16} color={colors.heroMuted} />
+        </Pressable>
+      ) : (
+        <Pressable
+          onPress={onAccount}
+          style={({ pressed }) => [styles.generate, { opacity: pressed ? 0.8 : 1 }]}
+          accessibilityLabel="Generate account number"
+        >
+          <Ionicons name="keypad-outline" size={16} color={colors.heroFg} />
+          <AppText size={14} weight="700" style={{ color: colors.heroFg }}>
+            Generate account number
+          </AppText>
+          <Ionicons name="chevron-forward" size={16} color={colors.heroMuted} />
+        </Pressable>
+      )}
 
       <View style={[styles.row, { alignItems: "flex-end" }]}>
         <View style={{ flex: 1, gap: 1 }}>
@@ -209,6 +243,16 @@ const styles = StyleSheet.create({
   chipLineH: { position: "absolute", left: 0, right: 0, top: 14, height: 1.5, backgroundColor: "rgba(0,0,0,0.25)" },
   chipLineV: { position: "absolute", top: 0, bottom: 0, left: 19, width: 1.5, backgroundColor: "rgba(0,0,0,0.25)" },
   mc: { width: 26, height: 26, borderRadius: 13 },
+  generate: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: "rgba(255,255,255,0.14)",
+  },
   badge: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   action: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, height: 42, borderRadius: 999 },
 });

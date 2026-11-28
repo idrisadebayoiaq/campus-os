@@ -82,6 +82,11 @@ function RootNavigator() {
         <Stack.Screen name="support-new" options={{ headerShown: false }} />
         <Stack.Screen name="orders" options={{ headerShown: false }} />
         <Stack.Screen name="wallet" options={{ headerShown: false }} />
+        <Stack.Screen name="wallet-account" options={{ headerShown: false }} />
+        <Stack.Screen name="transfer/index" options={{ headerShown: false }} />
+        <Stack.Screen name="transfer/confirm" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="sell" options={{ headerShown: false }} />
+        <Stack.Screen name="my-listings" options={{ headerShown: false }} />
         <Stack.Screen name="premium" options={{ headerShown: false }} />
         <Stack.Screen name="exam-goals" options={{ headerShown: false }} />
         <Stack.Screen name="transactions" options={{ headerShown: false }} />
@@ -115,6 +120,16 @@ function RootNavigator() {
         <Stack.Screen name="inbox/ai-profile" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/ai-avatar" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/info" options={{ headerShown: false }} />
+        <Stack.Screen name="inbox/requests" options={{ headerShown: false }} />
+        <Stack.Screen name="rooms/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="rooms/quiz/[id]" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="rooms/debate/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="compose" options={{ headerShown: false, presentation: "modal" }} />
+        <Stack.Screen name="post/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="hashtag/[tag]" options={{ headerShown: false }} />
+        <Stack.Screen name="people/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="people/me" options={{ headerShown: false }} />
+        <Stack.Screen name="people/handle/[handle]" options={{ headerShown: false }} />
         <Stack.Screen name="lecturer" options={{ headerShown: false }} />
         <Stack.Screen
           name="housing/[id]"

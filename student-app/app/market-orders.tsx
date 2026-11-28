@@ -58,7 +58,7 @@ function statusLine(o: Order, buying: boolean) {
       if (o.cancel_requested_by === "buyer") return buying ? "Cancel requested" : "Buyer wants to cancel";
       return `Handover by ${when(o.handover_by)}`;
     case "seller_confirmed":
-      return buying ? `Confirm before ${when(o.release_at)}` : `Pays out ${when(o.release_at)}`;
+      return buying ? "Give the seller your code when you get the item" : "Ask the buyer for their code";
     case "completed":
       return buying ? "Seller paid" : "Paid to you";
     case "cancelled":
@@ -154,7 +154,7 @@ export default function MarketOrdersScreen() {
 
   function submitPanel(o: Order) {
     if (!panel) return;
-    if (panel.mode === "handover") return run(o.id, "market_seller_confirm", { p_order: o.id, p_code: text.trim(), p_photo: photo }, "Handover confirmed");
+    if (panel.mode === "handover") return run(o.id, "market_seller_confirm", { p_order: o.id, p_code: text.trim(), p_photo: photo }, "Order completed. Your money is in Earnings.");
     if (panel.mode === "confirm") return run(o.id, "market_buyer_confirm", { p_order: o.id, p_photo: photo }, "Seller paid");
     if (panel.mode === "dispute") return run(o.id, "market_open_dispute", { p_order: o.id, p_reason: text.trim(), p_photo: photo }, "Problem reported");
     return run(o.id, "market_buyer_cancel", { p_order: o.id, p_note: text.trim() || null }, "Cancel requested");
@@ -259,7 +259,7 @@ function OrderCard({
     if (o.status === "accepted" && o.cancel_requested_by === "buyer") {
       actions.push({ key: "s3", title: "Agree to cancel", onPress: () => run("market_cancel_respond", { ...args, p_agree: true }, "Cancelled") });
       actions.push({ key: "s4", title: "Refuse", variant: "secondary", onPress: () => run("market_cancel_respond", { ...args, p_agree: false }) });
-    } else if (o.status === "accepted") actions.push({ key: "s2", title: "Hand over", onPress: () => open("handover") });
+    } else if (o.status === "accepted" || o.status === "seller_confirmed") actions.push({ key: "s2", title: "Enter buyer's code", onPress: () => open("handover") });
     if (o.status === "awaiting_seller" || o.status === "accepted")
       actions.push({ key: "s5", title: "Decline", variant: "danger", onPress: () => confirmRun("Decline and refund the buyer?", "Decline", "market_decline", args, "Declined") });
   }
@@ -296,7 +296,7 @@ function OrderCard({
             {code}
           </AppText>
           <AppText size={11} style={{ color: colors.heroMuted }}>
-            Share only after you have the item
+            Give this to the seller only when you have the item. It completes the order.
           </AppText>
         </View>
       ) : null}
@@ -315,7 +315,7 @@ function OrderCard({
       {p ? (
         <View style={[styles.panel, { borderColor: colors.border }]}>
           <AppText weight="700">
-            {p.mode === "handover" ? "Confirm handover" : p.mode === "confirm" ? "Confirm you got it" : p.mode === "dispute" ? "Report a problem" : "Ask to cancel"}
+            {p.mode === "handover" ? "Enter the buyer's code to complete" : p.mode === "confirm" ? "Confirm you got it" : p.mode === "dispute" ? "Report a problem" : "Ask to cancel"}
           </AppText>
           {p.mode !== "confirm" ? (
             <Input
@@ -331,7 +331,7 @@ function OrderCard({
             <Pressable onPress={onPhoto} style={[styles.photoBtn, { borderColor: colors.border, backgroundColor: colors.bg }]}>
               <Ionicons name={photo ? "checkmark-circle" : "camera-outline"} size={20} color={photo ? colors.success : colors.fg} />
               <AppText weight="600" size={14}>
-                {photo ? "Photo added" : p.mode === "dispute" ? "Add photo (optional)" : "Add photo"}
+                {photo ? "Photo added" : p.mode === "confirm" ? "Add photo" : "Add photo (optional)"}
               </AppText>
             </Pressable>
           ) : null}
@@ -340,7 +340,7 @@ function OrderCard({
             <Button
               compact
               variant={p.mode === "dispute" ? "danger" : "primary"}
-              title={p.mode === "confirm" ? "Release payment" : p.mode === "dispute" ? "Report" : "Send"}
+              title={p.mode === "confirm" ? "Release payment" : p.mode === "dispute" ? "Report" : p.mode === "handover" ? "Complete order" : "Send"}
               onPress={onSubmit}
               loading={busy}
               style={{ flex: 1 }}

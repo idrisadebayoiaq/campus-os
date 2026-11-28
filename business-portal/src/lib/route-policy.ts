@@ -1,6 +1,7 @@
 import type { Persona } from "@/lib/persona";
 
 const BUSINESS: Persona[] = ["housing", "restaurant", "service", "seller"];
+const ANY_BUSINESS: Persona[] = [...BUSINESS, "tutor"];
 
 /**
  * Which kinds of account may open which part of the portal.
@@ -20,22 +21,24 @@ const POLICY: { prefix: string; allow: Persona[] }[] = [
   { prefix: "/listings/deals", allow: ["restaurant"] },
   { prefix: "/listings/delivery", allow: ["restaurant"] },
   { prefix: "/listings/enquiries", allow: ["housing", "service", "seller"] },
-  { prefix: "/team", allow: BUSINESS },
+  { prefix: "/rooms", allow: ["tutor", "admin"] },
+  { prefix: "/earnings", allow: ["tutor"] },
+  { prefix: "/team", allow: ANY_BUSINESS },
   { prefix: "/insights", allow: BUSINESS },
   { prefix: "/tenancies", allow: ["housing"] },
   { prefix: "/reviews", allow: BUSINESS },
   { prefix: "/boosts", allow: BUSINESS },
   { prefix: "/listings/market", allow: ["service", "seller"] },
   { prefix: "/listings", allow: BUSINESS },
-  { prefix: "/billing", allow: BUSINESS },
-  { prefix: "/plan", allow: BUSINESS },
-  { prefix: "/payouts", allow: BUSINESS },
+  { prefix: "/billing", allow: ANY_BUSINESS },
+  { prefix: "/plan", allow: ANY_BUSINESS },
+  { prefix: "/payouts", allow: ANY_BUSINESS },
   { prefix: "/requests", allow: ["housing", "service"] },
-  { prefix: "/setup", allow: [...BUSINESS, "admin"] },
-  { prefix: "/applications", allow: [...BUSINESS, "applicant", "admin"] },
+  { prefix: "/setup", allow: [...ANY_BUSINESS, "admin"] },
+  { prefix: "/applications", allow: [...ANY_BUSINESS, "applicant", "admin"] },
   { prefix: "/apply/lecturer", allow: ["applicant", "lecturer"] },
   { prefix: "/apply", allow: ["applicant"] },
-  { prefix: "/inbox", allow: [...BUSINESS, "lecturer", "school", "admin"] },
+  { prefix: "/inbox", allow: [...ANY_BUSINESS, "lecturer", "school", "admin"] },
 ];
 
 /** Returns the allowed personas for a path, or null when any signed-in user may open it. */

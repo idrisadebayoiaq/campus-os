@@ -30,3 +30,12 @@ export const PORTAL_URL = process.env.NEXT_PUBLIC_PORTAL_URL?.trim() || "";
 
 export const PLAY_STORE_READY = PLAY_STORE_HREF.length > 0;
 export const APP_STORE_READY = APP_STORE_HREF.length > 0;
+
+/**
+ * CampusOS Business (the app for tutors, restaurants, landlords and sellers).
+ * Fill these in when the Business app ships. Until then the download page shows "Coming soon".
+ */
+export const BUSINESS_APK_HREF = process.env.NEXT_PUBLIC_BUSINESS_APK_URL?.trim() || "";
+export const BUSINESS_PLAY_STORE_HREF = process.env.NEXT_PUBLIC_BUSINESS_PLAY_STORE_URL?.trim() || "";
+export const BUSINESS_APP_STORE_HREF = process.env.NEXT_PUBLIC_BUSINESS_APP_STORE_URL?.trim() || "";
+export const BUSINESS_APP_READY = Boolean(BUSINESS_APK_HREF || BUSINESS_PLAY_STORE_HREF || BUSINESS_APP_STORE_HREF);

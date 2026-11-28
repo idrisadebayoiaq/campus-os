@@ -54,7 +54,7 @@ export function ExamHome() {
     const [p, w, n, t] = await Promise.all([
       supabase.from("profiles").select("preferred_name, first_name, full_name, avatar_url").eq("id", user.id).maybeSingle(),
       supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
-      supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_read", false),
+      supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).in("app_audience", ["student", "all"]).eq("is_read", false),
       supabase.from("academic_tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_done", false),
     ]);
     setName(p.data?.preferred_name || p.data?.first_name || p.data?.full_name || user.email?.split("@")[0] || "Student");

@@ -1,0 +1,167 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { PrintButton } from "@/components/print-button";
+import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
+import { naira } from "@/lib/rooms";
+import { tutorContext } from "@/lib/rooms-server";
+import { createClient } from "@/lib/supabase/server";
+
+export const metadata = { title: "Earnings" };
+export const instant = false;
+
+type Statement = {
+  month: string;
+  rooms: { room_id: string; title: string; payments: number; gross: number; refunded: number }[];
+  gross: number;
+  refunded: number;
+  fee_pct: number;
+};
+
+function monthStart(offset: number) {
+  const d = new Date();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - offset);
+  return d.toISOString().slice(0, 10);
+}
+
+export default async function EarningsPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+  const { month } = await searchParams;
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=/earnings");
+  const ctx = await tutorContext(supabase, user.id);
+  if (!ctx) redirect("/dashboard");
+  const bid = ctx.business.id;
+
+  const months = Array.from({ length: 6 }, (_, i) => monthStart(i));
+  const picked = month && /^\d{4}-\d{2}$/.test(month) ? `${month}-01` : months[0];
+
+  const [{ data: dash }, { data: balance }, statements, { data: payments }] = await Promise.all([
+    supabase.rpc("tutor_dashboard", { p_business: bid }),
+    ctx.business.role === "owner" ? supabase.rpc("business_balance", { p_business: bid }) : Promise.resolve({ data: null }),
+    Promise.all(months.map(async (m) => [m, (await supabase.rpc("tutor_statement", { p_business: bid, p_month: m })).data as Statement | null] as const)),
+    supabase
+      .from("room_payments")
+      .select("id, amount, kind, status, release_at, created_at, rooms(title)")
+      .eq("business_id", bid)
+      .order("created_at", { ascending: false })
+      .limit(30),
+  ]);
+  const d = (dash ?? {}) as { pending?: number; released?: number; refunded?: number };
+  const detail = statements.find(([m]) => m === picked)?.[1] ?? null;
+
+  return (
+    <Container>
+      <div className="space-y-8 py-8 sm:py-12">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <PageHeader title="Earnings" description="What students paid for your rooms. CampusOS keeps 0%." />
+          <ButtonLink href="/payouts" variant="secondary">
+            Withdraw money
+          </ButtonLink>
+        </div>
+
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Stat label="Balance" value={balance == null ? "Owner only" : naira(balance as number)} />
+          <Stat label="Pending (48h refund window)" value={naira(d.pending)} />
+          <Stat label="Released so far" value={naira(d.released)} />
+          <Stat label="Refunded" value={naira(d.refunded)} />
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">Monthly statements</h2>
+          <div className="flex flex-wrap gap-2">
+            {statements.map(([m, s]) => (
+              <Link
+                key={m}
+                href={`/earnings?month=${m.slice(0, 7)}`}
+                className={`rounded-full px-4 py-2 text-sm font-medium ${m === picked ? "bg-accent text-on-accent" : "border border-border hover:bg-surface"}`}
+              >
+                {new Date(m).toLocaleDateString("en-NG", { month: "short", year: "numeric" })} · {naira(s?.gross ?? 0)}
+              </Link>
+            ))}
+          </div>
+          {detail ? (
+            <div className="space-y-4 rounded-3xl border border-border p-5 sm:p-6" id="statement">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-semibold">
+                    {ctx.business.display_name} · {new Date(picked).toLocaleDateString("en-NG", { month: "long", year: "numeric" })}
+                  </h3>
+                  <p className="text-sm text-muted">CampusOS fee on room payments: {Number(detail.fee_pct)}%</p>
+                </div>
+                <PrintButton />
+              </div>
+              {!detail.rooms.length ? (
+                <p className="text-sm text-muted">No room payments this month.</p>
+              ) : (
+                <table className="w-full text-left text-sm">
+                  <thead className="text-xs text-muted">
+                    <tr>
+                      <th className="py-2">Room</th>
+                      <th className="py-2">Payments</th>
+                      <th className="py-2">Received</th>
+                      <th className="py-2">Refunded</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {detail.rooms.map((r) => (
+                      <tr key={r.room_id} className="border-t border-border">
+                        <td className="py-2">{r.title}</td>
+                        <td className="py-2">{r.payments}</td>
+                        <td className="py-2">{naira(r.gross)}</td>
+                        <td className="py-2">{naira(r.refunded)}</td>
+                      </tr>
+                    ))}
+                    <tr className="border-t border-border font-semibold">
+                      <td className="py-2">Total</td>
+                      <td />
+                      <td className="py-2">{naira(detail.gross)}</td>
+                      <td className="py-2">{naira(detail.refunded)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              )}
+            </div>
+          ) : null}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">Recent payments</h2>
+          {!payments?.length ? (
+            <EmptyState title="No payments yet" description="When students join a paid room, the payment shows here." />
+          ) : (
+            <ul className="divide-y divide-border rounded-2xl border border-border text-sm">
+              {payments.map((p) => {
+                const room = Array.isArray(p.rooms) ? p.rooms[0] : p.rooms;
+                return (
+                  <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                    <span>
+                      {(room as { title?: string } | null)?.title ?? "Room"} <span className="text-muted">· {p.kind === "renew" ? "renewal" : "joined"} · {new Date(p.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}</span>
+                    </span>
+                    <span>
+                      {naira(p.amount)}{" "}
+                      <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold capitalize">
+                        {p.status === "pending" ? `pending until ${new Date(p.release_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}` : p.status}
+                      </span>
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      </div>
+    </Container>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-2xl border border-border bg-surface px-4 py-4">
+      <p className="text-xl font-semibold">{value}</p>
+      <p className="text-xs text-muted">{label}</p>
+    </div>
+  );
+}

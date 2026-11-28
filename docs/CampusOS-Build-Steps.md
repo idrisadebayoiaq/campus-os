@@ -90,7 +90,7 @@ The step-by-step checklist for `CampusOS-Implementation-Plan.pdf`. Work top to b
 4. [x] (contact, poll and share-from-CampusOS deferred) Chat screen: "+" sheet (photo, camera, video, file, location, contact, poll, share from CampusOS), upload progress, retry.
 5. [x] (link previews and read-receipts switch deferred) Reply, forward, react, edit (15 min), delete for everyone (1 h), star, search in chat, link previews, read receipts switch.
 6. [x] Chat tab split into Chats and Rooms; official classes appear in Rooms.
-7. [ ] (waits for Phase 5 People) Message requests for people you are not connected to.
+7. [x] (waits for Phase 5 People) Message requests for people you are not connected to.
 8. [x] (names done; bundled sounds need a native build) Notification channels with new names and bundled sounds (chime, message pop, cash, order, study).
 9. [ ] (partly: better previews, group titles, image, category channels behind a flag; rich notifications need Notifee) Push dispatcher sends data messages for chats; the app draws rich notifications with avatar, grouping, Reply and Mark as read.
 10. [ ] In-app banner component for foreground notifications.
@@ -100,45 +100,47 @@ The step-by-step checklist for `CampusOS-Implementation-Plan.pdf`. Work top to b
 
 ## Phase 3: tutors and rooms
 
-1. [ ] Tutor application type in the portal (`business_type = tutor`), documents, admin review.
-2. [ ] Tutor Premium plan (₦3,000, `tutor_plan_price` setting) using the existing plan billing; rooms pause when the plan lapses.
-3. [ ] Migration: `rooms`, `room_members`, `room_schedule`, `room_sessions`, `room_subscriptions`; `room_share_pct` setting = 0.
-4. [ ] Functions: `room_join` (audience check, wallet payment with payment password, receipt, tutor Pending credit), `room_renew` (daily job), `room_refund`, `start_room_session`, waitlist.
-5. [ ] Portal tutor dashboard: rooms, create wizard (basics, audience, price, schedule with voice or video, rules, team, preview), members, earnings, payouts, reviews.
-6. [ ] Student app: Community tab with Discover (sections, search, filters), room page, join and pay, waitlist.
-7. [ ] Inside a room: Chat, Classes (join live voice or video), Files, Members, permissions like WhatsApp.
-8. [ ] Timetable sync and reminders 15 minutes before each class.
-9. [ ] Tab bar: Home, Community, Market (Housing moved inside), AI Study, Chat.
-10. [ ] Invite links and QR codes; featured rooms in admin.
+1. [x] Tutor application type in the portal (`business_type = tutor`), documents, admin review.
+2. [x] Tutor Premium plan (₦3,000, `tutor_plan_price` setting) using the existing plan billing; rooms pause when the plan lapses.
+3. [x] Migration: `rooms`, `room_members`, `room_schedule`, `room_sessions`, `room_subscriptions`; `room_share_pct` setting = 0.
+4. [x] Functions: `room_join` (audience check, wallet payment with payment password, receipt, tutor Pending credit), `room_renew` (daily job), `room_refund`, `start_room_session`, waitlist.
+5. [x] Portal tutor dashboard: rooms, create wizard (basics, audience, price, schedule with voice or video, rules, team, preview), members, earnings, payouts, reviews.
+6. [x] Student app: Community tab with Discover (sections, search, filters), room page, join and pay, waitlist.
+7. [x] Inside a room: Chat, Classes (join live voice or video), Files, Members, permissions like WhatsApp.
+8. [x] Timetable sync and reminders 15 minutes before each class.
+9. [x] Tab bar: Home, Community, Market (Housing moved inside), AI Study, Chat.
+10. [x] Invite links and QR codes; featured rooms in admin.
 11. [ ] Ship 1.3.0.
 
 ## Phase 4: room extras
 
-1. [ ] Quizzes (owner only): tables, server timer and marking, screenshot block, results and leaderboard.
-2. [ ] Debates (owner only): set-up, live turns with automatic unmute, audience vote, AI summary.
-3. [ ] Groups inside rooms.
-4. [ ] Reviews (members who attended at least one class), tutor verification levels.
-5. [ ] AI quiz drafts from notes; tutor insights; monthly statements.
+1. [x] Quizzes (owner only): tables, server timer and marking, screenshot block, results and leaderboard.
+2. [x] Debates (owner only): set-up, live turns with automatic unmute, audience vote, AI summary.
+3. [x] Groups inside rooms.
+4. [x] Reviews (members who attended at least one class), tutor verification levels.
+5. [x] AI quiz drafts from notes; tutor insights; monthly statements.
 6. [ ] Ship 1.4.0.
 
 ## Phase 5: Feeds and People
 
-1. [ ] Migration: posts, media, likes, reposts, quotes, bookmarks, views, hashtags, follows, connections, privacy settings, moderation tables.
-2. [ ] Server function for posting (verification, restrictions, rate limits, filters).
-3. [ ] Feeds: For you, Following, Official; composer; threads; reply settings; trending hashtags; share previews.
-4. [ ] People: search and filters, suggestions, follow, connect, message.
-5. [ ] Prep student protections (separate prep spaces, no tutor DMs, minimal profile).
-6. [ ] Moderation queue in the portal for schools and CampusOS staff; per-school switch.
+1. [x] Migration: posts, media, likes, reposts, quotes, bookmarks, views, hashtags, follows, connections, privacy settings, moderation tables.
+2. [x] Server function for posting (verification, restrictions, rate limits, filters).
+3. [x] Feeds: For you, Following, Official; composer; threads; reply settings; trending hashtags; share previews.
+4. [x] People: search and filters, suggestions, follow, connect, message.
+5. [x] Prep student protections (separate prep spaces, no tutor DMs, minimal profile).
+6. [x] Moderation queue in the portal for schools and CampusOS staff; per-school switch.
 7. [ ] Pilot at one campus, then ship 1.5.0.
 
 ## Phase 6: AI tutor upgrades
 
-1. [ ] Study from my notes (upload, extract, Revise with me, Summarise, Flashcards, Practice questions).
-2. [ ] Ask AI about a room or class file.
-3. [ ] Catch me up in busy chats; missed-class recap.
-4. [ ] Room recommender in Discover; study plan includes rooms.
+1. [x] Study from my notes (upload, extract, Revise with me, Summarise, Flashcards, Practice questions).
+2. [x] Ask AI about a room or class file.
+3. [x] Catch me up in busy chats; missed-class recap.
+4. [x] Room recommender in Discover; study plan includes rooms.
 
 ## Phase 7: CampusOS Business app
+
+Backend is ready (tables, functions, push categories with `app_audience`); the app itself is not built yet.
 
 1. [ ] New Expo app sharing tokens and data helpers with the student app.
 2. [ ] Step A restaurants: orders board with loud alerts, delivery code, kitchen switch, sold-out, money.
@@ -148,9 +150,19 @@ The step-by-step checklist for `CampusOS-Implementation-Plan.pdf`. Work top to b
 
 ## Phase 8: website
 
-1. [ ] Download page for both apps with install steps and QR codes.
-2. [ ] "Teach on CampusOS" and "For schools" pages.
-3. [ ] Share preview pages for posts, rooms and profiles.
+1. [x] Download page for both apps with install steps and QR codes.
+2. [x] "Teach on CampusOS" and "For schools" pages.
+3. [x] Share preview pages for posts, rooms and profiles.
+
+## Wallet transfers and selling (1.2.0)
+
+- [x] OS Wallet account numbers for verified students (`wallet_generate_account`), shown on the wallet card.
+- [x] Send money: beneficiary (bank OS Wallet), amount, note, name check, payment password or fingerprint, success/failure animation, receipt (`wallet_transfer`, limits in `p2p_min`, `p2p_max`, `p2p_daily_max`).
+- [x] Refund receipts show the refund (with a link to the original) for food, marketplace, payment requests and rooms.
+- [x] Balance after shown at checkout, payment confirmations and on every receipt.
+- [x] Students list items to sell (`/sell`, `/my-listings`); earnings go to wallet or bank.
+- [x] Marketplace handover: the buyer's 6-digit code completes the order and pays the seller.
+- [x] Calendar events save as `personal`.
 
 ## Housekeeping
 

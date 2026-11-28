@@ -196,11 +196,14 @@ export function SuccessBurst({
   amount,
   subtitle,
   onDone,
+  failed,
 }: {
   title: string;
   amount?: number;
   subtitle?: string;
   onDone: () => void;
+  /** Red cross instead of the green tick. */
+  failed?: boolean;
 }) {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
@@ -237,16 +240,16 @@ export function SuccessBurst({
             style={[
               styles.ring,
               {
-                borderColor: colors.success,
+                borderColor: failed ? colors.danger : colors.success,
                 opacity: ring.interpolate({ inputRange: [0, 1], outputRange: [0.5, 0] }),
                 transform: [{ scale: ring.interpolate({ inputRange: [0, 1], outputRange: [1, 1.9] }) }],
               },
             ]}
           />
           <Animated.View
-            style={[styles.circle, { backgroundColor: colors.success, transform: [{ scale: pop }] }]}
+            style={[styles.circle, { backgroundColor: failed ? colors.danger : colors.success, transform: [{ scale: pop }] }]}
           >
-            <Ionicons name="checkmark" size={64} color="#fff" />
+            <Ionicons name={failed ? "close" : "checkmark"} size={64} color="#fff" />
           </Animated.View>
         </View>
         <Animated.View

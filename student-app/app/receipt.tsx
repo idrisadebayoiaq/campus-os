@@ -9,12 +9,15 @@ import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
 import { supabase } from "@/src/lib/supabase";
+import { formatAccount, OS_BANK } from "@/src/lib/wallet";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 type Loaded = {
   model: ReceiptModel;
   /** Set for food orders so the screen can offer the delivery actions. */
   food?: { id: string; status: string; delivery: boolean; issue: boolean };
+  /** For refunds: the receipt of what was originally paid. */
+  original?: { kind: string; id: string; label: string };
   burst: { title: string; subtitle?: string };
 };
 
@@ -46,6 +49,11 @@ const BY_LABEL: Record<string, string> = { restaurant: "the kitchen", student: "
 
 const short = (id: string) => id.replace(/-/g, "").slice(0, 8).toUpperCase();
 const money = (n: number) => formatNaira(Number(n));
+
+async function pushBalanceAfter(rows: ReceiptModel["rows"], refType: string, refId: string) {
+  const { data } = await supabase.rpc("my_balance_after", { p_ref_type: refType, p_ref_id: refId });
+  if (data != null) rows.push({ label: "Wallet balance after", value: money(Number(data)) });
+}
 
 async function loadFood(id: string): Promise<Loaded | null> {
   const [orderRes, codeRes] = await Promise.all([
@@ -116,6 +124,7 @@ async function loadFood(id: string): Promise<Loaded | null> {
 
   const live = ["placed", "accepted", "preparing", "ready"].includes(o.status);
   const code = codeRes.data?.code as string | undefined;
+  if (o.payment_method === "wallet") await pushBalanceAfter(rows, "food_order", o.id);
 
   return {
     model: {
@@ -168,6 +177,7 @@ async function loadMarket(id: string, userId: string, entry?: Row): Promise<Load
     { label: "Order status", value: MARKET_STAGE[o.status] ?? o.status },
   ];
   if (buyer && !code && ["awaiting_seller"].includes(o.status)) rows.push({ label: "Handover code", value: "Appears once the seller accepts" });
+  if (buyer && !entry) await pushBalanceAfter(rows, "market_order", o.id);
   return {
     model: {
       status: dead ? "failed" : "success",
@@ -226,6 +236,7 @@ async function loadRequest(id: string): Promise<Loaded | null> {
   if (r.start_on) rows.push({ label: "Move-in date", value: new Date(r.start_on).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) });
   rows.push({ label: "Paid with", value: "CampusOS wallet" });
   if (receiptNo) rows.push({ label: "Receipt number", value: receiptNo });
+  if (paid || refunded) await pushBalanceAfter(rows, "payment_request", r.id);
   return {
     model: {
       status: paid ? "success" : refunded ? "success" : r.status === "pending" ? "pending" : "failed",
@@ -279,6 +290,9 @@ const WALLET_TITLE: Record<string, string> = {
   escrow_hold: "Held for a purchase",
   refund: "Refund",
   subscription: "CampusOS Premium",
+  p2p_out: "Transfer sent",
+  p2p_in: "Transfer received",
+  transfer_in: "Earnings moved to wallet",
 };
 const WALLET_LABEL: Record<string, string> = {
   topup: "Funding successful",
@@ -296,6 +310,78 @@ const EARN_TITLE: Record<string, string> = {
   to_wallet: "Moved to wallet",
 };
 
+const ORIGIN_KIND: Record<string, string> = { food: "food", market: "market", request: "request" };
+const ORIGIN_LABEL: Record<string, string> = { food: "Food order", market: "Marketplace order", request: "Payment request", room: "Room" };
+
+/** Transfers and refunds get their own receipt instead of the original payment's receipt. */
+async function loadWalletDetail(entryId: string): Promise<Loaded | null> {
+  const { data } = await supabase.rpc("wallet_entry_detail", { p_entry: entryId });
+  const d = data as Row | null;
+  if (!d) return null;
+  const o = (d.origin ?? null) as Row | null;
+  const amount = Number(d.amount);
+  const after = d.balance_after != null ? money(d.balance_after) : null;
+
+  if (o?.type === "transfer") {
+    const out = o.direction === "out";
+    const name = titleCase(String(o.counterpart_name ?? ""));
+    const rows: ReceiptModel["rows"] = [
+      { label: out ? "Sent to" : "Received from", value: name },
+      { label: out ? "Their account" : "Sender's account", value: `${OS_BANK} · ${formatAccount(String(o.counterpart_account ?? ""))}` },
+      { label: out ? "From your account" : "To your account", value: formatAccount(String(o.my_account ?? "")) },
+    ];
+    if (o.note) rows.push({ label: "Note", value: String(o.note) });
+    rows.push({ label: "Fee", value: money(0) });
+    if (after) rows.push({ label: "Wallet balance after", value: after });
+    rows.push({ label: "Transaction reference", value: String(o.reference) });
+    return {
+      model: {
+        status: o.status === "reversed" ? "failed" : "success",
+        statusLabel: o.status === "reversed" ? "Transfer reversed" : out ? "Transfer successful" : "Money received",
+        amount: Math.abs(amount),
+        sign: out ? "-" : "+",
+        title: out ? `Transfer to ${name}` : `Transfer from ${name}`,
+        when: String(d.created_at),
+        rows,
+        reference: String(o.reference),
+      },
+      burst: { title: out ? "Transfer successful" : "Money received" },
+    };
+  }
+
+  if (d.kind === "refund") {
+    const rows: ReceiptModel["rows"] = [];
+    if (o?.title) rows.push({ label: "Refund for", value: String(o.title) });
+    if (o?.business) rows.push({ label: o.type === "room" ? "Tutor" : "From", value: String(o.business) });
+    if (o?.ref_no) rows.push({ label: "Original order", value: String(o.ref_no) });
+    if (o?.original_amount != null) rows.push({ label: "Amount you paid", value: money(o.original_amount) });
+    if (o?.original_at) rows.push({ label: "Paid on", value: new Date(String(o.original_at)).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) });
+    if (o?.reason) rows.push({ label: "Reason", value: String(o.reason) });
+    rows.push({ label: "Refunded to", value: "CampusOS wallet" });
+    if (after) rows.push({ label: "Wallet balance after", value: after });
+    rows.push({ label: "Refund reference", value: String(d.reference ?? short(String(d.id))) });
+    const kind = o?.type ? ORIGIN_KIND[String(o.type)] : undefined;
+    return {
+      model: {
+        status: "success",
+        statusLabel: "Refund received",
+        amount: Math.abs(amount),
+        sign: "+",
+        title: o?.title ? `Refund: ${String(o.title).replace(/^Refund: /, "")}` : "Refund",
+        subtitle: "This money is back in your wallet.",
+        when: String(d.created_at),
+        rows,
+        reference: String(d.reference ?? short(String(d.id))),
+      },
+      original: kind && o?.id ? { kind, id: String(o.id), label: `View original ${ORIGIN_LABEL[String(o.type)]?.toLowerCase() ?? "receipt"}` } : undefined,
+      burst: { title: "Refund received" },
+    };
+  }
+  return null;
+}
+
+const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+
 async function loadEntry(txId: string, userId: string): Promise<Loaded | "redirect" | null> {
   const wallet = txId.startsWith("w_");
   const id = txId.slice(2);
@@ -306,6 +392,11 @@ async function loadEntry(txId: string, userId: string): Promise<Loaded | "redire
     .maybeSingle();
   const e = data as Row | null;
   if (!e) return null;
+
+  if (wallet && (e.kind === "p2p_out" || e.kind === "p2p_in" || e.kind === "refund")) {
+    const special = await loadWalletDetail(String(e.id));
+    if (special) return special;
+  }
 
   if (wallet && e.ref_type === "food_order" && e.ref_id) {
     router.replace({ pathname: "/receipt", params: { kind: "food", id: String(e.ref_id) } });
@@ -481,6 +572,13 @@ export default function ReceiptScreen() {
             ) : (
               <Button variant="secondary" title="My orders" onPress={() => router.push("/orders")} />
             )
+          ) : data?.original ? (
+            <Button variant="secondary" title={data.original.label} onPress={() => router.push({ pathname: "/receipt", params: { kind: data.original!.kind, id: data.original!.id } })} />
+          ) : data?.model.title.startsWith("Transfer to") ? (
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Button variant="secondary" title="Send again" onPress={() => router.replace("/transfer")} style={{ flex: 1 }} />
+              <Button title="Done" onPress={() => router.replace("/wallet")} style={{ flex: 1 }} />
+            </View>
           ) : undefined
         }
       >

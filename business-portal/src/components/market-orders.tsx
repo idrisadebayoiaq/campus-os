@@ -68,14 +68,10 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
 
   async function confirmHandover(o: MarketOrderRow, form: FormData) {
     const file = form.get("photo") as File | null;
-    if (!file || !file.size) {
-      setError("Add a photo of the handover.");
-      return;
-    }
     setBusy(o.id);
     setError(null);
     try {
-      const path = await upload(o.id, file);
+      const path = file && file.size ? await upload(o.id, file) : null;
       await rpc(o.id, "market_seller_confirm", { p_order: o.id, p_code: String(form.get("code")), p_photo: path });
     } catch (e) {
       setBusy(null);
@@ -131,7 +127,7 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
 
           {o.status === "accepted" ? (
             <div className="space-y-3">
-              <p className="text-muted">Meet the buyer by {when(o.handover_by)}. They give you a 6-digit code when they receive the item.</p>
+              <p className="text-muted">Meet the buyer by {when(o.handover_by)}. They give you their 6-digit code when they receive the item. Entering it completes the order and pays you.</p>
               {o.cancel_requested_by === "buyer" ? (
                 <div className="space-y-2 rounded-xl bg-surface p-3">
                   <p>The buyer wants to cancel{o.cancel_note ? `: “${o.cancel_note}”` : "."}</p>
@@ -154,9 +150,9 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
                   }}
                 >
                   <Input name="code" inputMode="numeric" maxLength={6} placeholder="Buyer's 6-digit code" required />
-                  <input name="photo" type="file" accept="image/*" className="text-sm file:mr-3 file:rounded-full file:border file:border-border file:bg-bg file:px-3 file:py-2" required />
+                  <input name="photo" type="file" accept="image/*" title="Photo (optional)" className="text-sm file:mr-3 file:rounded-full file:border file:border-border file:bg-bg file:px-3 file:py-2" />
                   <Button type="submit" className="!h-11" disabled={busy === o.id}>
-                    {busy === o.id ? "Sending…" : "Confirm handover"}
+                    {busy === o.id ? "Completing…" : "Complete order"}
                   </Button>
                 </form>
               ) : open === `dispute-${o.id}` ? (
@@ -181,7 +177,7 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
               ) : (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" className="!h-9 !px-4" onClick={() => setOpen(`confirm-${o.id}`)}>
-                    Enter code and photo
+                    Enter buyer's code
                   </Button>
                   <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === o.id} onClick={() => void rpc(o.id, "market_decline", { p_order: o.id })}>
                     Cancel and refund buyer

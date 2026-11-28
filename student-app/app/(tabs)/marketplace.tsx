@@ -233,6 +233,19 @@ export default function MarketHubScreen() {
           </Pressable>
         </View>
 
+        <Pressable
+          onPress={() => router.navigate("/(tabs)/housing" as never)}
+          style={[styles.segment, { backgroundColor: colors.surface, justifyContent: "space-between", alignItems: "center", paddingHorizontal: 14, paddingVertical: 12 }]}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Ionicons name="business-outline" size={18} color={colors.fg} />
+            <AppText weight="600" size={14}>
+              Looking for a place? Browse housing
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+        </Pressable>
+
         <SearchBar
           value={query}
           onChangeText={setQuery}

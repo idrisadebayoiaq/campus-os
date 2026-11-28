@@ -197,16 +197,18 @@ export function ApplicationForm({
           })}
         </select>
       </Field>
-      <Field label="Service zones / neighborhoods (comma-separated)">
-        <Input name="service_zones" placeholder="Gate Area, Behind Campus" />
-      </Field>
-      <Field label="Where you operate from">
+      {businessType === "tutor" ? null : (
+        <Field label="Service zones / neighborhoods (comma-separated)">
+          <Input name="service_zones" placeholder="Gate Area, Behind Campus" />
+        </Field>
+      )}
+      <Field label={businessType === "tutor" ? "Where you are based (optional)" : "Where you operate from"}>
         <LocationPicker
           names={{ address: "address_text", lat: "lat", lng: "lng" }}
           bias={campusCenter}
-          required
-          addressLabel="Operating address"
-          addressHint="Your shop, kitchen or office. Admins use this to verify you."
+          required={businessType !== "tutor"}
+          addressLabel={businessType === "tutor" ? "Your area" : "Operating address"}
+          addressHint={businessType === "tutor" ? "Online tutors can skip this." : "Your shop, kitchen or office. Admins use this to verify you."}
         />
       </Field>
       <Field label="Short description">
@@ -214,7 +216,7 @@ export function ApplicationForm({
           name="description"
           rows={4}
           className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-fg"
-          placeholder="What you offer and who you serve"
+          placeholder={businessType === "tutor" ? "What you teach and who your rooms are for" : "What you offer and who you serve"}
         />
       </Field>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -232,7 +234,9 @@ export function ApplicationForm({
         label={
           businessType === "housing_provider"
             ? "Ownership / authorization proof"
-            : "Store / business proof photo"
+            : businessType === "tutor"
+              ? "Proof you can teach (certificate, school ID or sample of your work)"
+              : "Store / business proof photo"
         }
       >
         <Input name="proof_document" type="file" accept="image/*,application/pdf" required />

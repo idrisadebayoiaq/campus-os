@@ -52,6 +52,7 @@ import {
 } from "@/src/lib/chat-media";
 import { AiAvatar } from "@/src/lib/ai-avatars";
 import { useAuth } from "@/src/lib/auth";
+import { callAi } from "@/src/lib/community";
 import { actionSheet, notify } from "@/src/lib/feedback";
 import { setOpenConversation } from "@/src/lib/push";
 import { useStudyLock } from "@/src/lib/study-lock";
@@ -190,6 +191,21 @@ export default function ChatThreadScreen() {
   const isSupport = kind === "support";
   const isGroup = kind === "group" || kind === "class" || kind === "room";
   const canWrite = sendPolicy === "all" || iAmAdmin;
+  const [catchUp, setCatchUp] = useState<{
+    loading: boolean;
+    result: { summary: string; points?: string[]; for_you?: string[] } | null;
+  }>({ loading: false, result: null });
+
+  async function runCatchUp() {
+    setCatchUp({ loading: true, result: null });
+    try {
+      const r = await callAi<{ summary: string; points?: string[]; for_you?: string[] }>({ action: "catch_up", conversation_id: id });
+      setCatchUp({ loading: false, result: r });
+    } catch (e) {
+      setCatchUp({ loading: false, result: null });
+      notify("Couldn't catch you up", e instanceof Error ? e.message : "Try again soon.");
+    }
+  }
 
   const loadPeerReads = useCallback(async () => {
     if (!id || !user) return;
@@ -202,7 +218,14 @@ export default function ChatThreadScreen() {
     );
     // A message is "read" once every other member has opened the chat after it.
     const reads = others.map((p) => p.last_read_at).filter((r): r is string => Boolean(r));
-    setPeerReadAt(reads.length === others.length && reads.length ? reads.sort()[0] : null);
+    // Read receipts are two-way: if either side switched them off, nobody sees the blue ticks.
+    const checks = await Promise.all(
+      [user.id, ...others.slice(0, 20).map((p) => p.user_id)].map((uid) =>
+        supabase.rpc("peer_read_visible", { p_user: uid }).then((r) => r.data !== false),
+      ),
+    );
+    const visible = checks.every(Boolean);
+    setPeerReadAt(visible && reads.length === others.length && reads.length ? reads.sort()[0] : null);
     return others.map((p) => p.user_id);
   }, [id, user]);
 
@@ -998,6 +1021,43 @@ export default function ChatThreadScreen() {
           </View>
           <Ionicons name="chevron-forward" size={16} color={colors.muted} />
         </Pressable>
+      ) : null}
+
+      {isGroup ? (
+        <View style={{ backgroundColor: colors.surface, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }}>
+          <Pressable
+            onPress={() => void runCatchUp()}
+            disabled={catchUp.loading}
+            style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 8 }}
+          >
+            <Ionicons name="sparkles-outline" size={16} color={colors.fg} />
+            <AppText size={13} weight="600" style={{ flex: 1 }}>
+              {catchUp.loading ? "Reading the chat…" : "Catch me up"}
+            </AppText>
+            {catchUp.loading ? <ActivityIndicator size="small" color={colors.fg} /> : null}
+          </Pressable>
+          {catchUp.result ? (
+            <View style={{ paddingHorizontal: 16, paddingBottom: 12, gap: 6 }}>
+              <AppText size={13}>{catchUp.result.summary}</AppText>
+              {(catchUp.result.points ?? []).map((p, i) => (
+                <AppText key={i} size={12} muted>
+                  {"\u2022 "}
+                  {p}
+                </AppText>
+              ))}
+              {(catchUp.result.for_you ?? []).length ? (
+                <AppText size={12} weight="700">
+                  For you: {(catchUp.result.for_you ?? []).join(" / ")}
+                </AppText>
+              ) : null}
+              <Pressable onPress={() => setCatchUp({ loading: false, result: null })} hitSlop={8}>
+                <AppText size={12} weight="700" muted>
+                  Hide
+                </AppText>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
       ) : null}
 
       <KeyboardAvoidingView

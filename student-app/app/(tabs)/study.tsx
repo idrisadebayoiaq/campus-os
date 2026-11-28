@@ -9,7 +9,7 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 /** Tools that make sense before a student has a school. Courses, timetable, classes and CGPA wait for admission. */
-const EXAM_TOOLS = new Set(["planner", "calendar", "library", "past-questions", "flashcards", "cbt", "focus", "ai", "groups", "tutors", "insights"]);
+const EXAM_TOOLS = new Set(["planner", "calendar", "library", "past-questions", "flashcards", "cbt", "focus", "ai", "groups", "tutors", "insights", "notes"]);
 
 const QUICK: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { href: "ai", label: "Tutor", icon: "sparkles" },
@@ -20,11 +20,11 @@ const QUICK: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap
 
 const SECTIONS: { title: string; tools: string[] }[] = [
   { title: "School", tools: ["courses", "timetable", "classes", "assignments", "exams", "calendar", "cgpa"] },
-  { title: "Practice", tools: ["flashcards", "cbt", "past-questions"] },
+  { title: "Practice", tools: ["notes", "flashcards", "cbt", "past-questions"] },
   { title: "More", tools: ["groups", "tutors", "insights"] },
 ];
 
-const LABEL: Record<string, string> = { library: "Notes", planner: "Study plan", cbt: "CBT", "past-questions": "Past questions" };
+const LABEL: Record<string, string> = { library: "Notes", notes: "AI study notes", planner: "Study plan", cbt: "CBT", "past-questions": "Past questions" };
 
 export default function StudyScreen() {
   const colors = useTheme();

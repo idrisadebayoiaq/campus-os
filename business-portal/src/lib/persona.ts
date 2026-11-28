@@ -9,6 +9,7 @@ export type Persona =
   | "restaurant"
   | "service"
   | "seller"
+  | "tutor"
   | "lecturer"
   | "school"
   | "admin"
@@ -23,13 +24,14 @@ export type AccessInfo = {
   pendingTypes: string[];
 };
 
-export const BUSINESS_PERSONAS: Persona[] = ["housing", "restaurant", "service", "seller"];
+export const BUSINESS_PERSONAS: Persona[] = ["housing", "restaurant", "service", "seller", "tutor"];
 
 const TYPE_TO_PERSONA: Record<string, Persona> = {
   housing_provider: "housing",
   food_vendor: "restaurant",
   campus_service: "service",
   marketplace_seller: "seller",
+  tutor: "tutor",
 };
 
 export const PERSONA_LABEL: Record<Persona, string> = {
@@ -37,6 +39,7 @@ export const PERSONA_LABEL: Record<Persona, string> = {
   restaurant: "Restaurant",
   service: "Campus service",
   seller: "Marketplace seller",
+  tutor: "Tutor",
   lecturer: "Lecturer",
   school: "School authority",
   admin: "Admin",

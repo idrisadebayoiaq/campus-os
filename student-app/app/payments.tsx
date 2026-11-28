@@ -74,7 +74,7 @@ export default function PaymentRequestsScreen() {
       ]);
       return;
     }
-    notify("Pay from wallet?", `${formatNaira(r.amount)} for ${r.title} will be taken from your wallet.`, [
+    notify("Pay from wallet?", `${formatNaira(r.amount)} for ${r.title} will be taken from your wallet.\n\nBalance now: ${formatNaira(balance)}\nBalance after: ${formatNaira(balance - Number(r.amount))}`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Pay",

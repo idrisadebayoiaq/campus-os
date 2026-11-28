@@ -114,7 +114,7 @@ export default function ViewingsScreen() {
     }
     notify(
       "Pay and move in?",
-      `${formatNaira(o.amount)}${o.rent_period ? ` per ${o.rent_period}` : ""} for ${unitTitle} will be taken from your wallet and sent to the agent.`,
+      `${formatNaira(o.amount)}${o.rent_period ? ` per ${o.rent_period}` : ""} for ${unitTitle} will be taken from your wallet and sent to the agent.\n\nBalance now: ${formatNaira(balance)}\nBalance after: ${formatNaira(balance - Number(o.amount))}`,
       [
         { text: "Not yet", style: "cancel" },
         {

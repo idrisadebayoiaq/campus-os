@@ -57,7 +57,7 @@ export default function CalendarScreen() {
         { key: "ends_at", label: "Ends", type: "date" },
       ]}
       addLabel="Add event"
-      transformDraft={(d) => ({ ...d, source: "student" })}
+      transformDraft={(d) => ({ ...d, source: "personal" })}
       sortItems={(items) => [...items].sort((a, b) => a.starts_at.localeCompare(b.starts_at))}
       emptyTitle="No events yet"
       emptyBody="Add semester dates, deadlines and breaks."

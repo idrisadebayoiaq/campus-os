@@ -249,6 +249,7 @@ export default function CheckoutScreen() {
         {delivery ? <KeyValue label="Delivery" value={quote?.deliverable ? formatNaira(fee) : "–"} /> : null}
         {promo.trim() ? <KeyValue label="Promo" value="Applied at checkout" /> : null}
         <KeyValue label="Total" value={formatNaira(estimate)} strong />
+        {walletOn ? <KeyValue label="Wallet balance after" value={short ? "Not enough in wallet" : maskNaira(walletBalance - estimate, hidden)} /> : null}
       </Panel>
     </PageShell>
   );

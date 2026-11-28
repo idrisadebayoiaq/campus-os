@@ -26,6 +26,7 @@ const TYPE_KEY: Record<string, string> = {
   restaurant: "food_vendor",
   service: "campus_service",
   seller: "marketplace_seller",
+  tutor: "tutor",
 };
 
 const HEADLINE: Record<Persona, { title: string; body: string }> = {
@@ -44,6 +45,10 @@ const HEADLINE: Record<Persona, { title: string; body: string }> = {
   seller: {
     title: "Manage your shop",
     body: "List goods for students on your campus and respond to buyers.",
+  },
+  tutor: {
+    title: "Run your rooms",
+    body: "Open rooms for your students, teach live, share files, set quizzes and get paid straight to your balance.",
   },
   lecturer: {
     title: "Teach on CampusOS",
@@ -121,6 +126,13 @@ export default async function DashboardPage() {
         .select("id", { count: "exact", head: true })
         .in("business_id", bizIds);
       stats.push({ label: "Properties", value: count ?? 0 });
+    }
+    if (personas.includes("tutor")) {
+      const { count } = await supabase
+        .from("rooms")
+        .select("id", { count: "exact", head: true })
+        .in("business_id", bizIds);
+      stats.push({ label: "Rooms", value: count ?? 0 });
     }
     if (personas.includes("restaurant")) {
       const { count } = await supabase

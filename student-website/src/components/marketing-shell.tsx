@@ -9,6 +9,8 @@ import { useTheme } from "@/components/theme-provider";
 const NAV = [
   { href: "/#features", label: "Features" },
   { href: "/#how", label: "How it works" },
+  { href: "/teach", label: "Teach" },
+  { href: "/schools", label: "Schools" },
   { href: "/#faq", label: "FAQ" },
 ] as const;
 
@@ -55,7 +57,7 @@ export function MarketingShell({ children }: { children: ReactNode }) {
               </Link>
             ))}
             <Link
-              href="/#download"
+              href="/download"
               className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent transition hover:opacity-90"
             >
               Download
@@ -115,12 +117,14 @@ export function MarketingShell({ children }: { children: ReactNode }) {
             <Link href="/#features" className="block text-muted hover:text-fg">Features</Link>
             <Link href="/#how" className="block text-muted hover:text-fg">How it works</Link>
             <Link href="/#faq" className="block text-muted hover:text-fg">FAQ</Link>
+            <Link href="/teach" className="block text-muted hover:text-fg">Teach on CampusOS</Link>
+            <Link href="/schools" className="block text-muted hover:text-fg">For schools</Link>
           </div>
           <div className="space-y-3 text-sm">
             <p className="font-semibold text-fg">Get the app</p>
-            <Link href="/#download" className="block text-muted hover:text-fg">Google Play</Link>
-            <Link href="/#download" className="block text-muted hover:text-fg">App Store</Link>
-            <Link href="/#download" className="block text-muted hover:text-fg">Android APK</Link>
+            <Link href="/download" className="block text-muted hover:text-fg">Google Play</Link>
+            <Link href="/download" className="block text-muted hover:text-fg">App Store</Link>
+            <Link href="/download" className="block text-muted hover:text-fg">Android APK and QR codes</Link>
           </div>
           <div className="space-y-3 text-sm">
             <p className="font-semibold text-fg">Company</p>
