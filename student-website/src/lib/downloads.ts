@@ -1,7 +1,7 @@
 /** Store / APK download targets for the CampusOS landing page. */
 
-export const APP_VERSION = "1.2.0";
-export const APP_VERSION_CODE = 19;
+export const APP_VERSION = "1.2.1";
+export const APP_VERSION_CODE = 20;
 
 /**
  * Direct APK link. Defaults to the latest EAS build artifact so the 50 MB
@@ -9,7 +9,7 @@ export const APP_VERSION_CODE = 19;
  */
 export const APK_HREF =
   process.env.NEXT_PUBLIC_APK_URL?.trim() ||
-  "https://expo.dev/artifacts/eas/xhneU5vSDvEErDWWiBwAjwoFu39NmsoxFFTs8XjvoLA.apk";
+  "https://expo.dev/artifacts/eas/FMDGw7PBZ-t7Ni4NflyFuahJTeoVTSRPsEgMlOpsGMY.apk";
 
 /**
  * Set when the listing goes live, e.g.
