@@ -1,5 +1,5 @@
-import { Redirect } from "expo-router";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { router } from "expo-router";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { AppText, Button } from "@/src/components/ui";
 import { PremiumGate } from "@/src/components/premium-gate";
@@ -57,14 +57,20 @@ function TutorOpener({
   const { user } = useAuth();
   const { allowPath } = useStudyLock();
   const colors = useTheme();
-  const [href, setHref] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // <Redirect> re-fires router.replace on every render while focused, which froze
+  // the app and trapped the back button. Navigate exactly once per mount instead.
+  const navigated = useRef(false);
 
   const go = useCallback(
     (conversationId: string) => {
+      if (navigated.current) return;
+      navigated.current = true;
       allowPath(`/inbox/${conversationId}`);
-      setHref(`/inbox/${conversationId}?kind=ai`);
+      setOpened(conversationId);
+      setTimeout(() => router.replace(`/inbox/${conversationId}?kind=ai` as `/inbox/${string}`), 0);
     },
     [allowPath],
   );
@@ -79,7 +85,7 @@ function TutorOpener({
       setError("Sign in to use the AI tutor.");
       return;
     }
-    if (rememberedAiChat(user.id)) return;
+    if (navigated.current || rememberedAiChat(user.id)) return;
     setError(null);
     const saved = await storedAiChat(user.id);
     if (saved) {
@@ -104,8 +110,20 @@ function TutorOpener({
     void open();
   }, [open, attempt]);
 
-  if (href) {
-    return <Redirect href={href as `/inbox/${string}`} />;
+  if (opened) {
+    return (
+      <StudyShell title={title} subtitle="Your study chat">
+        <View style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 20, gap: 12 }}>
+          <AppText size={15}>Your AI tutor chat is ready.</AppText>
+          <Button title="Open AI tutor" onPress={() => router.push(`/inbox/${opened}?kind=ai` as `/inbox/${string}`)} />
+          <Button
+            title="Go back"
+            variant="secondary"
+            onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}
+          />
+        </View>
+      </StudyShell>
+    );
   }
 
   if (error) {
