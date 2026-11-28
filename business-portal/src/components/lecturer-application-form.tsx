@@ -72,6 +72,7 @@ export function LecturerApplicationForm({
       setError(rpcError.message);
       return;
     }
+    router.push("/dashboard");
     router.refresh();
   }
 

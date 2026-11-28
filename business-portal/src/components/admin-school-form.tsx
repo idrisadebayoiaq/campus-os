@@ -8,7 +8,9 @@ import { Button, Field, Input } from "@/components/ui";
 
 type Institution = { id: string; name: string; short_name: string | null };
 
-export function AdminSchoolForm() {
+export type SchoolFormDefaults = { email?: string; name?: string; title?: string; domain?: string; school?: string };
+
+export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults }) {
   const router = useRouter();
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [mode, setMode] = useState<"existing" | "new">("existing");
@@ -97,7 +99,7 @@ export function AdminSchoolForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4 rounded-xl border border-border p-5">
+    <form id="register" onSubmit={onSubmit} className="space-y-4 rounded-xl border border-border p-5">
       <div className="flex gap-2 text-sm">
         <button
           type="button"
@@ -133,7 +135,7 @@ export function AdminSchoolForm() {
       ) : (
         <>
           <Field label="School name">
-            <Input name="new_name" required placeholder="Federal University of …" />
+            <Input name="new_name" required placeholder="Federal University of …" defaultValue={defaults?.school} />
           </Field>
           <Field label="Short name">
             <Input name="new_short_name" placeholder="FUTA" />
@@ -185,16 +187,16 @@ export function AdminSchoolForm() {
       )}
 
       <Field label="Allowed school email domains (comma-separated)">
-        <Input name="domains" required placeholder="unilag.edu.ng, staff.unilag.edu.ng" />
+        <Input name="domains" required placeholder="unilag.edu.ng, staff.unilag.edu.ng" defaultValue={defaults?.domain} />
       </Field>
       <Field label="Authority full name">
-        <Input name="authority_full_name" required />
+        <Input name="authority_full_name" required defaultValue={defaults?.name} />
       </Field>
       <Field label="Authority portal email (must already have an account)">
-        <Input name="authority_email" type="email" required placeholder="admin@school.edu.ng" />
+        <Input name="authority_email" type="email" required placeholder="admin@school.edu.ng" defaultValue={defaults?.email} />
       </Field>
       <Field label="Authority title">
-        <Input name="authority_title" defaultValue="School Administrator" />
+        <Input name="authority_title" defaultValue={defaults?.title || "School Administrator"} />
       </Field>
 
       {error ? <p className="text-sm text-danger">{error}</p> : null}

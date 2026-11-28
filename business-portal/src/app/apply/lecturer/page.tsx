@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { LecturerApplicationForm } from "@/components/lecturer-application-form";
 import { ButtonLink, Container, PageHeader } from "@/components/ui";
+import { SUPPORT_EMAIL } from "@/lib/legal";
+import { supportMailto } from "@/lib/staff-request";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Lecturer application" };
@@ -32,6 +34,17 @@ export default async function LecturerApplyPage() {
       .limit(5),
   ]);
 
+  // Already sent and waiting: show the pending page instead of the form.
+  const waiting = lecturer?.status === "pending" || apps?.[0]?.status === "pending" || apps?.[0]?.status === "under_review";
+  if (waiting && lecturer?.status !== "approved") redirect("/dashboard");
+
+  const help = supportMailto("Lecturer request: my school isn't on CampusOS", [
+    "School name:",
+    "My school email:",
+    `My personal email (portal login): ${user.email ?? ""}`,
+    "My name and department:",
+  ]);
+
   const displayName =
     profile?.preferred_name || profile?.full_name || profile?.first_name || "";
 
@@ -42,6 +55,14 @@ export default async function LecturerApplyPage() {
           title="Lecturer application"
           description="Your school must already be registered. Use a school email on an allowed domain, then wait for school authority approval."
         />
+
+        <p className="rounded-xl border border-border bg-surface px-4 py-3 text-sm text-muted">
+          School not in the list? Email{" "}
+          <a href={help} className="font-medium text-fg underline underline-offset-2">
+            {SUPPORT_EMAIL}
+          </a>{" "}
+          with your school email and your personal email, and we'll register your school.
+        </p>
 
         {lecturer ? (
           <div className="rounded-xl border border-border bg-surface px-4 py-4 text-sm">

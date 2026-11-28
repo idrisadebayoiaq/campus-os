@@ -1,12 +1,14 @@
 import { redirect } from "next/navigation";
 import { AdminSchoolForm } from "@/components/admin-school-form";
+import { SchoolRequestReview, type SchoolRequestRow } from "@/components/school-request-review";
 import { Container, PageHeader } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Register schools" };
 export const instant = false;
 
-export default async function AdminSchoolsPage() {
+export default async function AdminSchoolsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const q = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -21,6 +23,13 @@ export default async function AdminSchoolsPage() {
   if (!roleList.includes("admin") && !roleList.includes("moderator")) {
     redirect("/dashboard");
   }
+
+  const { data: requests } = await supabase
+    .from("school_access_requests")
+    .select("id, school_name, school_email, contact_email, full_name, title, phone, note, created_at")
+    .eq("status", "pending")
+    .order("created_at", { ascending: true })
+    .limit(50);
 
   const { data: authorities } = await supabase
     .from("school_authority_profiles")
@@ -37,7 +46,23 @@ export default async function AdminSchoolsPage() {
           title="Register schools"
           description="Only CampusOS staff can register schools and link school authority accounts. Authorities must sign up on the portal first."
         />
-        <AdminSchoolForm />
+        <section className="space-y-3">
+          <h2 className="text-lg font-medium">
+            Waiting for review{requests?.length ? ` (${requests.length})` : ""}
+          </h2>
+          {(requests as SchoolRequestRow[] | null)?.length ? (
+            (requests as SchoolRequestRow[]).map((r) => <SchoolRequestReview key={r.id} request={r} />)
+          ) : (
+            <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted">
+              No school requests waiting. When someone signs up as a school authority and sends a request, it shows here.
+            </p>
+          )}
+        </section>
+
+        <AdminSchoolForm
+          key={q.request ?? "new"}
+          defaults={q.email ? { email: q.email, name: q.name, title: q.title, domain: q.domain, school: q.school } : undefined}
+        />
 
         <section className="space-y-3">
           <h2 className="text-lg font-medium">Linked authorities</h2>

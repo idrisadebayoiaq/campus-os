@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { NavIcon } from "@/components/nav-icons";
+import { PendingReview } from "@/components/pending-review";
 import { SignOutButton } from "@/components/sign-out-button";
 import { TodayCard, type Today } from "@/components/today-card";
 import { myBusinesses } from "@/lib/business";
@@ -16,6 +17,7 @@ import {
   pendingBusinessPersonas,
   type Persona,
 } from "@/lib/persona";
+import { loadStaffRequest } from "@/lib/staff-request";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Dashboard" };
@@ -79,14 +81,27 @@ export default async function DashboardPage() {
   if (isAdminOnly(personas)) redirect("/admin");
 
   const primary = personas.find((p) => p !== "admin") ?? personas[0];
+
+  // A school authority or lecturer who has asked for access sees a pending page, not an empty dashboard.
+  if (primary === "applicant") {
+    const staffRequest = await loadStaffRequest(supabase, user.id);
+    if (staffRequest) return <PendingReview request={staffRequest} email={user.email} />;
+  }
   const waitingSchool =
     primary === "applicant" && user.user_metadata?.signup_intent === "school";
   const waitingStaff =
     primary === "applicant" && user.user_metadata?.signup_intent === "staff";
-  const headline = waitingSchool
+  const waitingLecturer =
+    primary === "applicant" && user.user_metadata?.signup_intent === "lecturer";
+  const headline = waitingLecturer
     ? {
-        title: "Waiting for your school",
-        body: "CampusOS admin will link your account to your school. Once that's done your school tools appear here automatically.",
+        title: "Apply as a lecturer",
+        body: "Send your application with your personal email and your school email. Your school authority reviews it, and your class tools unlock once you're approved.",
+      }
+    : waitingSchool
+    ? {
+        title: "Request access for your school",
+        body: "Tell us which school you manage and email support from your official school email. CampusOS confirms it and unlocks your school tools.",
       }
     : waitingStaff
       ? {
@@ -188,7 +203,15 @@ export default async function DashboardPage() {
         </h1>
         <p className="mt-2 max-w-xl text-sm text-hero-muted">{headline.body}</p>
         <div className="mt-5 flex flex-wrap gap-2">
-          {waitingSchool ? null : primary === "applicant" ? (
+          {waitingLecturer ? (
+            <a href="/apply/lecturer" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">
+              Apply as a lecturer
+            </a>
+          ) : waitingSchool ? (
+            <a href="/apply/school" className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">
+              Request school access
+            </a>
+          ) : primary === "applicant" ? (
             <a
               href={applyHref}
               className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent"
@@ -269,12 +292,12 @@ export default async function DashboardPage() {
 
       {waitingSchool ? (
         <EmptyState
-          title="Registration pending"
-          description={`Ask CampusOS admin to register ${user.email} as the authority for your school.`}
+          title="No request sent yet"
+          description="Send your school request so CampusOS can check it and link your account."
         />
       ) : null}
 
-      {!waitingSchool && (primary === "applicant" || applications?.length) ? (
+      {!waitingSchool && !waitingLecturer && (primary === "applicant" || applications?.length) ? (
         <section className="space-y-3">
           <h2 className="text-lg font-medium">Your application</h2>
           {!applications?.length ? (
