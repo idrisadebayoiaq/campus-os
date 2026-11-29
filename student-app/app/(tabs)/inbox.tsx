@@ -220,6 +220,8 @@ export default function InboxScreen() {
       setComposeOpen(false);
       setGroupTitle("");
       router.push(`/inbox/${id}`);
+      // A new group starts with just you, so go straight to picking who to add.
+      router.push(`/inbox/add-members?id=${id}` as never);
     } catch (e) {
       setComposeError(e instanceof Error ? e.message : "Could not create group");
     } finally {

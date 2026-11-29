@@ -296,6 +296,9 @@ export async function loadChatFaces(
   const byId = new Map(
     ((people ?? []) as { id: string; display_name: string; avatar_url: string | null }[]).map((p) => [p.id, p]),
   );
+  // Group photos (set by the group's admins).
+  const { data: photoRows } = await supabase.from("conversations").select("id, avatar_url").in("id", ids).not("avatar_url", "is", null);
+  const groupPhoto = new Map(((photoRows ?? []) as { id: string; avatar_url: string | null }[]).map((r) => [r.id, r.avatar_url]));
   const bizIds = [...new Set(convs.map((c) => c.businessId).filter((id): id is string => Boolean(id)))];
   const { data: businesses } = bizIds.length
     ? await supabase.from("business_profiles").select("id, display_name, logo_url").in("id", bizIds)
@@ -331,7 +334,7 @@ export async function loadChatFaces(
     const oneToOne = conv.kind !== "group" && others.length <= 1;
     out.set(conv.id, {
       name: oneToOne ? biz?.display_name || person?.name || null : null,
-      avatarUrl: oneToOne ? biz?.logo_url || person?.avatarUrl || null : null,
+      avatarUrl: oneToOne ? biz?.logo_url || person?.avatarUrl || null : (groupPhoto.get(conv.id) ?? null),
       person: oneToOne ? person : null,
       members: oneToOne ? [] : everyone,
     });

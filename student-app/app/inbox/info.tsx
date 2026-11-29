@@ -1,153 +1,604 @@
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Switch,
+  TextInput,
+  View,
+} from "react-native";
+import { ActionTiles, Card, Divider, Hero, InfoScreen, MediaStrip, Row, type Tile } from "@/src/components/info-parts";
 import { RoleBadges, useRoleBadges } from "@/src/components/role-badges";
-import { AppText, Avatar } from "@/src/components/ui";
+import { AppText, Avatar, Button } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
-import { conversationTitle, kindLabel, loadChatFaces, type ChatPerson } from "@/src/lib/messaging";
+import { placeCall } from "@/src/lib/calls";
+import { pickFromLibrary, signedUrls } from "@/src/lib/chat-media";
+import { errorText, publicMediaUrl, rpc, uploadPicked, type Person } from "@/src/lib/community";
+import { actionSheet, notify, toast } from "@/src/lib/feedback";
+import {
+  formatDay,
+  groupsInCommon,
+  leaveGroup,
+  loadChatInfo,
+  memberLabel,
+  removeGroupMember,
+  setGroupAdmin,
+  setMuted,
+  updateGroup,
+  type ChatInfo,
+  type CommonGroup,
+  type GroupMember,
+} from "@/src/lib/group";
+import { conversationTitle, kindLabel, loadChatFaces } from "@/src/lib/messaging";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
-import { radii } from "@/src/theme/tokens";
+
+const FEW = 8;
+
+type Edit = { field: "name" | "description"; value: string } | null;
 
 export default function ChatInfoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
-  const [title, setTitle] = useState("Chat");
-  const [about, setAbout] = useState<string | null>(null);
-  const [kind, setKind] = useState("");
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [members, setMembers] = useState<ChatPerson[]>([]);
-  const [muted, setMuted] = useState(false);
-  const [personId, setPersonId] = useState<string | null>(null);
-  const badges = useRoleBadges(personId);
+  const [info, setInfo] = useState<ChatInfo | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [thumbs, setThumbs] = useState<string[]>([]);
+  const [peer, setPeer] = useState<{ id: string; name: string; avatar: string | null; business: boolean } | null>(null);
+  const [profile, setProfile] = useState<Person | null>(null);
+  const [common, setCommon] = useState<CommonGroup[]>([]);
+  const [parent, setParent] = useState<{ label: string; href: string } | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [edit, setEdit] = useState<Edit>(null);
+  const [saving, setSaving] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const badges = useRoleBadges(peer && !peer.business ? peer.id : null);
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!id || !user) return;
-    let cancelled = false;
-    async function load() {
-      const [{ data: conv }, { data: me }] = await Promise.all([
-        supabase.from("conversations").select("kind, subject, business_id").eq("id", id).maybeSingle(),
-        supabase
-          .from("conversation_participants")
-          .select("muted")
-          .eq("conversation_id", id)
-          .eq("user_id", user!.id)
-          .maybeSingle(),
-      ]);
-      if (cancelled || !conv) return;
-      const faces = await loadChatFaces(supabase, user!.id, [
-        { id, kind: conv.kind, businessId: (conv.business_id as string | null) ?? null },
-      ]);
-      const face = faces.get(id);
-      setKind(conv.kind);
-      setMembers(face?.members ?? []);
-      setPersonId(face?.person?.id ?? null);
-      setAvatarUrl(face?.person?.avatarUrl ?? face?.avatarUrl ?? null);
-      setTitle(
-        face?.person?.name ||
-          conversationTitle({ kind: conv.kind, subject: conv.subject, peerName: face?.name }),
-      );
-      const generic = !conv.subject || /^(chat|group|group chat)$/i.test(conv.subject.trim());
-      setAbout(!generic && conv.subject !== face?.person?.name ? conv.subject : null);
-      setMuted(Boolean(me?.muted));
+    try {
+      const data = await loadChatInfo(id);
+      if (!data) {
+        setLoaded(true);
+        return;
+      }
+      setInfo(data);
+      setLoaded(true);
+
+      if (data.recent_media.length) {
+        const urls = await signedUrls(data.recent_media.map((m) => m.path));
+        setThumbs(data.recent_media.map((m) => urls[m.path]).filter(Boolean));
+      } else {
+        setThumbs([]);
+      }
+
+      if (data.kind === "direct" || data.kind === "support") {
+        const { data: conv } = await supabase.from("conversations").select("kind, subject, business_id").eq("id", id).maybeSingle();
+        const faces = await loadChatFaces(supabase, user.id, [
+          { id, kind: data.kind, businessId: (conv?.business_id as string | null) ?? null },
+        ]);
+        const face = faces.get(id);
+        const other = data.members.find((m) => m.user_id !== user.id);
+        if (face && other) {
+          const business = Boolean(conv?.business_id);
+          setPeer({ id: other.user_id, name: face.name || other.name, avatar: face.avatarUrl ?? other.avatar_url, business });
+          if (!business && data.kind === "direct") {
+            void rpc<Person>("social_profile", { p_user: other.user_id }).then(setProfile).catch(() => undefined);
+            void groupsInCommon(other.user_id).then(setCommon).catch(() => undefined);
+          }
+        }
+      } else if (data.kind === "class") {
+        const { data: conv } = await supabase.from("conversations").select("class_id").eq("id", id).maybeSingle();
+        if (conv?.class_id) setParent({ label: "Open class", href: `/study/class/${conv.class_id}` });
+      } else if (data.kind === "room") {
+        const { data: room } = await supabase.from("rooms").select("id").eq("conversation_id", id).maybeSingle();
+        if (room?.id) setParent({ label: "Open room", href: `/rooms/${room.id}` });
+      }
+    } catch {
+      setLoaded(true);
     }
-    void load();
-    return () => {
-      cancelled = true;
-    };
   }, [id, user]);
 
-  async function toggleMute() {
-    if (!id || !user) return;
-    const next = !muted;
-    setMuted(next);
-    await supabase
-      .from("conversation_participants")
-      .update({ muted: next })
-      .eq("conversation_id", id)
-      .eq("user_id", user.id);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  if (!loaded) {
+    return (
+      <InfoScreen>
+        <View style={{ paddingTop: 80, alignItems: "center" }}>
+          <ActivityIndicator />
+        </View>
+      </InfoScreen>
+    );
   }
 
-  return (
-    <View
-      style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}
-    >
-      <View style={styles.top}>
-        <Pressable onPress={() => router.back()} style={styles.back}>
-          <Ionicons name="chevron-back" size={22} color={colors.fg} />
-        </Pressable>
-        <AppText size={18} weight="700">
-          Chat info
-        </AppText>
-        <View style={{ width: 40 }} />
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
-        <View style={{ alignItems: "center", gap: 8 }}>
-          <Avatar label={title} size={88} uri={avatarUrl} />
-          <AppText size={20} weight="700">
-            {title}
+  if (!info || !user) {
+    return (
+      <InfoScreen title="Chat info">
+        <View style={{ padding: 32, alignItems: "center", gap: 8 }}>
+          <Ionicons name="alert-circle-outline" size={32} color={colors.muted} />
+          <AppText muted style={{ textAlign: "center" }}>
+            This chat isn’t available.
           </AppText>
-          <AppText muted>{kind === "group" ? kindLabel(kind) : about || kindLabel(kind)}</AppText>
-          <RoleBadges badges={badges} center fg={colors.fg} bg={colors.accentSoft} />
         </View>
+      </InfoScreen>
+    );
+  }
 
-        <Pressable
-          onPress={() => void toggleMute()}
-          style={[styles.row, { backgroundColor: colors.surface }]}
+  const chatId = info.id;
+  const isGroup = info.kind === "group";
+  const isShared = isGroup || info.kind === "class" || info.kind === "room";
+  const iAmAdmin = info.my_role === "admin";
+  const canCall = (info.kind === "direct" && !!peer && !peer.business) || isShared;
+  const groupName = conversationTitle({ kind: info.kind, subject: info.name, peerName: undefined });
+
+  async function toggleMute(next: boolean) {
+    setInfo((cur) => (cur ? { ...cur, muted: next } : cur));
+    await setMuted(chatId, user!.id, next);
+  }
+
+  async function run(fn: () => Promise<unknown>, fail = "Couldn't do that") {
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      toast.error(fail, errorText(e));
+    }
+  }
+
+  async function saveEdit() {
+    if (!edit) return;
+    setSaving(true);
+    try {
+      await updateGroup(chatId, edit.field === "name" ? { name: edit.value } : { description: edit.value });
+      setEdit(null);
+      await load();
+    } catch (e) {
+      toast.error("Couldn't save", errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function changePhoto() {
+    try {
+      const picked = (await pickFromLibrary()).find((f) => f.kind === "image");
+      if (!picked) return;
+      const path = await uploadPicked("avatars", `${user!.id}/groups`, picked);
+      const url = publicMediaUrl("avatars", path);
+      if (url) await updateGroup(chatId, { avatarUrl: url });
+      await load();
+    } catch (e) {
+      toast.error("Couldn't change the photo", errorText(e));
+    }
+  }
+
+  function photoMenu() {
+    if (!iAmAdmin || !isGroup) {
+      if (info?.avatar_url) setPhotoOpen(true);
+      return;
+    }
+    actionSheet("Group photo", [
+      ...(info?.avatar_url ? [{ text: "View photo", onPress: () => setPhotoOpen(true) }] : []),
+      { text: "Choose a new photo", onPress: () => void changePhoto() },
+      ...(info?.avatar_url
+        ? [{ text: "Remove photo", style: "destructive" as const, onPress: () => void run(() => updateGroup(chatId, { avatarUrl: "" })) }]
+        : []),
+    ]);
+  }
+
+  function memberMenu(m: GroupMember) {
+    if (m.user_id === user!.id) return;
+    const isAdmin = m.role === "admin";
+    const isCreator = m.user_id === info?.created_by;
+    actionSheet(m.name, [
+      {
+        text: `Message ${m.name}`,
+        onPress: () =>
+          void rpc<string>("start_direct_chat", { p_peer: m.user_id })
+            .then((cid) => router.push(`/inbox/${cid}` as never))
+            .catch((e) => toast.error("Couldn't open the chat", errorText(e))),
+      },
+      { text: "View profile", onPress: () => router.push(`/people/${m.user_id}` as never) },
+      ...(isGroup && iAmAdmin && !isAdmin
+        ? [{ text: "Make group admin", onPress: () => void run(() => setGroupAdmin(chatId, m.user_id, true)) }]
+        : []),
+      ...(isGroup && isAdmin && user!.id === info?.created_by
+        ? [{ text: "Dismiss as admin", onPress: () => void run(() => setGroupAdmin(chatId, m.user_id, false)) }]
+        : []),
+      ...(isGroup && iAmAdmin && !isCreator && (!isAdmin || user!.id === info?.created_by)
+        ? [
+            {
+              text: `Remove ${m.name}`,
+              style: "destructive" as const,
+              onPress: () =>
+                notify(`Remove ${m.name}?`, "They will no longer get messages from this group.", [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Remove", style: "destructive", onPress: () => void run(() => removeGroupMember(chatId, m.user_id)) },
+                ]),
+            },
+          ]
+        : []),
+    ]);
+  }
+
+  function exitGroup() {
+    notify("Exit group?", "You will stop getting messages from this group.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Exit",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await leaveGroup(chatId);
+            router.replace("/(tabs)/inbox" as never);
+          } catch (e) {
+            toast.error("Couldn't leave", errorText(e));
+          }
+        },
+      },
+    ]);
+  }
+
+  function blockPerson() {
+    if (!peer) return;
+    notify(`Block ${peer.name}?`, "They won't be able to message or call you, or see your posts.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Block",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await rpc("block_user", { p_user: peer.id, p_on: true });
+            router.replace("/(tabs)/inbox" as never);
+          } catch (e) {
+            toast.error("Couldn't block", errorText(e));
+          }
+        },
+      },
+    ]);
+  }
+
+  const goMedia = () => router.push(`/inbox/media?id=${chatId}` as never);
+  const goStarred = () => router.push(`/inbox/starred?id=${chatId}` as never);
+  const mediaTotal = info.media.total;
+  const mediaLine = mediaTotal ? String(mediaTotal) : "None";
+
+  const tiles: Tile[] = [];
+  if (canCall) {
+    tiles.push({ icon: "call-outline", label: "Audio", onPress: () => void placeCall(chatId, "voice") });
+    tiles.push({ icon: "videocam-outline", label: "Video", onPress: () => void placeCall(chatId, "video") });
+  }
+  if (isGroup && iAmAdmin) tiles.push({ icon: "person-add-outline", label: "Add", onPress: () => router.push(`/inbox/add-members?id=${chatId}` as never) });
+  if (info.kind === "direct" && peer && !peer.business) tiles.push({ icon: "person-circle-outline", label: "Profile", onPress: () => router.push(`/people/${peer.id}` as never) });
+  if (!isGroup && parent) tiles.push({ icon: "open-outline", label: parent.label.replace("Open ", ""), onPress: () => router.push(parent.href as never) });
+
+  const members = info.members;
+  const visible = showAll ? members : members.slice(0, FEW);
+
+  /* -------------------------------------------------------------- contact -- */
+  if (!isShared) {
+    const name = peer?.name || conversationTitle({ kind: info.kind, subject: info.name, peerName: undefined });
+    const sub = peer?.business
+      ? "Business"
+      : profile?.handle
+        ? `@${profile.handle}`
+        : kindLabel(info.kind);
+    return (
+      <InfoScreen title="Contact info">
+        <Hero
+          label={name}
+          uri={peer?.avatar}
+          title={name}
+          subtitle={sub}
+          note={profile?.school ? `${profile.school}${profile.department ? ` · ${profile.department}` : ""}` : undefined}
+          onAvatarPress={() => peer?.avatar && setPhotoOpen(true)}
         >
-          <Ionicons
-            name={muted ? "notifications-off-outline" : "notifications-outline"}
-            size={20}
-            color={colors.fg}
-          />
-          <AppText style={{ flex: 1 }}>{muted ? "Unmute" : "Mute"}</AppText>
-        </Pressable>
+          <RoleBadges badges={badges} center fg={colors.fg} bg={colors.accentSoft} />
+        </Hero>
+        {tiles.length ? <ActionTiles items={tiles} /> : null}
 
-        {kind === "group" && members.length > 0 ? (
-          <>
-            <AppText weight="700">Members · {members.length}</AppText>
-            {members.map((m) => (
-              <View key={m.id} style={[styles.row, { backgroundColor: colors.surface }]}>
-                <Avatar label={m.name} size={36} uri={m.avatarUrl} />
-                <View style={{ flex: 1 }}>
-                  <AppText weight="600">{m.name}</AppText>
-                  <AppText muted size={12}>
-                    {m.id === user?.id ? "You" : m.role}
+        {profile && (profile.headline || profile.bio) ? (
+          <Card title="About">
+            <View style={{ paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4, gap: 4 }}>
+              {profile.headline ? <AppText weight="600">{profile.headline}</AppText> : null}
+              {profile.bio ? <AppText size={14}>{profile.bio}</AppText> : null}
+            </View>
+          </Card>
+        ) : null}
+
+        <Card>
+          <Row icon="images-outline" title="Media, links and docs" right={<AppText muted size={14}>{mediaLine}</AppText>} onPress={goMedia} />
+          <MediaStrip uris={thumbs} onPress={goMedia} />
+          <Divider />
+          <Row icon="star-outline" title="Starred messages" right={<AppText muted size={14}>{info.starred || "None"}</AppText>} onPress={goStarred} />
+          <Divider />
+          <Row
+            icon="notifications-outline"
+            title="Mute notifications"
+            right={<Switch value={info.muted} onValueChange={(v) => void toggleMute(v)} trackColor={{ true: colors.accent }} />}
+          />
+        </Card>
+
+        {profile && (profile.interests?.length ?? 0) > 0 ? (
+          <Card title="Interests">
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4 }}>
+              {profile.interests!.map((i) => (
+                <View key={i} style={[styles.chip, { backgroundColor: colors.accentSoft }]}>
+                  <AppText size={13} weight="600">
+                    {i}
                   </AppText>
                 </View>
+              ))}
+            </View>
+          </Card>
+        ) : null}
+
+        {common.length > 0 ? (
+          <Card title={`${common.length} group${common.length === 1 ? "" : "s"} in common`}>
+            {common.map((g, i) => (
+              <View key={g.id}>
+                {i > 0 ? <Divider /> : null}
+                <Row
+                  left={<Avatar label={g.name} size={40} uri={g.avatar_url} />}
+                  title={g.name}
+                  subtitle={`${g.members} members`}
+                  onPress={() => router.push(`/inbox/${g.id}` as never)}
+                />
               </View>
             ))}
+          </Card>
+        ) : null}
+
+        {peer ? (
+          <Card>
+            {!peer.business ? (
+              <>
+                <Row icon="ban-outline" title={`Block ${peer.name}`} danger onPress={blockPerson} />
+                <Divider />
+              </>
+            ) : null}
+            <Row
+              icon="thumbs-down-outline"
+              title={`Report ${peer.name}`}
+              danger
+              onPress={() =>
+                router.push({ pathname: "/report", params: { type: peer.business ? "business" : "user", id: peer.id, title: peer.name } })
+              }
+            />
+          </Card>
+        ) : null}
+      </InfoScreen>
+    );
+  }
+
+  /* ---------------------------------------------------------------- group -- */
+  const created = info.created_by_name
+    ? `Created by ${info.created_by === user.id ? "you" : info.created_by_name}, ${formatDay(info.created_at)}`
+    : `Created ${formatDay(info.created_at)}`;
+  const sharedLabel = info.kind === "class" ? "Class" : info.kind === "room" ? "Room" : "Group";
+
+  return (
+    <InfoScreen
+      title={`${sharedLabel} info`}
+      right={
+        isGroup && iAmAdmin ? (
+          <Pressable
+            onPress={() => setEdit({ field: "name", value: info.name ?? "" })}
+            hitSlop={8}
+            accessibilityLabel="Edit group name"
+            style={styles.topAction}
+          >
+            <Ionicons name="pencil" size={18} color={colors.fg} />
+          </Pressable>
+        ) : undefined
+      }
+    >
+      <Hero
+        label={groupName}
+        uri={info.avatar_url}
+        title={groupName}
+        subtitle={`${sharedLabel} · ${info.member_count} ${info.member_count === 1 ? "member" : "members"}`}
+        onAvatarPress={photoMenu}
+      />
+      {isGroup && iAmAdmin ? (
+        <Pressable onPress={photoMenu} style={{ alignSelf: "center", marginBottom: 4 }}>
+          <AppText size={13} weight="700" style={{ color: colors.fg, textDecorationLine: "underline" }}>
+            {info.avatar_url ? "Change group photo" : "Add group photo"}
+          </AppText>
+        </Pressable>
+      ) : null}
+      {tiles.length ? <ActionTiles items={tiles} /> : null}
+
+      <Card>
+        {info.description ? (
+          <Row
+            title={info.description}
+            subtitle={created}
+            onPress={isGroup && iAmAdmin ? () => setEdit({ field: "description", value: info.description ?? "" }) : undefined}
+            right={isGroup && iAmAdmin ? <Ionicons name="pencil" size={16} color={colors.muted} /> : <View />}
+          />
+        ) : isGroup && iAmAdmin ? (
+          <Row
+            icon="add-circle-outline"
+            title="Add group description"
+            subtitle={created}
+            onPress={() => setEdit({ field: "description", value: "" })}
+          />
+        ) : (
+          <View style={{ paddingHorizontal: 16, paddingVertical: 14 }}>
+            <AppText size={13} muted>
+              {created}
+            </AppText>
+          </View>
+        )}
+      </Card>
+
+      <Card>
+        <Row icon="images-outline" title="Media, links and docs" right={<AppText muted size={14}>{mediaLine}</AppText>} onPress={goMedia} />
+        <MediaStrip uris={thumbs} onPress={goMedia} />
+        <Divider />
+        <Row icon="star-outline" title="Starred messages" right={<AppText muted size={14}>{info.starred || "None"}</AppText>} onPress={goStarred} />
+        <Divider />
+        <Row
+          icon="notifications-outline"
+          title="Mute notifications"
+          right={<Switch value={info.muted} onValueChange={(v) => void toggleMute(v)} trackColor={{ true: colors.accent }} />}
+        />
+      </Card>
+
+      {isGroup && iAmAdmin ? (
+        <Card title="Group settings">
+          <Row
+            icon="chatbubble-ellipses-outline"
+            title="Only admins can send messages"
+            subtitle="Everyone else can read, but not write."
+            right={
+              <Switch
+                value={info.send_policy === "admins"}
+                onValueChange={(v) => void run(() => updateGroup(chatId, { sendPolicy: v ? "admins" : "all" }))}
+                trackColor={{ true: colors.accent }}
+              />
+            }
+          />
+        </Card>
+      ) : null}
+
+      <Card title={`${info.member_count} ${info.member_count === 1 ? "member" : "members"}`}>
+        {isGroup && iAmAdmin ? (
+          <>
+            <Row
+              left={
+                <View style={[styles.addBadge, { backgroundColor: colors.accent }]}>
+                  <Ionicons name="person-add" size={18} color={colors.onAccent} />
+                </View>
+              }
+              title="Add members"
+              onPress={() => router.push(`/inbox/add-members?id=${chatId}` as never)}
+              right={<View />}
+            />
+            <Divider />
           </>
         ) : null}
-      </ScrollView>
-    </View>
+        {visible.map((m, i) => {
+          const me = m.user_id === user.id;
+          const tag = memberLabel(m.role);
+          return (
+            <View key={m.user_id}>
+              {i > 0 ? <Divider /> : null}
+              <Row
+                left={<Avatar label={m.name} size={44} uri={m.avatar_url} />}
+                title={me ? "You" : m.name}
+                subtitle={me ? undefined : undefined}
+                onPress={me ? undefined : () => memberMenu(m)}
+                right={
+                  tag ? (
+                    <View style={[styles.tag, { borderColor: colors.border }]}>
+                      <AppText size={11} weight="700" muted>
+                        {tag}
+                      </AppText>
+                    </View>
+                  ) : (
+                    <View />
+                  )
+                }
+              />
+            </View>
+          );
+        })}
+        {members.length > FEW ? (
+          <>
+            <Divider />
+            <Row
+              icon={showAll ? "chevron-up" : "chevron-down"}
+              title={showAll ? "Show fewer" : `View all (${members.length - FEW} more)`}
+              onPress={() => setShowAll((v) => !v)}
+              right={<View />}
+            />
+          </>
+        ) : null}
+      </Card>
+
+      <Card>
+        {isGroup ? (
+          <>
+            <Row icon="exit-outline" title="Exit group" danger onPress={exitGroup} />
+            <Divider />
+          </>
+        ) : null}
+        <Row
+          icon="thumbs-down-outline"
+          title={`Report ${sharedLabel.toLowerCase()}`}
+          danger
+          onPress={() => router.push({ pathname: "/report", params: { type: "group", id: chatId, title: groupName } })}
+        />
+      </Card>
+
+      <Modal visible={!!edit} transparent animationType="fade" onRequestClose={() => setEdit(null)}>
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.backdrop}>
+          <View style={[styles.sheet, { backgroundColor: colors.bg }]}>
+            <AppText size={18} weight="700">
+              {edit?.field === "name" ? "Group name" : "Group description"}
+            </AppText>
+            <TextInput
+              autoFocus
+              value={edit?.value ?? ""}
+              onChangeText={(t) => setEdit((e) => (e ? { ...e, value: t } : e))}
+              placeholder={edit?.field === "name" ? "Group name" : "What is this group about?"}
+              placeholderTextColor={colors.muted}
+              multiline={edit?.field === "description"}
+              maxLength={edit?.field === "name" ? 80 : 500}
+              style={[
+                styles.input,
+                { color: colors.fg, backgroundColor: colors.inputBg, borderColor: colors.inputBorder },
+                edit?.field === "description" && { minHeight: 100, textAlignVertical: "top" },
+              ]}
+            />
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Button title="Cancel" variant="ghost" onPress={() => setEdit(null)} style={{ flex: 1 }} />
+              <Button
+                title="Save"
+                loading={saving}
+                disabled={edit?.field === "name" && !edit.value.trim()}
+                onPress={() => void saveEdit()}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <PhotoModal uri={photoOpen ? info.avatar_url : null} onClose={() => setPhotoOpen(false)} />
+    </InfoScreen>
+  );
+}
+
+function PhotoModal({ uri, onClose }: { uri: string | null; onClose: () => void }) {
+  return (
+    <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable onPress={onClose} style={styles.photoBackdrop}>
+        {uri ? <Image source={{ uri }} style={{ width: "100%", aspectRatio: 1 }} resizeMode="contain" /> : null}
+      </Pressable>
+    </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  top: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  back: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  row: {
-    minHeight: 52,
-    borderRadius: radii.md,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
+  topAction: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  addBadge: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  tag: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 20 },
+  sheet: { borderRadius: 24, padding: 20, gap: 14 },
+  input: { borderWidth: 1.5, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
+  photoBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.92)", justifyContent: "center" },
 });
