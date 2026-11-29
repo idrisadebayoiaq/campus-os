@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { TeamManager, type TeamMember } from "@/components/team-manager";
-import { Container, EmptyState, PageHeader } from "@/components/ui";
+import { TeamOnly } from "@/components/team-only";
+import { Container, PageHeader } from "@/components/ui";
 import { myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,15 +16,7 @@ export default async function TeamPage() {
   if (!user) redirect("/login");
 
   const owned = (await myBusinesses(supabase, user.id)).filter((b) => b.role === "owner");
-  if (!owned.length) {
-    return (
-      <Container>
-        <div className="py-8 sm:py-12">
-          <EmptyState title="Owner only" description="Only the business owner can manage the team." />
-        </div>
-      </Container>
-    );
-  }
+  if (!owned.length) return <TeamOnly need="owner" what="Managing the team" />;
 
   const teams = await Promise.all(
     owned.map(async (b) => {
@@ -37,7 +30,7 @@ export default async function TeamPage() {
       <div className="space-y-10 py-8 sm:py-12">
         <PageHeader
           title="Team"
-          description="Let your cashier, kitchen staff or agent handle day-to-day work without sharing your login."
+          description="Let your cashier, kitchen staff or agent handle day-to-day work without sharing your login. Managers run listings, rooms, tenants, maintenance and reviews. Staff handle orders, messages and viewings. Only you can see money, payouts, the plan and the team."
         />
         {teams.map(({ business, members }) => (
           <section key={business.id} className="space-y-3">

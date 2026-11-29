@@ -10,6 +10,7 @@ export type MarketOrderRow = {
   title: string;
   buyer: string;
   amount: number;
+  commission_pct: number;
   status: string;
   created_at: string;
   accept_by: string;
@@ -36,7 +37,9 @@ const STATUS: Record<string, string> = {
 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 
-export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrderRow[]; commissionPct: number }) {
+const net = (o: MarketOrderRow) => o.amount - Math.round(o.amount * o.commission_pct) / 100;
+
+export function MarketOrderList({ orders }: { orders: MarketOrderRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +54,11 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
     if (e) setError(e.message);
     else setOpen(null);
     router.refresh();
+  }
+
+  function refundBuyer(o: MarketOrderRow, question: string) {
+    if (!window.confirm(`${question}\n\nThe buyer gets ₦${Number(o.amount).toLocaleString()} back in their wallet. This cannot be undone.`)) return;
+    void rpc(o.id, "market_decline", { p_order: o.id });
   }
 
   async function upload(orderId: string, file: File) {
@@ -105,7 +113,7 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
                 {o.title} <span className="text-muted">· ₦{Number(o.amount).toLocaleString()}</span>
               </p>
               <p className="text-muted">
-                {o.buyer} · {when(o.created_at)} · you receive ₦{Math.round(o.amount * (1 - commissionPct / 100)).toLocaleString()} after {commissionPct}% commission
+                {o.buyer} · {when(o.created_at)} · you receive ₦{net(o).toLocaleString()} after {o.commission_pct}% commission
               </p>
             </div>
             <span className="rounded-full bg-surface px-3 py-1 text-xs font-medium">{STATUS[o.status] ?? o.status}</span>
@@ -118,7 +126,7 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
                 <Button type="button" className="!h-9 !px-4" disabled={busy === o.id} onClick={() => void rpc(o.id, "market_accept", { p_order: o.id })}>
                   Accept order
                 </Button>
-                <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === o.id} onClick={() => void rpc(o.id, "market_decline", { p_order: o.id })}>
+                <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === o.id} onClick={() => refundBuyer(o, "Decline this order?")}>
                   Decline
                 </Button>
               </div>
@@ -179,7 +187,7 @@ export function MarketOrderList({ orders, commissionPct }: { orders: MarketOrder
                   <Button type="button" className="!h-9 !px-4" onClick={() => setOpen(`confirm-${o.id}`)}>
                     Enter buyer's code
                   </Button>
-                  <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === o.id} onClick={() => void rpc(o.id, "market_decline", { p_order: o.id })}>
+                  <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === o.id} onClick={() => refundBuyer(o, "Cancel this order?")}>
                     Cancel and refund buyer
                   </Button>
                   <Button type="button" variant="secondary" className="!h-9 !px-4" onClick={() => setOpen(`dispute-${o.id}`)}>

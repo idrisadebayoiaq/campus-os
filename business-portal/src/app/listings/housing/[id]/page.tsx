@@ -1,8 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import { MediaManager, type MediaRow } from "@/components/media-manager";
+import { PropertyEditForm } from "@/components/property-edit-form";
 import { SlotManager, type Slot } from "@/components/slot-manager";
+import { TeamOnly } from "@/components/team-only";
 import { UnitManager } from "@/components/unit-manager";
 import { Container, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const instant = false;
@@ -21,7 +24,7 @@ export default async function ManagePropertyPage({
 
   const { data: property } = await supabase
     .from("properties")
-    .select("*, business_profiles!inner(owner_user_id, display_name), property_units(*)")
+    .select("*, business_profiles!inner(owner_user_id, display_name, lat, lng), property_units(*)")
     .eq("id", id)
     .maybeSingle();
 
@@ -29,7 +32,22 @@ export default async function ManagePropertyPage({
   const business = Array.isArray(property.business_profiles)
     ? property.business_profiles[0]
     : property.business_profiles;
-  if (business?.owner_user_id !== user.id) notFound();
+  const team = (await myBusinesses(supabase, user.id)).find((b) => b.id === property.business_id);
+  if (!team) notFound();
+  if (!canManage(team.role)) {
+    return <TeamOnly need="manager" what="Editing properties" links={[{ href: "/listings/inspections", label: "Viewings" }]} />;
+  }
+
+  const [{ data: areas }, { data: campus }] = await Promise.all([
+    supabase.from("campus_areas").select("id, name").eq("campus_id", property.campus_id).order("name"),
+    supabase.from("campuses").select("lat, lng").eq("id", property.campus_id).maybeSingle(),
+  ]);
+  const campusCenter =
+    business?.lat != null && business?.lng != null
+      ? { lat: business.lat as number, lng: business.lng as number }
+      : campus?.lat != null && campus?.lng != null
+        ? { lat: campus.lat as number, lng: campus.lng as number }
+        : null;
 
   const { data: mediaRows } = await supabase
     .from("listing_media")
@@ -67,6 +85,21 @@ export default async function ManagePropertyPage({
         <PageHeader
           title={property.title}
           description={`${business.display_name} · ${property.is_published ? "Published" : "Draft"}`}
+        />
+
+        <PropertyEditForm
+          property={{
+            id: property.id,
+            title: property.title,
+            description: property.description,
+            area_id: property.area_id,
+            address_public: property.address_public,
+            address_private: property.address_private,
+            lat: property.lat,
+            lng: property.lng,
+          }}
+          areas={areas ?? []}
+          campusCenter={campusCenter}
         />
 
         <MediaManager

@@ -34,6 +34,7 @@ export default function CheckoutScreen() {
   const [walletOn, setWalletOn] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [open, setOpen] = useState<boolean | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [note, setNote] = useState("");
   const [placing, setPlacing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -46,16 +47,20 @@ export default function CheckoutScreen() {
   useEffect(() => {
     if (!user || !businessId) return;
     void (async () => {
-      const [saved, openNow, wallet, enabled] = await Promise.all([
-        loadSavedLocation(supabase, user.id),
-        supabase.rpc("business_open_now", { p_business: businessId }),
-        supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
-        supabase.rpc("setting_bool", { p_key: "wallet_enabled", p_default: true }),
-      ]);
-      if (saved) setPlace(saved);
-      setWalletOn(enabled.data !== false);
-      setWalletBalance(Number(wallet.data?.balance ?? 0));
-      setOpen(typeof openNow.data === "boolean" ? openNow.data : null);
+      try {
+        const [saved, openNow, wallet, enabled] = await Promise.all([
+          loadSavedLocation(supabase, user.id).catch(() => null),
+          supabase.rpc("business_open_now", { p_business: businessId }),
+          supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
+          supabase.rpc("setting_bool", { p_key: "wallet_enabled", p_default: true }),
+        ]);
+        if (saved) setPlace(saved);
+        setWalletOn(enabled.data !== false);
+        setWalletBalance(Number(wallet.data?.balance ?? 0));
+        setOpen(typeof openNow.data === "boolean" ? openNow.data : null);
+      } finally {
+        setLoaded(true);
+      }
     })();
   }, [user, businessId]);
 
@@ -64,10 +69,21 @@ export default function CheckoutScreen() {
       setQuote(null);
       return;
     }
+    setQuote(null);
+    let stale = false;
     void (async () => {
-      const { data } = await supabase.rpc("delivery_quote", { p_business: businessId, p_lat: place.lat, p_lng: place.lng });
-      setQuote(((Array.isArray(data) ? data[0] : data) as Quote | undefined) ?? null);
+      const { data, error } = await supabase.rpc("delivery_quote", { p_business: businessId, p_lat: place.lat, p_lng: place.lng });
+      if (stale) return;
+      const row = (Array.isArray(data) ? data[0] : data) as Quote | undefined;
+      setQuote(
+        error || !row
+          ? { deliverable: false, fee: 0, min_order: 0, distance_km: null, reason: "Couldn't check delivery. Try again or choose pickup." }
+          : row,
+      );
     })();
+    return () => {
+      stale = true;
+    };
   }, [delivery, place, businessId]);
 
   useEffect(() => {
@@ -90,6 +106,7 @@ export default function CheckoutScreen() {
   const estimate = subtotal + fee;
   const short = walletBalance < estimate;
   const blocked = useMemo(() => {
+    if (!loaded) return "Checking your wallet…";
     if (open === false) return "Kitchen is closed right now";
     if (delivery) {
       if (!place) return "Choose a delivery address";
@@ -100,7 +117,7 @@ export default function CheckoutScreen() {
     if (!walletOn) return "Wallet is unavailable right now";
     if (short) return `Wallet balance is ${maskNaira(walletBalance, hidden)}`;
     return null;
-  }, [open, delivery, place, quote, subtotal, walletOn, walletBalance, short, hidden]);
+  }, [loaded, open, delivery, place, quote, subtotal, walletOn, walletBalance, short, hidden]);
 
   async function submit() {
     if (!user || !businessId || blocked) return;
@@ -168,7 +185,7 @@ export default function CheckoutScreen() {
               </AppText>
             </View>
           ) : null}
-          {short && walletOn ? (
+          {loaded && short && walletOn ? (
             <Button variant="secondary" title="Top up wallet" onPress={() => router.push("/wallet")} />
           ) : (
             <Button title={`Place order · ${formatNaira(estimate)}`} onPress={() => void submit()} disabled={!!blocked} loading={placing} />

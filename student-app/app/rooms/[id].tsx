@@ -111,30 +111,48 @@ export default function RoomScreen() {
 
   function leave() {
     if (!room) return;
+    const waiting = room.me.status === "waitlist";
+    const doLeave = async () => {
+      try {
+        await rpc("room_leave", { p_room: room.id });
+        toast.success(waiting ? "You left the waitlist" : "You left the room");
+        await load();
+      } catch (e) {
+        toast.error("Couldn't leave", errorText(e));
+      }
+    };
+    const paidUntil =
+      !waiting && room.billing === "monthly" && room.me.period_end && new Date(room.me.period_end).getTime() > Date.now() ? room.me.period_end : null;
+    if (paidUntil && room.me.auto_renew) {
+      notify(
+        `Leave ${room.title}?`,
+        `You paid until ${formatWhen(paidUntil)}. Stop renewing to keep your access until then, or leave now. Leaving now does not refund the rest of the month.`,
+        [
+          { text: "Stay", style: "cancel" },
+          { text: "Stop renewing", onPress: () => void setAutoRenew(false) },
+          { text: "Leave now", style: "destructive", onPress: () => void doLeave() },
+        ],
+      );
+      return;
+    }
     notify(
-      `Leave ${room.title}?`,
-      room.billing === "monthly" ? "Your access stays until the end of the period you paid for. No refund after you have attended a class." : "You can rejoin any time.",
+      waiting ? "Leave the waitlist?" : `Leave ${room.title}?`,
+      paidUntil
+        ? `You lose access now. The rest of the month (until ${formatWhen(paidUntil)}) is not refunded.`
+        : waiting
+          ? "You will lose your place in the queue."
+          : "You can rejoin any time.",
       [
         { text: "Stay", style: "cancel" },
-        {
-          text: "Leave",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              await rpc("room_leave", { p_room: room.id });
-              await load();
-            } catch (e) {
-              toast.error("Couldn't leave", errorText(e));
-            }
-          },
-        },
+        { text: "Leave", style: "destructive", onPress: () => void doLeave() },
       ],
     );
   }
 
   async function refund() {
     if (!room) return;
-    notify("Ask for a refund?", "You can do this within 24 hours of paying, before you attend a class. You will leave the room.", [
+    const hours = Number(room.me.refund_hours ?? 24);
+    notify("Ask for a refund?", `You can do this within ${hours} hours of paying, before you attend a class. You will leave the room.`, [
       { text: "Keep room", style: "cancel" },
       {
         text: "Refund me",
@@ -157,6 +175,7 @@ export default function RoomScreen() {
     try {
       await rpc("set_room_auto_renew", { p_room: room.id, p_on: on });
       setRoom({ ...room, me: { ...room.me, auto_renew: on } });
+      if (!on && room.me.period_end) toast.success("Renewal stopped", `You keep access until ${formatWhen(room.me.period_end)}.`);
     } catch (e) {
       toast.error("Couldn't change that", errorText(e));
     }
@@ -215,7 +234,21 @@ export default function RoomScreen() {
       ) : null}
     </View>
   ) : room.me.status === "waitlist" ? (
-    <Button title="You are on the waitlist" variant="secondary" disabled />
+    <View style={{ gap: 8 }}>
+      {room.me.offer_until || (!room.full && room.status === "published") ? (
+        <>
+          {room.me.offer_until ? <Notice tone="success">A seat is yours until {formatWhen(room.me.offer_until)}. Join before then to keep it.</Notice> : null}
+          <Button title={room.billing === "free" ? "Join room" : `Join · ${naira(room.price)}/month`} loading={busy} onPress={join} />
+        </>
+      ) : (
+        <Button
+          title={`You are on the waitlist${room.me.waitlist_position ? ` · number ${room.me.waitlist_position}` : ""}`}
+          variant="secondary"
+          disabled
+        />
+      )}
+      <Button title="Leave the waitlist" variant="ghost" compact onPress={leave} />
+    </View>
   ) : room.problem ? (
     <Notice tone="warn">{room.problem}</Notice>
   ) : room.status !== "published" ? (
@@ -302,9 +335,23 @@ export default function RoomScreen() {
             <>
               <Panel>
                 <AppText weight="700">Your membership</AppText>
+                {room.status === "paused" ? (
+                  <Notice tone="warn">The tutor has paused this room for now. Your access and chat are safe.</Notice>
+                ) : room.status === "closed" ? (
+                  <Notice tone="warn">This room has closed. You will not be charged again.</Notice>
+                ) : null}
                 {room.billing === "monthly" && room.me.period_end ? (
                   <>
-                    <AppText size={14}>Paid until {formatWhen(room.me.period_end)}</AppText>
+                    <AppText size={14}>
+                      {room.me.sub_status === "past_due"
+                        ? `Your renewal failed. Add ${naira(room.price)} to your wallet to keep your seat.`
+                        : room.me.auto_renew
+                          ? `Paid until ${formatWhen(room.me.period_end)}`
+                          : `Paid until ${formatWhen(room.me.period_end)}. Your access ends then.`}
+                    </AppText>
+                    {room.me.sub_status === "past_due" ? (
+                      <Button title="Top up wallet" variant="secondary" compact onPress={() => router.push("/wallet" as never)} />
+                    ) : null}
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                       <AppText size={14} style={{ flex: 1 }}>
                         Renew automatically from my wallet
@@ -319,7 +366,7 @@ export default function RoomScreen() {
               </Panel>
               <View style={{ flexDirection: "row", gap: 10 }}>
                 <Button title="Share room" variant="secondary" compact onPress={shareRoom} style={{ flex: 1 }} />
-                {room.me.role === "member" ? <Button title="Leave room" variant="danger" compact onPress={leave} style={{ flex: 1 }} /> : null}
+                {room.me.status === "active" && room.me.role !== "owner" ? <Button title="Leave room" variant="danger" compact onPress={leave} style={{ flex: 1 }} /> : null}
               </View>
               {room.invite_code ? (
                 <AppText muted size={12} style={{ textAlign: "center" }}>

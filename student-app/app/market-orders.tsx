@@ -97,6 +97,7 @@ export default function MarketOrdersScreen() {
       .order("created_at", { ascending: false })
       .limit(60);
     if (error) {
+      if (!recall(`market-orders:${user.id}`)) notify("Couldn't load your purchases", error.message, undefined, { tone: "danger" });
       setLoading(false);
       setRefreshing(false);
       return;
@@ -343,7 +344,7 @@ function OrderCard({
               keyboardType={p.mode === "handover" ? "number-pad" : "default"}
               maxLength={p.mode === "handover" ? 6 : 300}
               multiline={p.mode === "dispute"}
-              placeholder={p.mode === "handover" ? "Buyer's 6-digit code" : p.mode === "dispute" ? "What went wrong?" : "Reason (optional)"}
+              placeholder={p.mode === "handover" ? "Buyer's 6-digit code" : p.mode === "dispute" ? "What went wrong? (at least 10 characters)" : "Reason (optional)"}
             />
           ) : null}
           {p.mode !== "cancel" ? (
@@ -362,7 +363,7 @@ function OrderCard({
               title={p.mode === "confirm" ? "Release payment" : p.mode === "dispute" ? "Report" : p.mode === "handover" ? "Complete order" : "Send"}
               onPress={onSubmit}
               loading={busy}
-              disabled={(p.mode === "confirm" && !photo) || (p.mode === "handover" && text.trim().length !== 6)}
+              disabled={(p.mode === "confirm" && !photo) || (p.mode === "handover" && text.trim().length !== 6) || (p.mode === "dispute" && text.trim().length < 10)}
               style={{ flex: 1 }}
             />
           </View>

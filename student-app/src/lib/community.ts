@@ -160,7 +160,11 @@ export type RoomDetail = {
     joined_at: string | null;
     auto_renew: boolean | null;
     period_end: string | null;
+    sub_status?: "active" | "past_due" | null;
     can_refund: boolean;
+    offer_until?: string | null;
+    waitlist_position?: number | null;
+    refund_hours?: number;
     attended: boolean;
     reviewed: boolean;
   };

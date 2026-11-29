@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { MediaManager, type MediaRow } from "@/components/media-manager";
+import { TeamOnly } from "@/components/team-only";
 import { Container, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Listing photos" };
@@ -21,14 +23,15 @@ export default async function ManageMarketListingPage({
 
   const { data: listing } = await supabase
     .from("marketplace_listings")
-    .select("id, title, price, kind, category, seller_user_id, business_profiles(owner_user_id)")
+    .select("id, title, price, kind, category, seller_user_id, business_id")
     .eq("id", id)
     .maybeSingle();
   if (!listing) notFound();
-  const business = Array.isArray(listing.business_profiles)
-    ? listing.business_profiles[0]
-    : listing.business_profiles;
-  if (listing.seller_user_id !== user.id && business?.owner_user_id !== user.id) notFound();
+  if (listing.seller_user_id !== user.id) {
+    const team = (await myBusinesses(supabase, user.id)).find((b) => b.id === listing.business_id);
+    if (!team) notFound();
+    if (!canManage(team.role)) return <TeamOnly need="manager" what="Editing listings" />;
+  }
 
   const { data: media } = await supabase
     .from("listing_media")

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PrintButton } from "@/components/print-button";
+import { RoomRefundButton } from "@/components/room-refund-button";
 import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
 import { naira } from "@/lib/rooms";
 import { tutorContext } from "@/lib/rooms-server";
@@ -11,9 +12,11 @@ export const instant = false;
 
 type Statement = {
   month: string;
-  rooms: { room_id: string; title: string; payments: number; gross: number; refunded: number }[];
+  rooms: { room_id: string; title: string; payments: number; gross: number; refunded: number; fee?: number; net?: number }[];
   gross: number;
   refunded: number;
+  fee?: number;
+  net?: number;
   fee_pct: number;
 };
 
@@ -49,22 +52,37 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
       .order("created_at", { ascending: false })
       .limit(30),
   ]);
-  const d = (dash ?? {}) as { pending?: number; released?: number; refunded?: number };
+  const d = (dash ?? {}) as {
+    pending?: number;
+    released?: number;
+    refunded?: number;
+    fees?: number;
+    fee_pct?: number;
+    release_hours?: number;
+    refund_hours?: number;
+  };
+  const feePct = Number(d.fee_pct ?? 0);
   const detail = statements.find(([m]) => m === picked)?.[1] ?? null;
+  const isOwner = ctx.business.role === "owner";
 
   return (
     <Container>
       <div className="space-y-8 py-8 sm:py-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeader title="Earnings" description="What students paid for your rooms. CampusOS keeps 0%." />
-          <ButtonLink href="/payouts" variant="secondary">
-            Withdraw money
-          </ButtonLink>
+          <PageHeader
+            title="Earnings"
+            description={`What students paid for your rooms. CampusOS keeps ${feePct}%. Payments are held for ${Number(d.release_hours ?? 48)} hours (students can ask for a refund in the first ${Number(d.refund_hours ?? 24)}), then added to your balance.`}
+          />
+          {isOwner ? (
+            <ButtonLink href="/payouts" variant="secondary">
+              Withdraw money
+            </ButtonLink>
+          ) : null}
         </div>
 
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="Balance" value={balance == null ? "Owner only" : naira(balance as number)} />
-          <Stat label="Pending (48h refund window)" value={naira(d.pending)} />
+          <Stat label={`On hold (${Number(d.release_hours ?? 48)}h)`} value={naira(d.pending)} />
           <Stat label="Released so far" value={naira(d.released)} />
           <Stat label="Refunded" value={naira(d.refunded)} />
         </section>
@@ -102,6 +120,8 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                       <th className="py-2">Room</th>
                       <th className="py-2">Payments</th>
                       <th className="py-2">Received</th>
+                      <th className="py-2">Fee</th>
+                      <th className="py-2">You get</th>
                       <th className="py-2">Refunded</th>
                     </tr>
                   </thead>
@@ -111,6 +131,8 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                         <td className="py-2">{r.title}</td>
                         <td className="py-2">{r.payments}</td>
                         <td className="py-2">{naira(r.gross)}</td>
+                        <td className="py-2">{naira(r.fee ?? 0)}</td>
+                        <td className="py-2">{naira(r.net ?? r.gross)}</td>
                         <td className="py-2">{naira(r.refunded)}</td>
                       </tr>
                     ))}
@@ -118,6 +140,8 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                       <td className="py-2">Total</td>
                       <td />
                       <td className="py-2">{naira(detail.gross)}</td>
+                      <td className="py-2">{naira(detail.fee ?? 0)}</td>
+                      <td className="py-2">{naira(detail.net ?? detail.gross)}</td>
                       <td className="py-2">{naira(detail.refunded)}</td>
                     </tr>
                   </tbody>
@@ -143,8 +167,13 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                     <span>
                       {naira(p.amount)}{" "}
                       <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold capitalize">
-                        {p.status === "pending" ? `pending until ${new Date(p.release_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}` : p.status}
+                        {p.status === "pending" ? `on hold until ${new Date(p.release_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}` : p.status}
                       </span>
+                      {p.status === "pending" ? (
+                        <span className="ml-2">
+                          <RoomRefundButton paymentId={p.id} amountLabel={naira(p.amount)} />
+                        </span>
+                      ) : null}
                     </span>
                   </li>
                 );

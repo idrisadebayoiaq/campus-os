@@ -13,6 +13,8 @@ export type ReviewRow = {
   business_reply: string | null;
   created_at: string;
   student: string;
+  /** Owners and managers reply; staff only read. */
+  can_reply?: boolean;
 };
 
 function Stars({ n }: { n: number }) {
@@ -44,7 +46,7 @@ export function ReviewList({ reviews }: { reviews: ReviewRow[] }) {
   if (!reviews.length) {
     return (
       <p className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted">
-        No reviews yet. Students can review after a completed order, a viewing, or a resolved enquiry.
+        No reviews yet. Students can review after a completed order, a viewing, a resolved enquiry, or when their tenancy ends.
       </p>
     );
   }
@@ -69,6 +71,8 @@ export function ReviewList({ reviews }: { reviews: ReviewRow[] }) {
               <span className="font-medium">Your reply: </span>
               {r.business_reply}
             </p>
+          ) : r.can_reply === false ? (
+            <p className="text-xs text-muted">The owner or a manager can reply to this review.</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               <input

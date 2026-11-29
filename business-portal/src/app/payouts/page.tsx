@@ -8,6 +8,7 @@ import {
   type PayoutRow,
   type RefundRow,
 } from "@/components/billing-panels";
+import { TeamOnly } from "@/components/team-only";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
 import { myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
@@ -30,15 +31,7 @@ export default async function PayoutsPage() {
   if (!user) redirect("/login");
 
   const owned = (await myBusinesses(supabase, user.id)).filter((b) => b.role === "owner");
-  if (!owned.length) {
-    return (
-      <Container>
-        <div className="py-8 sm:py-12">
-          <EmptyState title="Owner only" description="Payouts and refunds are managed by the business owner." />
-        </div>
-      </Container>
-    );
-  }
+  if (!owned.length) return <TeamOnly need="owner" what="Payouts and refunds" />;
   const ids = owned.map((b) => b.id);
   const kitchens = owned.filter((b) => b.business_type === "food_vendor");
   const since = new Date(Date.now() - 8 * 7 * 86400_000).toISOString();
@@ -90,6 +83,8 @@ export default async function PayoutsPage() {
 
   const weeks = new Map<string, { sales: number; card: number; cash: number; wallet: number; count: number }>();
   for (const o of orders ?? []) {
+    // Refunded orders were paid back to the student, so they are not earnings.
+    if (o.payment_status === "refunded") continue;
     const key = weekStart(new Date(o.created_at)).toISOString().slice(0, 10);
     const w = weeks.get(key) ?? { sales: 0, card: 0, cash: 0, wallet: 0, count: 0 };
     const t = Number(o.total);

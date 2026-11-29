@@ -71,11 +71,14 @@ export function InspectionBoard({
   students,
   slots,
   offers = [],
+  offerBusinessIds,
 }: {
   requests: RequestRow[];
   students: Record<string, Student>;
   slots: OpenSlot[];
   offers?: OfferRow[];
+  /** Businesses where this user may send offers (owner/manager). Omit to allow all. */
+  offerBusinessIds?: string[];
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -170,7 +173,9 @@ export function InspectionBoard({
                 {req.message ? <p className="mt-1 text-muted">{req.message}</p> : null}
               </div>
 
-              {req.status === "completed" ? (
+              {req.status === "completed" && offerBusinessIds && !offerBusinessIds.includes(property?.business_id ?? "") ? (
+                <p className="text-muted">The owner or a manager can send this student an offer.</p>
+              ) : req.status === "completed" ? (
                 (() => {
                   const mineOffers = offers.filter((o) => o.inspection_id === req.id);
                   const current = mineOffers[0];

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { MyBusiness } from "@/lib/business";
+import { canManage, type MyBusiness } from "@/lib/business";
 
 export type Today = {
   orders_today: number;
@@ -10,6 +10,7 @@ export type Today = {
   viewings_pending: number;
   viewings_today: number;
   rent_due_soon: number;
+  open_maintenance?: number;
   open_reports: number;
   rating: { avg: number | null; count: number } | null;
 };
@@ -18,27 +19,33 @@ type Tile = { label: string; value: string; href: string; hot?: boolean };
 
 export function TodayCard({ business, today }: { business: MyBusiness; today: Today }) {
   const tiles: Tile[] = [];
+  const manager = canManage(business.role);
 
   if (business.business_type === "food_vendor") {
     tiles.push(
       { label: "New orders", value: String(today.new_orders), href: "/listings/orders", hot: today.new_orders > 0 },
       { label: "In the kitchen", value: String(today.in_kitchen), href: "/listings/orders" },
       { label: "Orders today", value: String(today.orders_today), href: "/listings/orders" },
-      { label: "Sales today", value: `₦${Number(today.revenue_today).toLocaleString()}`, href: "/insights" },
     );
+    if (manager) tiles.push({ label: "Sales today", value: `₦${Number(today.revenue_today).toLocaleString()}`, href: "/insights" });
   }
   if (business.business_type === "housing_provider") {
     tiles.push(
       { label: "Viewing requests", value: String(today.viewings_pending), href: "/listings/inspections", hot: today.viewings_pending > 0 },
       { label: "Viewings today", value: String(today.viewings_today), href: "/listings/inspections" },
       { label: "Open enquiries", value: String(today.open_enquiries), href: "/listings/enquiries", hot: today.open_enquiries > 0 },
-      { label: "Rent due this week", value: String(today.rent_due_soon), href: "/tenancies", hot: today.rent_due_soon > 0 },
     );
+    if (manager) {
+      tiles.push(
+        { label: "Rent due this week", value: String(today.rent_due_soon), href: "/tenancies", hot: today.rent_due_soon > 0 },
+        { label: "Open repairs", value: String(today.open_maintenance ?? 0), href: "/maintenance", hot: (today.open_maintenance ?? 0) > 0 },
+      );
+    }
   }
   if (["campus_service", "marketplace_seller"].includes(business.business_type)) {
     tiles.push({ label: "Open enquiries", value: String(today.open_enquiries), href: "/listings/enquiries", hot: today.open_enquiries > 0 });
   }
-  if (today.open_reports > 0) {
+  if (manager && today.open_reports > 0) {
     tiles.push({ label: "Reports to answer", value: String(today.open_reports), href: "/reviews?tab=reports", hot: true });
   }
 

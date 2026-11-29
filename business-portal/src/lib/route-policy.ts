@@ -26,6 +26,7 @@ const POLICY: { prefix: string; allow: Persona[] }[] = [
   { prefix: "/team", allow: ANY_BUSINESS },
   { prefix: "/insights", allow: BUSINESS },
   { prefix: "/tenancies", allow: ["housing"] },
+  { prefix: "/maintenance", allow: ["housing"] },
   { prefix: "/reviews", allow: BUSINESS },
   { prefix: "/boosts", allow: BUSINESS },
   { prefix: "/listings/market", allow: ["service", "seller"] },

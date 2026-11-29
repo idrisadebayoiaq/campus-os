@@ -1,12 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { myBusinesses } from "@/lib/business";
+import { bestRole, myBusinesses, type TeamRole } from "@/lib/business";
 import { personasFor, type AccessInfo, type Persona } from "@/lib/persona";
 
 /** Loads everything needed to decide what kind of account this user has. */
 export async function loadAccess(
   supabase: SupabaseClient,
   userId: string,
-): Promise<AccessInfo & { personas: Persona[] }> {
+): Promise<AccessInfo & { personas: Persona[]; teamRole: TeamRole | null }> {
   const [{ data: roleRows }, businesses, { data: appRows }] = await Promise.all([
     supabase.from("user_roles").select("role").eq("user_id", userId),
     myBusinesses(supabase, userId),
@@ -22,5 +22,5 @@ export async function loadAccess(
     businessTypes: businesses.map((b) => b.business_type),
     pendingTypes: (appRows ?? []).map((a) => String(a.business_type)),
   };
-  return { ...info, personas: personasFor(info) };
+  return { ...info, personas: personasFor(info), teamRole: bestRole(businesses) };
 }

@@ -1,9 +1,9 @@
-import { router } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, EmptyState } from "@/src/components/ui";
+import { AppText, Button, EmptyState } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { recall, remember } from "@/src/lib/screen-cache";
@@ -21,6 +21,7 @@ type Tenancy = {
   end_date: string | null;
   next_due_on: string | null;
   status: string;
+  business_id: string;
   checklist: Check[];
   property_units: { title: string } | { title: string }[] | null;
   business_profiles: { display_name: string } | { display_name: string }[] | null;
@@ -38,17 +39,22 @@ export default function MyRoomScreen() {
   const [rows, setRows] = useState<Tenancy[]>(cached ?? []);
   const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
+  const [reviewable, setReviewable] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     if (!user) return;
-    const { data, error } = await supabase
-      .from("tenancies")
-      .select(
-        "id, rent_amount, rent_period, start_date, end_date, next_due_on, status, checklist, property_units(title), business_profiles(display_name), rent_receipts(id, amount, paid_on, receipt_no, method)",
-      )
-      .eq("student_id", user.id)
-      .in("status", ["upcoming", "active", "ended"])
-      .order("start_date", { ascending: false });
+    const [{ data, error }, { data: open }] = await Promise.all([
+      supabase
+        .from("tenancies")
+        .select(
+          "id, rent_amount, rent_period, start_date, end_date, next_due_on, status, business_id, checklist, property_units(title), business_profiles(display_name), rent_receipts(id, amount, paid_on, receipt_no, method)",
+        )
+        .eq("student_id", user.id)
+        .in("status", ["upcoming", "active", "ended"])
+        .order("start_date", { ascending: false }),
+      supabase.rpc("my_reviewable"),
+    ]);
+    setReviewable(((open ?? []) as { kind: string; ref_id: string }[]).filter((r) => r.kind === "tenancy").map((r) => r.ref_id));
     if (!error) {
       const next = (data as unknown as Tenancy[]) ?? [];
       setRows(next);
@@ -58,9 +64,11 @@ export default function MyRoomScreen() {
     setRefreshing(false);
   }, [user]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
 
   async function toggle(t: Tenancy, index: number) {
     const next = t.checklist.map((c, i) => (i === index ? { ...c, done: !c.done } : c));
@@ -167,6 +175,27 @@ export default function MyRoomScreen() {
                       ))
                     )}
                   </View>
+
+                  {t.status === "active" || t.status === "upcoming" ? (
+                    <Button title="Report a repair" variant="secondary" compact onPress={() => router.push("/maintenance")} />
+                  ) : null}
+                  {reviewable.includes(t.id) ? (
+                    <Button
+                      title="Review this home"
+                      compact
+                      onPress={() =>
+                        router.push({
+                          pathname: "/review",
+                          params: {
+                            kind: "tenancy",
+                            ref: t.id,
+                            business: t.business_id,
+                            name: one(t.business_profiles)?.display_name ?? "your agent",
+                          },
+                        })
+                      }
+                    />
+                  ) : null}
                 </View>
               );
             })

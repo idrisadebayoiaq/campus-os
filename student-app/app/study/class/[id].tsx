@@ -30,6 +30,7 @@ type Overview = {
   lecturer: string | null;
   enrolled: number;
   my_role: "lecturer" | "rep" | "student";
+  conversation_id: string | null;
   reps: Rep[];
   my_invite: { id: string; role: string } | null;
   announcements: Announcement[];
@@ -66,6 +67,7 @@ export default function ClassScreen() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [composing, setComposing] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const fetchedAt = useRef(0);
 
   const canRun = info?.my_role === "lecturer" || info?.my_role === "rep";
@@ -91,9 +93,13 @@ export default function ClassScreen() {
 
   const fetchCode = useCallback(async (sessionId: string) => {
     const { data, error: err } = await supabase.rpc("attendance_code", { p_session: sessionId });
-    if (err) return;
+    if (err) {
+      setCodeError(err.message);
+      return;
+    }
     const row = (data as LiveCode[] | null)?.[0];
     if (!row) return;
+    setCodeError(null);
     fetchedAt.current = Date.now();
     setLive(row);
     if (new Date(row.closes_at).getTime() <= Date.now()) {
@@ -263,6 +269,14 @@ export default function ClassScreen() {
             ) : null}
           </View>
 
+          {info.conversation_id ? (
+            <Button
+              title="Open class chat"
+              variant="secondary"
+              onPress={() => router.push(`/inbox/${info.conversation_id}` as never)}
+            />
+          ) : null}
+
           {info.my_invite ? (
             <Card style={{ gap: 10 }}>
               <AppText weight="700">You've been chosen as {roleLabel(info.my_invite.role).toLowerCase()}</AppText>
@@ -308,10 +322,11 @@ export default function ClassScreen() {
                 <Button title="Close attendance" variant="secondary" onPress={closeAttendance} loading={busy === "close"} />
               </Card>
             ) : open ? (
-              <Card>
+              <Card style={{ gap: 10 }}>
                 <AppText muted size={13}>
-                  Loading the code…
+                  {codeError ? `Couldn't load the code: ${codeError}` : "Loading the code…"}
                 </AppText>
+                {codeError ? <Button title="Try again" variant="secondary" compact onPress={() => void fetchCode(open.session_id)} /> : null}
               </Card>
             ) : (
               <Card style={{ gap: 10 }}>

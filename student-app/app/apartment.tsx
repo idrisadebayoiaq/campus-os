@@ -276,6 +276,7 @@ export default function ApartmentScreen() {
             ) : null}
 
             <Button title="Rent receipts & move-in checklist" variant="secondary" onPress={() => router.push("/my-room")} />
+            <Button title="Report a repair" variant="secondary" onPress={() => router.push("/maintenance")} />
             <Button title="Message my agent" variant="secondary" loading={busy} onPress={() => void messageAgent()} />
             <Button title="Find new house" onPress={() => router.navigate("/(tabs)/housing")} />
           </View>

@@ -20,6 +20,9 @@ export function RoomForm({
   planOk,
   minPrice,
   maxPrice,
+  feePct = 0,
+  releaseHours = 48,
+  refundHours = 24,
 }: {
   businessId: string;
   room?: RoomRow | null;
@@ -29,6 +32,9 @@ export function RoomForm({
   planOk: boolean;
   minPrice: number;
   maxPrice: number;
+  feePct?: number;
+  releaseHours?: number;
+  refundHours?: number;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(room?.title ?? "");
@@ -302,7 +308,7 @@ export function RoomForm({
           ) : null}
         </div>
         <p className="rounded-2xl bg-surface px-4 py-3 text-sm text-muted">
-          CampusOS keeps 0% of what students pay. Payments stay pending for 48 hours (the refund window), then move to your balance. Your CampusOS plan keeps the room open.
+          CampusOS keeps {feePct}% of what students pay. Payments are held for {releaseHours} hours (students can ask for a refund in the first {refundHours}), then move to your balance. Your CampusOS plan keeps the room open.
         </p>
       </Section>
 

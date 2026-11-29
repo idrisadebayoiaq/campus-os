@@ -481,13 +481,22 @@ export function PaymentRequestsPanel({
     if (!error) router.refresh();
   }
 
-  async function act(id: string, fn: "cancel_payment_request" | "refund_payment_request") {
-    setBusy(id);
+  async function act(r: RequestRow, fn: "cancel_payment_request" | "refund_payment_request") {
+    const question =
+      fn === "refund_payment_request"
+        ? `Refund ₦${Number(r.amount).toLocaleString()} to ${r.student}'s wallet? It comes out of your balance and cannot be undone.`
+        : `Cancel "${r.title}"? ${r.student} will no longer be able to pay it.`;
+    if (!window.confirm(question)) return;
+    setBusy(r.id);
     setMessage(null);
     const supabase = createClient();
-    const { error } = await supabase.rpc(fn, { p_request: id });
+    const { error } = await supabase.rpc(fn, { p_request: r.id });
     setBusy(null);
-    if (error) setMessage({ ok: false, text: error.message });
+    setMessage(
+      error
+        ? { ok: false, text: error.message }
+        : { ok: true, text: fn === "refund_payment_request" ? "Refunded to the student's wallet." : "Request cancelled. The student was told." },
+    );
     router.refresh();
   }
 
@@ -552,15 +561,16 @@ export function PaymentRequestsPanel({
                 </p>
               </div>
               {r.status === "pending" ? (
-                <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === r.id} onClick={() => void act(r.id, "cancel_payment_request")}>
+                <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === r.id} onClick={() => void act(r, "cancel_payment_request")}>
                   Cancel
                 </Button>
               ) : null}
               {r.status === "paid" && isOwner ? (
-                <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === r.id} onClick={() => void act(r.id, "refund_payment_request")}>
-                  Refund to wallet
+                <Button type="button" variant="secondary" className="!h-9 !px-4" disabled={busy === r.id} onClick={() => void act(r, "refund_payment_request")}>
+                  {busy === r.id ? "Refunding…" : "Refund to wallet"}
                 </Button>
               ) : null}
+              {r.status === "paid" && !isOwner ? <span className="text-xs text-muted">Only the owner can refund</span> : null}
             </div>
           ))}
         </div>

@@ -45,7 +45,11 @@ export default function StudyClassesScreen() {
   const [joining, setJoining] = useState(false);
 
   const load = useCallback(async () => {
-    if (!user) return;
+    if (!user) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     setError(null);
     try {
       const { data: enrollments, error: enrErr } = await supabase
@@ -115,17 +119,29 @@ export default function StudyClassesScreen() {
   async function onJoin() {
     if (!joinCode.trim()) return;
     setJoining(true);
-    const { error: joinErr } = await supabase.rpc("join_class_by_code", {
+    const { data: classId, error: joinErr } = await supabase.rpc("join_class_by_code", {
       p_code: joinCode.trim(),
     });
-    setJoining(false);
-    if (joinErr) {
-      notify("Couldn't join", joinErr.message, undefined, { tone: "danger" });
+    if (joinErr || !classId || !user) {
+      setJoining(false);
+      notify("Couldn't join", joinErr?.message ?? "Try again.", undefined, { tone: "danger" });
       return;
     }
+    const { data: enr } = await supabase
+      .from("class_enrollments")
+      .select("status")
+      .eq("class_id", classId as string)
+      .eq("student_user_id", user.id)
+      .maybeSingle();
+    setJoining(false);
     setJoinCode("");
+    if (enr?.status === "invited") {
+      notify("Request sent", "This class needs your lecturer's approval. We will tell you when they let you in.");
+      return;
+    }
     toast.success("Joined class");
     void load();
+    router.push({ pathname: "/study/class/[id]", params: { id: classId as string } });
   }
 
   function openLive(s: LiveSession) {

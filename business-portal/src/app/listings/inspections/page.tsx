@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { InspectionBoard, type OfferRow, type OpenSlot } from "@/components/inspection-board";
 import { LiveTables } from "@/components/live-tables";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
-import { myBusinesses } from "@/lib/business";
+import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const instant = false;
@@ -14,9 +14,9 @@ export default async function InspectionsPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const ids = (await myBusinesses(supabase, user.id))
-    .filter((b) => b.business_type === "housing_provider")
-    .map((b) => b.id);
+  const housing = (await myBusinesses(supabase, user.id)).filter((b) => b.business_type === "housing_provider");
+  const ids = housing.map((b) => b.id);
+  const offerIds = housing.filter((b) => canManage(b.role)).map((b) => b.id);
   if (!ids.length) {
     return (
       <Container>
@@ -103,7 +103,13 @@ export default async function InspectionsPage() {
         {!mine.length ? (
           <EmptyState title="No requests" description="Student inspection requests will appear here." />
         ) : (
-          <InspectionBoard requests={mine} students={students} slots={slots} offers={(offerRows ?? []) as OfferRow[]} />
+          <InspectionBoard
+            requests={mine}
+            students={students}
+            slots={slots}
+            offers={(offerRows ?? []) as OfferRow[]}
+            offerBusinessIds={offerIds}
+          />
         )}
         <LiveTables tables={["inspection_requests"]} channel="viewing-requests" />
       </div>

@@ -33,6 +33,7 @@ type Order = {
   issue_reported_at: string | null;
   business_profiles: Biz | Biz[] | null;
   food_order_items: { name: string; quantity: number; options: { name: string }[] | null }[] | null;
+  refunds: { status: string }[] | null;
 };
 
 type Snapshot = { orders: Order[]; codes: Record<string, string> };
@@ -114,7 +115,7 @@ export default function OrdersScreen() {
     const { data } = await supabase
       .from("food_orders")
       .select(
-        "id, status, total, created_at, prep_minutes, decline_reason, accepted_at, business_id, fulfilment, delivery_address, discount, payment_method, payment_status, receipt_no, issue_reported_at, business_profiles(display_name, logo_url), food_order_items(name, quantity, options)",
+        "id, status, total, created_at, prep_minutes, decline_reason, accepted_at, business_id, fulfilment, delivery_address, discount, payment_method, payment_status, receipt_no, issue_reported_at, business_profiles(display_name, logo_url), food_order_items(name, quantity, options), refunds(status)",
       )
       .eq("student_id", user.id)
       .order("created_at", { ascending: false })
@@ -224,8 +225,10 @@ export default function OrdersScreen() {
         text: "Cancel order",
         style: "destructive",
         onPress: async () => {
-          const { error } = await supabase.from("food_orders").update({ status: "cancelled" }).eq("id", order.id);
+          const { data, error } = await supabase.from("food_orders").update({ status: "cancelled" }).eq("id", order.id).select("id");
           if (error) notify("Couldn't cancel", error.message, undefined, { tone: "danger" });
+          else if (!data?.length) notify("Couldn't cancel", "The kitchen may have just accepted it. Pull down to refresh.", undefined, { tone: "danger" });
+          else toast.success(order.payment_status === "paid" ? "Order cancelled. Your money is back in your wallet." : "Order cancelled");
           void load();
         },
       },
@@ -300,6 +303,7 @@ function OrderCard({
   const left = minutesLeft(o);
   const items = o.food_order_items ?? [];
   const done = o.status === "completed" || o.status === "collected";
+  const refundDeclined = (o.refunds ?? []).some((r) => r.status === "rejected");
   const review = () =>
     router.push({ pathname: "/review", params: { kind: "order", ref: o.id, business: o.business_id, name: b.display_name } });
 
@@ -339,7 +343,7 @@ function OrderCard({
                     <Ionicons name={step.icon} size={13} color={reached ? "#fff" : colors.muted} />
                   </View>
                   <AppText size={10} weight={i === idx ? "700" : "500"} muted={!reached}>
-                    {step.label}
+                    {step.key === "ready" && o.fulfilment === "delivery" ? "On its way" : step.label}
                   </AppText>
                 </View>
               );
@@ -414,6 +418,11 @@ function OrderCard({
           {o.issue_reported_at ? null : <Button title="Report" compact variant="secondary" onPress={onReport} style={{ flex: 1 }} />}
         </View>
       ) : null}
+      {o.status === "ready" && o.issue_reported_at ? (
+        <AppText muted size={12} style={{ textAlign: "center" }}>
+          Problem reported. The kitchen will deliver it or refund you. Contact support if nothing happens.
+        </AppText>
+      ) : null}
       {o.payment_status !== "pending" ? (
         <Button
           title="View receipt"
@@ -426,10 +435,15 @@ function OrderCard({
       {done ? (
         <View style={styles.actions}>
           <Button title="Rate" compact variant="secondary" onPress={review} style={{ flex: 1 }} />
-          {o.payment_status === "paid" ? (
+          {o.payment_status === "paid" && !refundDeclined ? (
             <Button title="Refund" compact variant="danger" onPress={onRefund} style={{ flex: 1 }} />
           ) : null}
         </View>
+      ) : null}
+      {done && refundDeclined && o.payment_status === "paid" ? (
+        <AppText muted size={12} style={{ textAlign: "center" }}>
+          The kitchen declined your refund. Contact support if you need help.
+        </AppText>
       ) : null}
     </View>
   );

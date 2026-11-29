@@ -43,6 +43,7 @@ export async function PortalShellServer({ children }: { children: React.ReactNod
       username: usernameFromEmail(user.email),
       avatarUrl: profile?.avatar_url ?? null,
       personas: access.personas,
+      teamRole: access.teamRole,
       premium,
     };
   }

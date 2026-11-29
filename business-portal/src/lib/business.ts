@@ -41,6 +41,24 @@ export async function myBusinesses(supabase: SupabaseClient, userId: string): Pr
   return list;
 }
 
+/**
+ * owner: everything, including money out, plan and team.
+ * manager: day-to-day running (listings, units, tenancies, maintenance, reviews, insights).
+ * staff: orders, chats/enquiries and viewings only.
+ */
+const RANK: Record<TeamRole, number> = { staff: 1, manager: 2, owner: 3 };
+
+export function hasRole(role: TeamRole | null | undefined, need: TeamRole) {
+  return Boolean(role) && RANK[role as TeamRole] >= RANK[need];
+}
+
 export function canManage(role: TeamRole) {
-  return role === "owner" || role === "manager";
+  return hasRole(role, "manager");
+}
+
+/** The strongest role the user has across all their businesses (null when they have none). */
+export function bestRole(businesses: Pick<MyBusiness, "role">[]): TeamRole | null {
+  let best: TeamRole | null = null;
+  for (const b of businesses) if (!best || RANK[b.role] > RANK[best]) best = b.role;
+  return best;
 }

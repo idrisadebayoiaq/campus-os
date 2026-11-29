@@ -135,6 +135,7 @@ function RootNavigator() {
         <Stack.Screen name="report" options={{ headerShown: false }} />
         <Stack.Screen name="review" options={{ headerShown: false }} />
         <Stack.Screen name="my-room" options={{ headerShown: false }} />
+        <Stack.Screen name="maintenance" options={{ headerShown: false }} />
         <Stack.Screen name="apartment" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
         <Stack.Screen name="housing-preferences" options={{ headerShown: false }} />

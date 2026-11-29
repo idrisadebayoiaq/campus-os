@@ -55,6 +55,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
     business_reply: r.business_reply,
     created_at: r.created_at,
     student: ((names ?? []) as { id: string; first_name: string }[]).find((n) => n.id === r.student_id)?.first_name || "Student",
+    can_reply: canManage(businesses.find((b) => b.id === r.business_id)?.role ?? "staff"),
   }));
   const allReports = reports.flat();
   const avg = reviews.length ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1) : null;
@@ -66,7 +67,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Reviews & reports"
-          description={avg ? `Average ${avg} from ${reviews.length} verified reviews.` : "Verified reviews from students who ordered, viewed or enquired."}
+          description={avg ? `Average ${avg} from ${reviews.length} verified reviews.` : "Verified reviews from students who ordered, viewed, enquired or rented from you."}
         />
         <div className="flex gap-2">
           <Link href="/reviews" className={tabClass(!showReports)}>

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { VerificationPanel } from "@/components/billing-panels";
 import { PlanCard, type PlanCardState } from "@/components/plan-card";
+import { TeamOnly } from "@/components/team-only";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
@@ -25,7 +26,9 @@ export default async function PlanPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const businesses = (await myBusinesses(supabase, user.id)).filter((b) => canManage(b.role));
+  const all = await myBusinesses(supabase, user.id);
+  const businesses = all.filter((b) => canManage(b.role));
+  if (all.length && !businesses.length) return <TeamOnly need="manager" what="The plan" />;
   if (!businesses.length) {
     return (
       <Container>

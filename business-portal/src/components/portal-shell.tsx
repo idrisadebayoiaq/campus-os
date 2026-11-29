@@ -7,6 +7,7 @@ import { CampusLogo } from "@/components/campus-logo";
 import { LiveAlerts } from "@/components/live-alerts";
 import { NavIcon } from "@/components/nav-icons";
 import { useTheme } from "@/components/theme-provider";
+import type { TeamRole } from "@/lib/business";
 import { groupNav, initialsFromName, navForPersonas } from "@/lib/nav";
 import { PERSONA_LABEL, homeFor, type Persona } from "@/lib/persona";
 
@@ -17,6 +18,7 @@ type ShellUser = {
   username: string;
   avatarUrl: string | null;
   personas: Persona[];
+  teamRole?: TeamRole | null;
   premium?: boolean;
 };
 
@@ -82,7 +84,7 @@ export function PortalShell({
     );
   }
 
-  const navItems = navForPersonas(user.personas);
+  const navItems = navForPersonas(user.personas, user.teamRole ?? null);
   const matches = (href: string) =>
     pathname === href ||
     (href !== "/dashboard" && href !== "/admin" && pathname.startsWith(`${href}/`));
@@ -94,7 +96,9 @@ export function PortalShell({
 
   const navGroups = groupNav(navItems);
   const home = homeFor(user.personas);
-  const personaLabel = user.personas.map((p) => PERSONA_LABEL[p]).join(" · ");
+  const personaLabel =
+    user.personas.map((p) => PERSONA_LABEL[p]).join(" · ") +
+    (user.teamRole && user.teamRole !== "owner" ? ` · ${user.teamRole === "manager" ? "Manager" : "Staff"}` : "");
 
   const navClass = (active: boolean) =>
     `flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm transition ${

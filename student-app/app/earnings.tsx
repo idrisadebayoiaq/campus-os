@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { AppText, Button, Input } from "@/src/components/ui";
@@ -20,6 +21,7 @@ const KIND: Record<string, string> = {
   refund: "Refund",
   payout: "Withdrawal",
   payout_reversal: "Withdrawal returned",
+  to_wallet: "Moved to wallet",
   adjust: "Adjustment",
 };
 
@@ -156,6 +158,9 @@ export default function EarningsScreen() {
                 ? `You can withdraw once your earnings reach ${formatNaira(minimum)}.`
                 : "Paid to your own bank account."}
           </AppText>
+          {balance > 0 ? (
+            <Button variant="secondary" title="Move to wallet instead" onPress={() => router.push("/payout")} style={{ marginTop: 8 }} />
+          ) : null}
         </>
       }
     >
@@ -257,10 +262,11 @@ export default function EarningsScreen() {
             {entries.map((e) => (
               <ListRow
                 key={e.id}
-                title={KIND[e.kind] ?? e.kind}
+                title={KIND[e.kind] ?? "Earnings"}
                 subtitle={`${e.note ? `${e.note} · ` : ""}${new Date(e.created_at).toLocaleDateString()}`}
                 value={`${Number(e.amount) > 0 ? "+" : "-"}${formatNaira(Math.abs(Number(e.amount)))}`}
                 valueTone={Number(e.amount) > 0 ? "success" : "neutral"}
+                onPress={() => router.push({ pathname: "/receipt", params: { kind: "tx", id: `u_${e.id}` } })}
               />
             ))}
           </Group>

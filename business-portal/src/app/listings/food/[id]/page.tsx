@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { MediaManager, type MediaRow } from "@/components/media-manager";
+import { TeamOnly } from "@/components/team-only";
 import { Container, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Menu item photos" };
@@ -21,14 +23,16 @@ export default async function ManageMenuItemPage({
 
   const { data: item } = await supabase
     .from("menu_items")
-    .select("id, name, price, category, business_profiles!inner(owner_user_id, display_name)")
+    .select("id, name, price, category, business_id, business_profiles!inner(owner_user_id, display_name)")
     .eq("id", id)
     .maybeSingle();
   if (!item) notFound();
   const business = Array.isArray(item.business_profiles)
     ? item.business_profiles[0]
     : item.business_profiles;
-  if (business?.owner_user_id !== user.id) notFound();
+  const team = (await myBusinesses(supabase, user.id)).find((b) => b.id === item.business_id);
+  if (!team) notFound();
+  if (!canManage(team.role)) return <TeamOnly need="manager" what="Editing the menu" />;
 
   const { data: media } = await supabase
     .from("listing_media")

@@ -10,7 +10,7 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 import { notify } from "@/src/lib/feedback";
 
-type Target = { kind: "order" | "inspection" | "enquiry"; ref: string; business: string; name: string; label?: string };
+type Target = { kind: "order" | "inspection" | "enquiry" | "tenancy"; ref: string; business: string; name: string; label?: string };
 type Reviewable = { kind: Target["kind"]; ref_id: string; business_id: string; business_name: string; label: string; happened_at: string };
 
 export default function ReviewScreen() {
@@ -38,14 +38,17 @@ export default function ReviewScreen() {
   async function submit() {
     if (!target || rating < 1) return;
     setBusy(true);
-    const { error } = await supabase.rpc("submit_review", {
-      p_business: target.business,
-      p_rating: rating,
-      p_comment: comment.trim() || null,
-      p_order: target.kind === "order" ? target.ref : null,
-      p_inspection: target.kind === "inspection" ? target.ref : null,
-      p_enquiry: target.kind === "enquiry" ? target.ref : null,
-    });
+    const { error } =
+      target.kind === "tenancy"
+        ? await supabase.rpc("submit_tenancy_review", { p_tenancy: target.ref, p_rating: rating, p_comment: comment.trim() || null })
+        : await supabase.rpc("submit_review", {
+            p_business: target.business,
+            p_rating: rating,
+            p_comment: comment.trim() || null,
+            p_order: target.kind === "order" ? target.ref : null,
+            p_inspection: target.kind === "inspection" ? target.ref : null,
+            p_enquiry: target.kind === "enquiry" ? target.ref : null,
+          });
     setBusy(false);
     if (error) {
       notify("Couldn't save review", error.message);
@@ -104,7 +107,7 @@ export default function ReviewScreen() {
             style={[styles.area, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surface }]}
           />
           <AppText size={12} muted>
-            Only students who really ordered, viewed or enquired can leave a review, so ratings stay honest.
+            Only students who really ordered, viewed, enquired or lived there can leave a review, so ratings stay honest.
           </AppText>
         </ScrollView>
       ) : loading ? (
@@ -112,7 +115,7 @@ export default function ReviewScreen() {
       ) : (
         <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
           {list.length === 0 ? (
-            <EmptyState title="Nothing to review" description="After you collect an order, attend a viewing or finish an enquiry, you can rate it here." />
+            <EmptyState title="Nothing to review" description="After you collect an order, attend a viewing, finish an enquiry or move out of a rented home, you can rate it here." />
           ) : (
             list.map((r) => (
               <Pressable

@@ -9,6 +9,7 @@ export const metadata = { title: "My rooms" };
 export const instant = false;
 
 type Dash = {
+  release_hours: number;
   rooms: number;
   published: number;
   members: number;
@@ -61,7 +62,7 @@ export default async function RoomsPage() {
         <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat label="Published rooms" value={String(d.published ?? 0)} />
           <Stat label="Students" value={String(d.members ?? 0)} />
-          <Stat label="Pending money" value={naira(d.pending)} hint="Moves to your balance after 48 hours" />
+          <Stat label="Pending money" value={naira(d.pending)} hint={`Moves to your balance after ${Number(d.release_hours ?? 48)} hours`} />
           <Stat label="Next class" value={d.next_class ? when(d.next_class) : "None"} />
         </section>
 

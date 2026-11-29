@@ -29,9 +29,18 @@ export async function schoolLists(supabase: SupabaseClient) {
 }
 
 export async function roomLimits(supabase: SupabaseClient) {
-  const [{ data: min }, { data: max }] = await Promise.all([
+  const [{ data: min }, { data: max }, { data: fee }, { data: release }, { data: refund }] = await Promise.all([
     supabase.rpc("setting_num", { p_key: "room_min_price", p_default: 500 }),
     supabase.rpc("setting_num", { p_key: "room_max_price", p_default: 50000 }),
+    supabase.rpc("setting_num", { p_key: "room_share_pct", p_default: 0 }),
+    supabase.rpc("setting_num", { p_key: "room_release_hours", p_default: 48 }),
+    supabase.rpc("setting_num", { p_key: "room_refund_hours", p_default: 24 }),
   ]);
-  return { minPrice: Number(min ?? 500), maxPrice: Number(max ?? 50000) };
+  return {
+    minPrice: Number(min ?? 500),
+    maxPrice: Number(max ?? 50000),
+    feePct: Number(fee ?? 0),
+    releaseHours: Number(release ?? 48),
+    refundHours: Number(refund ?? 24),
+  };
 }

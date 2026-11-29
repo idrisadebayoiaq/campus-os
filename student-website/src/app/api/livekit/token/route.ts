@@ -30,6 +30,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "roomName required" }, { status: 400 });
   }
 
+  const { data: access } = await supabase.rpc("can_join_live_room", { p_room: body.roomName });
+  if (!(access as { ok?: boolean } | null)?.ok) {
+    return NextResponse.json(
+      { error: "This live session is only for its class, meeting or room members." },
+      { status: 403 },
+    );
+  }
+
   const at = new AccessToken(
     process.env.LIVEKIT_API_KEY!,
     process.env.LIVEKIT_API_SECRET!,

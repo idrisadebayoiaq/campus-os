@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { PaymentRequestsPanel, type RequestRow } from "@/components/billing-panels";
+import { TeamOnly } from "@/components/team-only";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
@@ -14,9 +15,11 @@ export default async function RequestsPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const list = (await myBusinesses(supabase, user.id)).filter(
-    (b) => canManage(b.role) && (b.business_type === "housing_provider" || b.business_type === "campus_service"),
+  const eligible = (await myBusinesses(supabase, user.id)).filter(
+    (b) => b.business_type === "housing_provider" || b.business_type === "campus_service",
   );
+  const list = eligible.filter((b) => canManage(b.role));
+  if (eligible.length && !list.length) return <TeamOnly need="manager" what="Payment requests" />;
   if (!list.length) {
     return (
       <Container>

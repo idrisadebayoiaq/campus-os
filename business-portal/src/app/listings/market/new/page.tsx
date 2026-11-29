@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { MarketForm } from "@/components/market-form";
+import { TeamOnly } from "@/components/team-only";
 import { Container, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const instant = false;
@@ -17,13 +19,10 @@ export default async function NewMarketPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: biz } = await supabase
-    .from("business_profiles")
-    .select("*")
-    .eq("id", business || "")
-    .eq("owner_user_id", user.id)
-    .eq("setup_complete", true)
-    .maybeSingle();
+  const mine = (await myBusinesses(supabase, user.id)).find((b) => b.id === business && b.setup_complete);
+  if (!mine) redirect("/listings");
+  if (!canManage(mine.role)) return <TeamOnly need="manager" what="Adding listings" />;
+  const { data: biz } = await supabase.from("business_profiles").select("*").eq("id", mine.id).maybeSingle();
   if (!biz) redirect("/listings");
 
   const { data: pickupPoints } = await supabase

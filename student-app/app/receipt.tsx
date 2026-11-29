@@ -89,6 +89,8 @@ async function loadFood(id: string): Promise<Loaded | null> {
   if (dead) {
     status = "failed";
     statusLabel = o.status === "declined" ? "Order declined" : o.status === "cancelled" ? "Order cancelled" : o.status === "expired" ? "Order expired" : "Payment failed";
+  } else if (o.payment_status === "refunded") {
+    statusLabel = "Refunded";
   } else if (o.payment_status === "pending") {
     status = "pending";
     statusLabel = "Awaiting payment";
@@ -102,7 +104,7 @@ async function loadFood(id: string): Promise<Loaded | null> {
   ];
   if (delivery && o.delivery_address) rows.push({ label: "Address", value: o.delivery_address });
   rows.push({ label: "Order status", value: stage });
-  if (dead && refunded) rows.push({ label: "Refund", value: o.payment_status === "refunded" ? "Returned to your wallet" : "Requested" });
+  if (refunded) rows.push({ label: "Refund", value: o.payment_status === "refunded" ? "Returned to your wallet" : "Waiting for the kitchen" });
   if (done && o.delivered_at) {
     rows.push({
       label: delivery ? "Delivered" : "Picked up",
@@ -133,7 +135,7 @@ async function loadFood(id: string): Promise<Loaded | null> {
       amount: Number(o.total),
       sign: "-",
       title: `Order at ${biz?.display_name ?? "the kitchen"}`,
-      subtitle: refunded && dead ? "Your money has been returned." : undefined,
+      subtitle: o.payment_status === "refunded" ? "Your money has been returned." : undefined,
       when: o.created_at,
       rows,
       items,

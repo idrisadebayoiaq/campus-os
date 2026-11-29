@@ -1,3 +1,4 @@
+import { hasRole, type TeamRole } from "@/lib/business";
 import { isAdminOnly, isSupportOnly, type Persona } from "@/lib/persona";
 
 export type NavItem = {
@@ -5,17 +6,19 @@ export type NavItem = {
   label: string;
   icon: string;
   group: string;
+  /** Lowest team role that can use this page (business pages only). */
+  need?: TeamRole;
 };
 
 const HOME: NavItem = { href: "/dashboard", label: "Overview", icon: "home", group: "Workspace" };
 const MESSAGES: NavItem = { href: "/inbox", label: "Messages", icon: "inbox", group: "Workspace" };
-const PLAN: NavItem = { href: "/plan", label: "Plan", icon: "shield", group: "Money" };
-const PAYOUTS: NavItem = { href: "/payouts", label: "Payouts", icon: "budget", group: "Money" };
-const REQUESTS: NavItem = { href: "/requests", label: "Payment requests", icon: "assignments", group: "Money" };
-const TEAM: NavItem = { href: "/team", label: "Team", icon: "groups", group: "Workspace" };
-const INSIGHTS: NavItem = { href: "/insights", label: "Insights", icon: "exams", group: "Workspace" };
-const REVIEWS: NavItem = { href: "/reviews", label: "Reviews", icon: "bell", group: "Workspace" };
-const BOOSTS: NavItem = { href: "/boosts", label: "Featured", icon: "shield", group: "Workspace" };
+const PLAN: NavItem = { href: "/plan", label: "Plan", icon: "shield", group: "Money", need: "owner" };
+const PAYOUTS: NavItem = { href: "/payouts", label: "Payouts", icon: "budget", group: "Money", need: "owner" };
+const REQUESTS: NavItem = { href: "/requests", label: "Payment requests", icon: "assignments", group: "Money", need: "manager" };
+const TEAM: NavItem = { href: "/team", label: "Team", icon: "groups", group: "Workspace", need: "owner" };
+const INSIGHTS: NavItem = { href: "/insights", label: "Insights", icon: "exams", group: "Workspace", need: "manager" };
+const REVIEWS: NavItem = { href: "/reviews", label: "Reviews", icon: "bell", group: "Workspace", need: "manager" };
+const BOOSTS: NavItem = { href: "/boosts", label: "Featured", icon: "shield", group: "Workspace", need: "manager" };
 const HELP: NavItem = { href: "/support", label: "Help & support", icon: "support", group: "Help" };
 
 const DESK_NAV: NavItem[] = [
@@ -46,10 +49,11 @@ const ADMIN_NAV: NavItem[] = [
 const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
   housing: [
     HOME,
-    { href: "/listings", label: "Properties", icon: "housing", group: "Housing" },
+    { href: "/listings", label: "Properties", icon: "housing", group: "Housing", need: "manager" },
     { href: "/listings/inspections", label: "Inspections", icon: "timetable", group: "Housing" },
     { href: "/listings/enquiries", label: "Enquiries", icon: "inbox", group: "Housing" },
-    { href: "/tenancies", label: "Tenants", icon: "groups", group: "Housing" },
+    { href: "/tenancies", label: "Tenants", icon: "groups", group: "Housing", need: "manager" },
+    { href: "/maintenance", label: "Maintenance", icon: "tickets", group: "Housing", need: "manager" },
     MESSAGES,
     INSIGHTS,
     REVIEWS,
@@ -63,9 +67,9 @@ const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
   restaurant: [
     HOME,
     { href: "/listings/orders", label: "Orders", icon: "assignments", group: "Restaurant" },
-    { href: "/listings/menu", label: "Menu", icon: "food", group: "Restaurant" },
-    { href: "/listings/deals", label: "Deals", icon: "bell", group: "Restaurant" },
-    { href: "/listings/delivery", label: "Delivery", icon: "send", group: "Restaurant" },
+    { href: "/listings/menu", label: "Menu", icon: "food", group: "Restaurant", need: "manager" },
+    { href: "/listings/deals", label: "Deals", icon: "bell", group: "Restaurant", need: "manager" },
+    { href: "/listings/delivery", label: "Delivery", icon: "send", group: "Restaurant", need: "manager" },
     MESSAGES,
     INSIGHTS,
     REVIEWS,
@@ -77,7 +81,7 @@ const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
   ],
   service: [
     HOME,
-    { href: "/listings", label: "My listings", icon: "market", group: "Services" },
+    { href: "/listings", label: "My listings", icon: "market", group: "Services", need: "manager" },
     { href: "/listings/market-orders", label: "Paid orders", icon: "assignments", group: "Services" },
     { href: "/listings/enquiries", label: "Enquiries", icon: "inbox", group: "Services" },
     MESSAGES,
@@ -92,7 +96,7 @@ const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
   ],
   seller: [
     HOME,
-    { href: "/listings", label: "My listings", icon: "market", group: "Marketplace" },
+    { href: "/listings", label: "My listings", icon: "market", group: "Marketplace", need: "manager" },
     { href: "/listings/market-orders", label: "Paid orders", icon: "assignments", group: "Marketplace" },
     { href: "/listings/enquiries", label: "Enquiries", icon: "inbox", group: "Marketplace" },
     MESSAGES,
@@ -106,9 +110,9 @@ const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
   ],
   tutor: [
     HOME,
-    { href: "/rooms", label: "My rooms", icon: "groups", group: "Teaching" },
-    { href: "/rooms/new", label: "New room", icon: "courses", group: "Teaching" },
-    { href: "/earnings", label: "Earnings", icon: "budget", group: "Money" },
+    { href: "/rooms", label: "My rooms", icon: "groups", group: "Teaching", need: "manager" },
+    { href: "/rooms/new", label: "New room", icon: "courses", group: "Teaching", need: "manager" },
+    { href: "/earnings", label: "Earnings", icon: "budget", group: "Money", need: "manager" },
     MESSAGES,
     TEAM,
     PLAN,
@@ -143,8 +147,11 @@ const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
   ],
 };
 
-/** Sidebar for the account's kind(s). Only that kind's own tools appear. */
-export function navForPersonas(personas: Persona[]): NavItem[] {
+/**
+ * Sidebar for the account's kind(s). Only that kind's own tools appear, and business pages
+ * the user's team role can't use are left out (teamRole null = not on a business team).
+ */
+export function navForPersonas(personas: Persona[], teamRole: TeamRole | null = null): NavItem[] {
   if (isSupportOnly(personas)) return DESK_NAV;
   if (isAdminOnly(personas)) return ADMIN_NAV;
 
@@ -153,6 +160,7 @@ export function navForPersonas(personas: Persona[]): NavItem[] {
   for (const persona of personas) {
     if (persona === "admin") continue;
     for (const item of NAV_BY_PERSONA[persona]) {
+      if (item.need && teamRole && !hasRole(teamRole, item.need)) continue;
       const key = `${item.href}|${item.label}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -182,8 +190,8 @@ export function groupNav(items: NavItem[]) {
 }
 
 /** Quick links on the dashboard (everything except Overview). */
-export function dashboardLinks(personas: Persona[]) {
-  return navForPersonas(personas).filter(
+export function dashboardLinks(personas: Persona[], teamRole: TeamRole | null = null) {
+  return navForPersonas(personas, teamRole).filter(
     (i) => i.href !== "/dashboard" && i.href !== "/admin" && i.href !== "/support",
   );
 }

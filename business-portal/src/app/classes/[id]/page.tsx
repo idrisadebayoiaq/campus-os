@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ClassAnnouncementForm } from "@/components/class-announcement-form";
+import { ClassJoinRequests, type JoinRequest } from "@/components/class-join-requests";
 import { ClassLmsPanel } from "@/components/class-lms-panel";
 import { ClassRepButton } from "@/components/class-rep-button";
 import { ClassRosterForm } from "@/components/class-roster-form";
@@ -53,15 +54,11 @@ export default async function ClassDetailPage({
 
   if (!cls) notFound();
   if (cls.lecturer_user_id !== user.id) {
-    const { data: roles } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("user_id", user.id);
-    const staff = (roles ?? []).some((r) => r.role === "admin" || r.role === "moderator");
-    if (!staff) redirect("/classes");
+    const { data: canManage } = await supabase.rpc("can_manage_class", { p_class_id: id });
+    if (!canManage) redirect("/classes");
   }
 
-  const [{ data: roster }, { data: slots }, { data: announcements }, { data: departments }] =
+  const [{ data: roster }, { data: slots }, { data: announcements }, { data: departments }, { data: requests }] =
     await Promise.all([
       supabase.rpc("class_roster", { p_class: id }),
       supabase
@@ -76,6 +73,7 @@ export default async function ClassDetailPage({
         .order("created_at", { ascending: false })
         .limit(20),
       supabase.from("departments").select("id, name").eq("institution_id", cls.institution_id).order("name"),
+      supabase.rpc("class_join_requests", { p_class: id }),
     ]);
   const students = (roster ?? []) as RosterRow[];
   const reps = students.filter((s) => s.rep_role);
@@ -104,6 +102,8 @@ export default async function ClassDetailPage({
             departments={departments ?? []}
           />
         </section>
+
+        <ClassJoinRequests classId={id} requests={(requests ?? []) as JoinRequest[]} />
 
         <section className="space-y-4">
           <div>

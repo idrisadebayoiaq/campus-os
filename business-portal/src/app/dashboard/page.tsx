@@ -109,10 +109,10 @@ export default async function DashboardPage() {
           body: "An admin gives you access to your tools, like the Support desk or Admin. Ask your admin to add your email. You can also apply as a business any time.",
         }
       : HEADLINE[primary];
-  const quickLinks = dashboardLinks(personas);
+  const quickLinks = dashboardLinks(personas, access.teamRole);
   const businessOwner = hasBusiness(personas);
 
-  const [{ data: applications }, { data: businesses }] = await Promise.all([
+  const [{ data: applications }, { data: businesses }, myTeams] = await Promise.all([
     supabase
       .from("business_applications")
       .select("id, business_name, business_type, status, created_at")
@@ -122,6 +122,7 @@ export default async function DashboardPage() {
       .from("business_profiles")
       .select("id, display_name, business_type, setup_complete, setup_step")
       .eq("owner_user_id", user.id),
+    myBusinesses(supabase, user.id),
   ]);
 
   const publishFlags: Record<string, boolean> = {};
@@ -133,7 +134,7 @@ export default async function DashboardPage() {
 
   // Small stat counters, scoped to this kind of account.
   const stats: { label: string; value: number }[] = [];
-  const bizIds = (businesses ?? []).map((b) => b.id);
+  const bizIds = myTeams.map((b) => b.id);
   if (bizIds.length) {
     if (personas.includes("housing")) {
       const { count } = await supabase
@@ -179,7 +180,7 @@ export default async function DashboardPage() {
     stats.push({ label: "Student ID reviews", value: ids ?? 0 });
   }
 
-  const teamBusinesses = (await myBusinesses(supabase, user.id)).filter((b) => b.setup_complete);
+  const teamBusinesses = myTeams.filter((b) => b.setup_complete);
   const today = await Promise.all(
     teamBusinesses.map(async (b) => {
       const { data } = await supabase.rpc("business_today", { p_business: b.id });

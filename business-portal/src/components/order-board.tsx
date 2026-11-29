@@ -78,6 +78,8 @@ const LABEL: Record<string, string> = {
   completed: "Completed",
   declined: "Rejected",
   cancelled: "Cancelled by student",
+  expired: "Expired (refunded)",
+  payment_failed: "Payment failed",
 };
 
 function PaymentTag({ order }: { order: Order }) {
@@ -139,8 +141,10 @@ export function OrderBoard({
     const supabase = createClient();
     const { error: e } = await supabase.from("food_orders").update(patch).eq("id", id);
     setBusy(null);
+    // Refresh either way: a failure usually means the student or a teammate changed the order first.
     if (e) setError(e.message);
-    else router.refresh();
+    router.refresh();
+    return !e;
   }
 
   // The student shows a 4-digit code on their receipt. It finishes the order (and pays the kitchen).
@@ -164,7 +168,7 @@ export function OrderBoard({
   }
 
   async function reject(id: string) {
-    await update(id, { status: "declined", decline_reason: reason.trim() || null });
+    if (!(await update(id, { status: "declined", decline_reason: reason.trim() || null }))) return;
     setRejecting(null);
     setReason("");
   }
@@ -370,7 +374,8 @@ export function OrderBoard({
                   <div className="space-y-2">
                     {order.issue_reported_at ? (
                       <p className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
-                        The student reported a problem with this order. Contact them or enter their code once they have it.
+                        The student reported a problem with this order. Enter their code once they have it, or cancel and refund it if
+                        they will not get it.
                       </p>
                     ) : null}
                     <p className="text-sm text-muted">
@@ -396,11 +401,21 @@ export function OrderBoard({
                       >
                         {order.fulfilment === "delivery" ? "Confirm delivered" : "Confirm handed over"}
                       </Button>
+                      {rejecting === order.id ? null : (
+                        <Button type="button" variant="ghost" onClick={() => setRejecting(order.id)}>
+                          Cancel and refund
+                        </Button>
+                      )}
                     </div>
                   </div>
                 ) : null}
-                {(order.status === "accepted" || order.status === "preparing") && rejecting === order.id ? (
+                {(order.status === "accepted" || order.status === "preparing" || order.status === "ready") && rejecting === order.id ? (
                   <div className="space-y-2 rounded-md border border-border p-3">
+                    {order.status === "ready" ? (
+                      <p className="text-muted">
+                        Only do this if the student will not get the food. Their {`₦${Number(order.total).toLocaleString()}`} goes back to their wallet.
+                      </p>
+                    ) : null}
                     <input
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
@@ -409,7 +424,7 @@ export function OrderBoard({
                     />
                     <div className="flex gap-2">
                       <Button type="button" disabled={busy === order.id} onClick={() => reject(order.id)}>
-                        Cancel order
+                        {order.status === "ready" ? "Cancel and refund" : "Cancel order"}
                       </Button>
                       <Button type="button" variant="ghost" onClick={() => setRejecting(null)}>
                         Back

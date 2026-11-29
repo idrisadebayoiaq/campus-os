@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { TeamOnly } from "@/components/team-only";
 import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
@@ -23,8 +24,7 @@ export default async function ListingsPage() {
     ["campus_service", "marketplace_seller"].includes(b.business_type),
   );
 
-  const readyHousing = housing.filter((b) => b.setup_complete);
-  void isManager;
+  const readyHousing = housing.filter((b) => b.setup_complete && canManage(b.role));
   if (!businesses.length) {
     return (
       <Container>
@@ -35,6 +35,21 @@ export default async function ListingsPage() {
       </Container>
     );
   }
+  if (!isManager) {
+    return (
+      <TeamOnly
+        need="manager"
+        what="Editing listings"
+        links={[
+          ...(housing.length ? [{ href: "/listings/inspections", label: "Viewings" }] : []),
+          ...(food.length ? [{ href: "/listings/orders", label: "Food orders" }] : []),
+          ...(services.length ? [{ href: "/listings/market-orders", label: "Paid orders" }] : []),
+          ...(housing.length || services.length ? [{ href: "/listings/enquiries", label: "Enquiries" }] : []),
+        ]}
+      />
+    );
+  }
+  const isOwner = businesses.some((b) => b.role === "owner");
 
   const { data: properties } = readyHousing.length
     ? await supabase
@@ -107,7 +122,7 @@ export default async function ListingsPage() {
                     href={`/listings/housing/${property.id}`}
                     className="mt-2 inline-block underline underline-offset-2"
                   >
-                    Manage photos, videos & units
+                    Edit property, units, prices & photos
                   </Link>
                 </div>
               ))}
@@ -230,9 +245,16 @@ export default async function ListingsPage() {
               </ButtonLink>
             </>
           ) : null}
-          <ButtonLink href="/payouts" variant="ghost">
-            Payouts
-          </ButtonLink>
+          {housing.length ? (
+            <ButtonLink href="/maintenance" variant="secondary">
+              Maintenance
+            </ButtonLink>
+          ) : null}
+          {isOwner ? (
+            <ButtonLink href="/payouts" variant="ghost">
+              Payouts
+            </ButtonLink>
+          ) : null}
         </section>
       </div>
     </Container>

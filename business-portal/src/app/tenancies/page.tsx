@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { LiveTables } from "@/components/live-tables";
+import { TeamOnly } from "@/components/team-only";
 import { TenancyManager, type TenancyRow, type UnitOption } from "@/components/tenancy-manager";
-import { Container, EmptyState, PageHeader } from "@/components/ui";
-import { myBusinesses } from "@/lib/business";
+import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Tenants" };
@@ -18,7 +19,20 @@ export default async function TenanciesPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const housing = (await myBusinesses(supabase, user.id)).filter((b) => b.business_type === "housing_provider");
+  const allHousing = (await myBusinesses(supabase, user.id)).filter((b) => b.business_type === "housing_provider");
+  const housing = allHousing.filter((b) => canManage(b.role));
+  if (allHousing.length && !housing.length) {
+    return (
+      <TeamOnly
+        need="manager"
+        what="Tenants"
+        links={[
+          { href: "/listings/inspections", label: "Viewings" },
+          { href: "/listings/enquiries", label: "Enquiries" },
+        ]}
+      />
+    );
+  }
   if (!housing.length) {
     return (
       <Container>
@@ -75,10 +89,15 @@ export default async function TenanciesPage() {
   return (
     <Container>
       <div className="space-y-8 py-8 sm:py-12">
-        <PageHeader
-          title="Tenants"
-          description="Track who lives where, send rent reminders and receipts, and share a move-in checklist."
-        />
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <PageHeader
+            title="Tenants"
+            description="Track who lives where, send rent reminders and receipts, and share a move-in checklist."
+          />
+          <ButtonLink href="/maintenance" variant="secondary">
+            Maintenance requests
+          </ButtonLink>
+        </div>
         <TenancyManager tenancies={tenancies} units={units} />
         <LiveTables tables={["tenancies"]} channel="tenancies-live" />
       </div>
