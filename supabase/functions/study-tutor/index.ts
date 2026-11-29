@@ -3,7 +3,10 @@
 // Secret (Supabase › Edge Functions › Secrets):
 //   GROQ_API_KEY         – used first (https://console.groq.com/keys)
 //   GROQ_TUTOR_MODEL     – optional (default: openai/gpt-oss-20b)
-//   OPENROUTER_API_KEY   – used only if Groq is not set
+//   GEMINI_API_KEY       – used when Groq fails or is slow (https://aistudio.google.com/app/apikey);
+//                          may instead be stored in public.internal_secrets as 'gemini_api_key'
+//   GEMINI_TUTOR_MODEL   – optional (default: gemini-3.5-flash, then gemini-3.5-flash-lite)
+//   OPENROUTER_API_KEY   – last fallback
 //   TUTOR_MODEL          – optional OpenRouter override
 //
 // The client has already saved the student's message; this function reads the chat,
@@ -45,31 +48,62 @@ type Msg = { body: string | null; sender_id: string | null; message_type: string
 type Turn = { role: "user" | "assistant"; content: string };
 type Answer = { text: string; model: string; promptTokens: number; completionTokens: number };
 
-const secret = (name: string) => Deno.env.get(name)?.trim().replace(/^["']|["']$/g, "") || "";
+// Keys not set as function secrets can live in public.internal_secrets (service role only).
+const stored: Record<string, string> = {};
+let storedAt = 0;
+const STORED_KEYS: Record<string, string> = { GEMINI_API_KEY: "gemini_api_key", GROQ_API_KEY: "groq_api_key" };
 
-// Tries every configured provider in order, so one dead key does not take the tutor down.
+const clean = (v?: string | null) => v?.trim().replace(/^["']|["']$/g, "") || "";
+const secret = (name: string) => clean(Deno.env.get(name)) || stored[name] || "";
+
+async function loadStoredKeys(admin: ReturnType<typeof createClient>) {
+  if (Date.now() - storedAt < 5 * 60_000) return;
+  const missing = Object.keys(STORED_KEYS).filter((k) => !clean(Deno.env.get(k)));
+  storedAt = Date.now();
+  if (!missing.length) return;
+  const { data } = await admin
+    .from("internal_secrets")
+    .select("key, value")
+    .in("key", missing.map((k) => STORED_KEYS[k]));
+  for (const row of (data ?? []) as { key: string; value: string }[]) {
+    const name = missing.find((k) => STORED_KEYS[k] === row.key);
+    if (name) stored[name] = clean(row.value);
+  }
+}
+
+// A reply must finish well before the app gives up waiting (about 55s).
+const TOTAL_BUDGET_MS = 40_000;
+const PER_PROVIDER_MS = 20_000;
+
+// Tries every configured provider in order, so one dead or slow key does not take the tutor down.
 async function askModel(system: string, turns: Turn[]): Promise<Answer> {
-  const attempts: { name: string; run: () => Promise<Answer> }[] = [];
-  if (secret("GROQ_API_KEY")) attempts.push({ name: "groq", run: () => askGroq(system, turns) });
-  if (secret("GEMINI_API_KEY")) attempts.push({ name: "gemini", run: () => askGemini(system, turns) });
-  if (secret("OPENAI_API_KEY")) attempts.push({ name: "openai", run: () => askOpenAI(system, turns) });
-  if (secret("OPENROUTER_API_KEY")) attempts.push({ name: "openrouter", run: () => askOpenRouter(system, turns) });
+  const attempts: { name: string; run: (signal: AbortSignal) => Promise<Answer> }[] = [];
+  if (secret("GROQ_API_KEY")) attempts.push({ name: "groq", run: (s) => askGroq(system, turns, s) });
+  if (secret("GEMINI_API_KEY")) attempts.push({ name: "gemini", run: (s) => askGemini(system, turns, s) });
+  if (secret("OPENAI_API_KEY")) attempts.push({ name: "openai", run: (s) => askOpenAI(system, turns, s) });
+  if (secret("OPENROUTER_API_KEY")) attempts.push({ name: "openrouter", run: (s) => askOpenRouter(system, turns, s) });
   if (!attempts.length) throw new Error("not_configured");
   console.log("tutor_providers", attempts.map((a) => a.name).join(","));
 
+  const deadline = Date.now() + TOTAL_BUDGET_MS;
   let lastError = "model_error";
   for (const a of attempts) {
+    const left = deadline - Date.now();
+    if (left < 3_000) {
+      lastError = "timeout";
+      break;
+    }
     try {
-      return await a.run();
+      return await a.run(AbortSignal.timeout(Math.min(PER_PROVIDER_MS, left)));
     } catch (e) {
-      lastError = e instanceof Error ? e.message : "model_error";
+      lastError = e instanceof Error ? (e.name === "TimeoutError" || e.name === "AbortError" ? "timeout" : e.message) : "model_error";
       console.error(`tutor_provider_failed ${a.name} ${lastError}`);
     }
   }
   throw new Error(lastError);
 }
 
-async function askGroq(system: string, turns: Turn[]): Promise<Answer> {
+async function askGroq(system: string, turns: Turn[], signal: AbortSignal): Promise<Answer> {
   const key = secret("GROQ_API_KEY");
   const models = [
     Deno.env.get("GROQ_TUTOR_MODEL") || "openai/gpt-oss-20b",
@@ -77,8 +111,10 @@ async function askGroq(system: string, turns: Turn[]): Promise<Answer> {
   ];
   let last = "model_error";
   for (const model of models) {
+    if (signal.aborted) break;
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
+      signal,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model,
@@ -113,39 +149,60 @@ async function askGroq(system: string, turns: Turn[]): Promise<Answer> {
   throw new Error(last);
 }
 
-async function askGemini(system: string, turns: Turn[]): Promise<Answer> {
+async function askGemini(system: string, turns: Turn[], signal: AbortSignal): Promise<Answer> {
   const key = secret("GEMINI_API_KEY");
-  const model = Deno.env.get("GEMINI_TUTOR_MODEL") || "gemini-2.5-flash";
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: turns.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.content }] })),
-      generationConfig: { temperature: 0.5, maxOutputTokens: 2400 },
-    }),
-  });
-  if (!res.ok) {
-    console.error(`gemini_${res.status}`, (await res.text().catch(() => "")).slice(0, 300));
-    throw new Error(res.status === 400 || res.status === 401 || res.status === 403 ? "provider_auth" : `model_${res.status}`);
+  const models = [
+    Deno.env.get("GEMINI_TUTOR_MODEL") || "gemini-3.5-flash",
+    Deno.env.get("GEMINI_TUTOR_FALLBACK") || "gemini-3.5-flash-lite",
+  ];
+  let last = "model_error";
+  for (const model of models) {
+    if (signal.aborted) break;
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: turns.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.content }] })),
+        generationConfig: { temperature: 0.5, maxOutputTokens: 2400 },
+      }),
+    });
+    if (res.status === 401 || res.status === 403) {
+      console.error(`gemini_${res.status}`, (await res.text().catch(() => "")).slice(0, 300));
+      throw new Error("provider_auth");
+    }
+    if (!res.ok) {
+      last = `model_${res.status}`;
+      console.error(`gemini_${res.status} ${model}`, (await res.text().catch(() => "")).slice(0, 300));
+      continue;
+    }
+    const data = await res.json();
+    const text: string | undefined = data?.candidates?.[0]?.content?.parts
+      ?.filter((p: { thought?: boolean }) => !p.thought)
+      .map((p: { text?: string }) => p.text ?? "")
+      .join("");
+    if (!text?.trim()) {
+      last = "empty";
+      continue;
+    }
+    return {
+      text: text.trim(),
+      model,
+      promptTokens: Number(data?.usageMetadata?.promptTokenCount ?? 0),
+      completionTokens: Number(data?.usageMetadata?.candidatesTokenCount ?? 0),
+    };
   }
-  const data = await res.json();
-  const text: string | undefined = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("");
-  if (!text?.trim()) throw new Error("empty");
-  return {
-    text: text.trim(),
-    model: model,
-    promptTokens: Number(data?.usageMetadata?.promptTokenCount ?? 0),
-    completionTokens: Number(data?.usageMetadata?.candidatesTokenCount ?? 0),
-  };
+  throw new Error(last);
 }
 
-async function askOpenAI(system: string, turns: Turn[]): Promise<Answer> {
+async function askOpenAI(system: string, turns: Turn[], signal: AbortSignal): Promise<Answer> {
   const key = secret("OPENAI_API_KEY");
   const base = (Deno.env.get("AI_BASE_URL") || "https://api.openai.com/v1").replace(/\/$/, "");
   const model = Deno.env.get("OPENAI_TUTOR_MODEL") || "gpt-4o-mini";
   const res = await fetch(`${base}/chat/completions`, {
     method: "POST",
+    signal,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
@@ -169,12 +226,13 @@ async function askOpenAI(system: string, turns: Turn[]): Promise<Answer> {
   };
 }
 
-async function askOpenRouter(system: string, turns: Turn[]): Promise<Answer> {
+async function askOpenRouter(system: string, turns: Turn[], signal: AbortSignal): Promise<Answer> {
   const key = secret("OPENROUTER_API_KEY");
   if (!key) throw new Error("not_configured");
 
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
+    signal,
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${key}`,
@@ -509,6 +567,7 @@ async function transcribe(file: File) {
   form.append("response_format", "json");
   const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: { Authorization: `Bearer ${key}` },
     body: form,
   });
@@ -579,6 +638,7 @@ Deno.serve(async (req) => {
   const rich = body.rich === true;
 
   const admin = createClient(url, service, { auth: { persistSession: false } });
+  await loadStoredKeys(admin).catch(() => undefined);
 
   try {
     const [{ data: conv }, { data: part }] = await Promise.all([

@@ -151,7 +151,7 @@ export default function CampusScreen() {
     return (
       <PageShell title="Campus">
         <Group>
-          <ListRow icon="flag-outline" title="Target school" subtitle="Set in Exam goals" onPress={() => router.replace("/exam-goals")} />
+          <ListRow icon="flag-outline" title="Target school" subtitle="Set in Exam goals" onPress={() => router.push("/exam-goals")} />
         </Group>
       </PageShell>
     );

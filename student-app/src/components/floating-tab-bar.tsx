@@ -84,11 +84,6 @@ const MORE_MENU = [
     href: "/study/classes",
     icon: "school-outline" as const,
   },
-  {
-    title: "Lecturer tools",
-    href: "/lecturer",
-    icon: "easel-outline" as const,
-  },
 ];
 
 const EXAM_STUDY_TAB = {

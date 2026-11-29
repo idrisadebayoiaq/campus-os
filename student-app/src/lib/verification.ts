@@ -1,9 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type VerificationMethod =
-  | "school_email"
-  | "institution_invite"
-  | "id_document";
+export type VerificationMethod = "school_email" | "document" | "manual" | "integration";
 
 /** True when student is campus-verified (any accepted path). */
 export async function isStudentVerified(
@@ -126,7 +123,7 @@ export async function submitIdDocument(
 
   const { error } = await supabase.from("student_verifications").insert({
     user_id: userId,
-    method: "id_document",
+    method: "document",
     status: "pending",
     evidence_path: path,
   });

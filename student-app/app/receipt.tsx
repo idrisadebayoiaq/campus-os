@@ -576,8 +576,8 @@ export default function ReceiptScreen() {
             <Button variant="secondary" title={data.original.label} onPress={() => router.push({ pathname: "/receipt", params: { kind: data.original!.kind, id: data.original!.id } })} />
           ) : data?.model.title.startsWith("Transfer to") ? (
             <View style={{ flexDirection: "row", gap: 10 }}>
-              <Button variant="secondary" title="Send again" onPress={() => router.replace("/transfer")} style={{ flex: 1 }} />
-              <Button title="Done" onPress={() => router.replace("/wallet")} style={{ flex: 1 }} />
+              <Button variant="secondary" title="Send again" onPress={() => router.dismissTo("/transfer")} style={{ flex: 1 }} />
+              <Button title="Done" onPress={() => router.dismissTo("/wallet")} style={{ flex: 1 }} />
             </View>
           ) : undefined
         }

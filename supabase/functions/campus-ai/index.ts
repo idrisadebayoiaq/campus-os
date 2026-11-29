@@ -83,7 +83,7 @@ async function viaOpenAICompatible(base: string, key: string, model: string, sys
 }
 
 async function viaGemini(system: string, turns: Turn[], opts: Opts) {
-  const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-2.5-flash";
+  const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-3.5-flash";
   const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": secret("GEMINI_API_KEY") },
@@ -142,7 +142,7 @@ function toBase64(bytes: Uint8Array) {
 async function ocrImage(bytes: Uint8Array, mime: string): Promise<string> {
   const prompt = "Copy all the text and formulas from this photo of study notes exactly. If there are diagrams, describe them in one line. Reply with the text only.";
   if (secret("GEMINI_API_KEY")) {
-    const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-2.5-flash";
+    const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-3.5-flash";
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": secret("GEMINI_API_KEY") },

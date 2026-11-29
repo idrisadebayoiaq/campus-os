@@ -65,6 +65,7 @@ export default function TabsLayout() {
   return (
     <Tabs
       tabBar={(props) => <FloatingTabBar {...props} />}
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarStyle: { position: "absolute" },

@@ -93,6 +93,16 @@ const CHAT = {
 const READ_BLUE = "#3B9EEB";
 const NAME_COLORS = ["#7C5CD6", "#D9480F", "#0B7285", "#2B8A3E", "#C2255C", "#1971C2", "#A6730D"];
 const GROUP_GAP_MS = 5 * 60 * 1000;
+const TUTOR_TIMEOUT_MS = 55_000;
+
+/** Rejects with Error("timeout") if `p` hasn't settled in `ms`, so a stalled request can't freeze the chat. */
+function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timeout")), ms);
+  });
+  return Promise.race([p, deadline]).finally(() => clearTimeout(timer));
+}
 
 function dayKey(iso: string) {
   const d = new Date(iso);
@@ -360,9 +370,13 @@ export default function ChatThreadScreen() {
       welcomed.current = true;
       setAiThinking(true);
       try {
-        const { data } = await supabase.functions.invoke("study-tutor", {
-          body: { conversationId: id, action: "welcome", rich: true },
-        });
+        const { data } = await withDeadline(
+          supabase.functions.invoke("study-tutor", {
+            body: { conversationId: id, action: "welcome", rich: true },
+            timeout: TUTOR_TIMEOUT_MS,
+          }),
+          TUTOR_TIMEOUT_MS + 3000,
+        );
         const hello = (data as { message?: ChatMessage } | null)?.message;
         if (hello) setMessages((prev) => (prev.some((m) => m.id === hello.id) ? prev : [...prev, hello]));
       } catch {
@@ -505,9 +519,13 @@ export default function ChatThreadScreen() {
     setAiThinking(true);
     setError(null);
     try {
-      const { data, error: fnError } = await supabase.functions.invoke("study-tutor", {
-        body: { conversationId: id, message: userText, rich: true },
-      });
+      const { data, error: fnError } = await withDeadline(
+        supabase.functions.invoke("study-tutor", {
+          body: { conversationId: id, message: userText, rich: true },
+          timeout: TUTOR_TIMEOUT_MS,
+        }),
+        TUTOR_TIMEOUT_MS + 3000,
+      );
       let json = (data ?? {}) as {
         error?: string;
         message?: ChatMessage;
@@ -523,7 +541,13 @@ export default function ChatThreadScreen() {
             // fall through to the generic message
           }
         }
-        setError(json.error || "The tutor couldn't reply. Try again.");
+        const timedOut = (fnError as { name?: string }).name === "FunctionsFetchError";
+        setError(
+          json.error ||
+            (timedOut
+              ? "The tutor took too long or your connection dropped. Try again."
+              : "The tutor couldn't reply. Try again."),
+        );
         return;
       }
       if (json.error) {
@@ -535,8 +559,12 @@ export default function ChatThreadScreen() {
         setMessages((prev) => (prev.some((m) => m.id === reply.id) ? prev : [...prev, reply]));
         if (json.speakLocally) speak(reply.id, json.speakLocally);
       }
-    } catch {
-      setError("Network error talking to AI.");
+    } catch (e) {
+      setError(
+        e instanceof Error && e.message === "timeout"
+          ? "The tutor took too long. Try again."
+          : "Network error talking to AI.",
+      );
     } finally {
       setAiThinking(false);
     }
@@ -802,14 +830,20 @@ export default function ChatThreadScreen() {
       const form = new FormData();
       form.append("conversationId", id);
       form.append("file", { uri, name: "voice.m4a", type: "audio/m4a" } as unknown as Blob);
-      const res = await fetch(`${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/study-tutor`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${s.session?.access_token ?? ""}`,
-          apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "",
-        },
-        body: form,
-      });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), TUTOR_TIMEOUT_MS);
+      const res = await withDeadline(
+        fetch(`${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/study-tutor`, {
+          method: "POST",
+          signal: ctrl.signal,
+          headers: {
+            Authorization: `Bearer ${s.session?.access_token ?? ""}`,
+            apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "",
+          },
+          body: form,
+        }),
+        TUTOR_TIMEOUT_MS + 3000,
+      ).finally(() => clearTimeout(timer));
       const json = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
       if (!res.ok || !json.text) {
         setError(json.error || "Couldn't understand that voice note.");

@@ -406,7 +406,7 @@ async function askModel(input: {
       return { decision: JSON.parse(cleaned) as Decision, model: (data?.model as string) || model };
     }
     if (gemini) {
-      const model = Deno.env.get("AI_MODEL") || "gemini-2.5-flash";
+      const model = Deno.env.get("AI_MODEL") || "gemini-3.5-flash";
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${gemini}`,
         {

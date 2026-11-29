@@ -438,7 +438,7 @@ export default function ClassScreen() {
           )}
         </>
       ) : error ? (
-        <Button title="Back to classes" variant="secondary" onPress={() => router.replace("/study/classes")} />
+        <Button title="Back to classes" variant="secondary" onPress={() => router.dismissTo("/study/classes")} />
       ) : null}
     </StudyShell>
   );

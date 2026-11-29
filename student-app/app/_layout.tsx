@@ -1,12 +1,13 @@
 import "react-native-gesture-handler";
-import { Stack } from "expo-router";
+import { Stack, router, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { BackHandler } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BrandSplash } from "@/src/components/brand-splash";
-import { AuthProvider } from "@/src/lib/auth";
+import { AuthProvider, useAuth } from "@/src/lib/auth";
 import { FeedbackProvider } from "@/src/lib/feedback";
 import { PayAuthProvider } from "@/src/lib/pay-auth";
 import { PaySheetProvider } from "@/src/lib/pay-sheet";
@@ -54,10 +55,37 @@ export default function RootLayout() {
   );
 }
 
+/** Where phone back is allowed to close the app: Home, sign-in and setup. */
+const EXIT_PATHS = new Set(["/", "/login", "/signup", "/forgot-password", "/onboarding", "/exam-goals"]);
+
+/**
+ * Phone back (button or edge swipe) on a screen that was opened on its own,
+ * from a link, a notification or after a replace, has nowhere to go and
+ * would close the app. Send it Home instead. Registered once so screen-level
+ * handlers (chat, study lock) and normal stack/tab history still run first.
+ */
+function useBackToHome() {
+  const pathname = usePathname();
+  const { session } = useAuth();
+  const state = useRef({ pathname, signedIn: !!session });
+  state.current = { pathname, signedIn: !!session };
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      const { pathname: path, signedIn } = state.current;
+      if (router.canGoBack() || !signedIn || EXIT_PATHS.has(path)) return false;
+      router.replace("/(tabs)");
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
+}
+
 function RootNavigator() {
   const colors = useTheme();
   const { resolved } = useThemeControls();
   usePushNotifications();
+  useBackToHome();
 
   return (
     <>
@@ -130,7 +158,6 @@ function RootNavigator() {
         <Stack.Screen name="people/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="people/me" options={{ headerShown: false }} />
         <Stack.Screen name="people/handle/[handle]" options={{ headerShown: false }} />
-        <Stack.Screen name="lecturer" options={{ headerShown: false }} />
         <Stack.Screen
           name="housing/[id]"
           options={{ headerShown: false }}
