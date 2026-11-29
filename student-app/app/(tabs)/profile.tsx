@@ -11,6 +11,7 @@ import { formatNaira, getStudentCampus, type StudentCampus } from "@/src/lib/cam
 import { notify } from "@/src/lib/feedback";
 import { usePremium } from "@/src/lib/premium-state";
 import { useStudentKind } from "@/src/lib/student-kind";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -24,27 +25,42 @@ type ProfileBits = {
   pendingVerification: boolean;
 };
 
+type ProfileSnapshot = {
+  bits: ProfileBits;
+  campus: StudentCampus | null;
+  balance: number | null;
+  activeOrders: number;
+  unread: number;
+  roleInvites: number;
+  hasRoles: boolean;
+};
+
 export default function ProfileScreen() {
   const { user, signOut } = useAuth();
   const { hidden: balanceHidden } = usePayAuth();
   const { isExamPrep } = useStudentKind();
   const premium = usePremium();
   const colors = useTheme();
-  const [campus, setCampus] = useState<StudentCampus | null>(null);
-  const [bits, setBits] = useState<ProfileBits>({
-    displayName: "",
-    level: "",
-    programme: "",
-    avatarUrl: null,
-    verified: false,
-    pendingVerification: false,
-  });
-  const [balance, setBalance] = useState<number | null>(null);
-  const [activeOrders, setActiveOrders] = useState(0);
-  const [unread, setUnread] = useState(0);
+  // The last values shown (memory only), so the screen doesn't pop in from empty placeholders.
+  const snapKey = user ? `profile:${user.id}` : null;
+  const snap = recall<ProfileSnapshot>(snapKey);
+  const [campus, setCampus] = useState<StudentCampus | null>(snap?.campus ?? null);
+  const [bits, setBits] = useState<ProfileBits>(
+    snap?.bits ?? {
+      displayName: "",
+      level: "",
+      programme: "",
+      avatarUrl: null,
+      verified: false,
+      pendingVerification: false,
+    },
+  );
+  const [balance, setBalance] = useState<number | null>(snap?.balance ?? null);
+  const [activeOrders, setActiveOrders] = useState(snap?.activeOrders ?? 0);
+  const [unread, setUnread] = useState(snap?.unread ?? 0);
   const [premiumDismissed, setPremiumDismissed] = useState(false);
-  const [roleInvites, setRoleInvites] = useState(0);
-  const [hasRoles, setHasRoles] = useState(false);
+  const [roleInvites, setRoleInvites] = useState(snap?.roleInvites ?? 0);
+  const [hasRoles, setHasRoles] = useState(snap?.hasRoles ?? false);
   const [focusKey, setFocusKey] = useState(0);
   const badges = useRoleBadges(user?.id, focusKey);
 
@@ -65,8 +81,11 @@ export default function ProfileScreen() {
         ]);
         if (cancelled) return;
         const rows = [...(offices.data ?? []), ...(reps.data ?? [])];
-        setRoleInvites(rows.filter((r) => r.status === "invited").length);
+        const invites = rows.filter((r) => r.status === "invited").length;
+        setRoleInvites(invites);
         setHasRoles(rows.length > 0);
+        const cur = recall<ProfileSnapshot>(snapKey);
+        if (cur) remember(snapKey, { ...cur, roleInvites: invites, hasRoles: rows.length > 0 });
       })();
       void (async () => {
         const [profileRes, studentRes, campusRow, enrollRes, walletRes, ordersRes, notifRes] = await Promise.all([
@@ -109,23 +128,36 @@ export default function ProfileScreen() {
           p?.full_name?.trim() ||
           "Student";
         const status = enrollRes.data?.verification_status as string | undefined;
-        setBits({
+        // Each avatar upload gets a new file name, so its URL changes on its own: no cache buster needed.
+        const nextBits: ProfileBits = {
           displayName: name,
           level: String(s?.academic_level ?? ""),
           programme: String(s?.programme_name || s?.department_name || ""),
-          avatarUrl: p?.avatar_url ? `${p.avatar_url}${p.avatar_url.includes("?") ? "&" : "?"}t=${Date.now()}` : null,
+          avatarUrl: p?.avatar_url ?? null,
           verified: status === "verified" || s?.verification_level === "verified",
           pendingVerification: status === "pending",
-        });
+        };
+        const nextBalance = walletRes.data ? Number(walletRes.data.balance ?? 0) : 0;
+        setBits(nextBits);
         setCampus(campusRow);
-        setBalance(walletRes.data ? Number(walletRes.data.balance ?? 0) : 0);
+        setBalance(nextBalance);
         setActiveOrders(ordersRes.count ?? 0);
         setUnread(notifRes.count ?? 0);
+        const cur = recall<ProfileSnapshot>(snapKey);
+        remember<ProfileSnapshot>(snapKey, {
+          bits: nextBits,
+          campus: campusRow,
+          balance: nextBalance,
+          activeOrders: ordersRes.count ?? 0,
+          unread: notifRes.count ?? 0,
+          roleInvites: cur?.roleInvites ?? 0,
+          hasRoles: cur?.hasRoles ?? false,
+        });
       })();
       return () => {
         cancelled = true;
       };
-    }, [user]),
+    }, [user, snapKey]),
   );
 
   function onSignOut() {

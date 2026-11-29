@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -32,6 +32,7 @@ import {
   type MarketMode,
   type MarketplaceChip,
 } from "@/src/lib/market-discovery";
+import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { levelLabel, loadBizMeta, loadFeatured, metaLine, type BizMeta } from "@/src/lib/trust";
@@ -59,13 +60,23 @@ type ListingRow = {
   condition: string | null;
 };
 
+type Snapshot = {
+  hasCampus: boolean;
+  businesses: BusinessRow[];
+  listings: ListingRow[];
+  meta: Record<string, BizMeta>;
+  featured: string[];
+};
+
 export default function MarketHubScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const params = useLocalSearchParams<{ mode?: string; chip?: string }>();
   const { isExamPrep, goals } = useStudentKind();
   const examCampusId = goals.campusId;
-  const [hasCampus, setHasCampus] = useState(true);
+  const snapKey = user ? `marketplace:${user.id}:${isExamPrep ? "exam" : "campus"}` : null;
+  const snap = recall<Snapshot>(snapKey);
+  const [hasCampus, setHasCampus] = useState(snap?.hasCampus ?? true);
   const bizChips = useMemo(
     () => (isExamPrep ? BUSINESS_CHIPS.filter((c) => c.key !== "food") : BUSINESS_CHIPS),
     [isExamPrep],
@@ -79,14 +90,23 @@ export default function MarketHubScreen() {
     (params.chip as BusinessChip) || "all",
   );
   const [mktChip, setMktChip] = useState<MarketplaceChip>("all");
-  const [businesses, setBusinesses] = useState<BusinessRow[]>([]);
-  const [listings, setListings] = useState<ListingRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [businesses, setBusinesses] = useState<BusinessRow[]>(snap?.businesses ?? []);
+  const [listings, setListings] = useState<ListingRow[]>(snap?.listings ?? []);
+  const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
-  const [meta, setMeta] = useState<Record<string, BizMeta>>({});
-  const [featured, setFeatured] = useState<Set<string>>(new Set());
+  const [meta, setMeta] = useState<Record<string, BizMeta>>(snap?.meta ?? {});
+  const [featured, setFeatured] = useState<Set<string>>(new Set(snap?.featured ?? []));
   const [onlyApproved, setOnlyApproved] = useState(false);
   const [onlyVerified, setOnlyVerified] = useState(false);
+
+  useRestoreScreen<Snapshot>(snapKey, loading, (saved) => {
+    setHasCampus(saved.hasCampus);
+    setBusinesses(saved.businesses);
+    setListings(saved.listings);
+    setMeta(saved.meta);
+    setFeatured(new Set(saved.featured));
+    setLoading(false);
+  });
 
   // Deep-link: food explore → Business + Food chip
   useEffect(() => {
@@ -104,6 +124,7 @@ export default function MarketHubScreen() {
       if (!campus) {
         setBusinesses([]);
         setListings([]);
+        remember<Snapshot>(snapKey, { hasCampus: false, businesses: [], listings: [], meta: {}, featured: [] }, true);
         return;
       }
 
@@ -144,18 +165,30 @@ export default function MarketHubScreen() {
       ]);
       setFeatured(feat);
       setMeta(bizMeta);
-      if (!bizRes.error) setBusinesses((bizRes.data as BusinessRow[]) || []);
-      if (!listRes.error) setListings((listRes.data as ListingRow[]) || []);
+      const prev = recall<Snapshot>(snapKey);
+      const nextBiz = bizRes.error ? (prev?.businesses ?? []) : ((bizRes.data as BusinessRow[]) || []);
+      const nextList = listRes.error ? (prev?.listings ?? []) : ((listRes.data as ListingRow[]) || []);
+      if (!bizRes.error) setBusinesses(nextBiz);
+      if (!listRes.error) setListings(nextList);
+      remember<Snapshot>(
+        snapKey,
+        { hasCampus: true, businesses: nextBiz, listings: nextList, meta: bizMeta, featured: Array.from(feat) },
+        true,
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user, isExamPrep, examCampusId]);
+  }, [user, snapKey, isExamPrep, examCampusId]);
 
-  useEffect(() => {
-    setLoading(true);
-    void load();
-  }, [load]);
+  // The tab stays mounted, so refresh quietly whenever it comes back into view.
+  // The spinner only shows when there is nothing to draw yet.
+  useFocusEffect(
+    useCallback(() => {
+      if (!recall(snapKey)) setLoading(true);
+      void load();
+    }, [load, snapKey]),
+  );
 
   // Intent search auto-selects chip
   useEffect(() => {

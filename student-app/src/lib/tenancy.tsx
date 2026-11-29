@@ -53,10 +53,12 @@ export function TenancyProvider({ children }: { children: ReactNode }) {
       .from("tenancies")
       .select("id, unit_id, rent_amount, rent_period, start_date, end_date, next_due_on, status, business_id")
       .eq("student_id", user.id)
-      .eq("status", "active")
+      .in("status", ["active", "upcoming"])
       .order("start_date", { ascending: false })
-      .limit(1);
-    setTenancy(((data ?? [])[0] as ActiveTenancy | undefined) ?? null);
+      .limit(5);
+    const rows = (data ?? []) as ActiveTenancy[];
+    // A paid offer that starts later is "upcoming": show it as the student's home until it starts.
+    setTenancy(rows.find((t) => t.status === "active") ?? rows[0] ?? null);
     setLoading(false);
   }, [user]);
 

@@ -7,6 +7,7 @@ import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { pickAndUploadEvidence } from "@/src/lib/evidence";
 import { notify, toast } from "@/src/lib/feedback";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -76,9 +77,10 @@ function statusLine(o: Order, buying: boolean) {
 
 export default function MarketOrdersScreen() {
   const { user } = useAuth();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [codes, setCodes] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const cached = recall<{ orders: Order[]; codes: Record<string, string> }>(user ? `market-orders:${user.id}` : null);
+  const [orders, setOrders] = useState<Order[]>(cached?.orders ?? []);
+  const [codes, setCodes] = useState<Record<string, string>>(cached?.codes ?? {});
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"buying" | "selling">("buying");
   const [panel, setPanel] = useState<PanelState>(null);
@@ -88,29 +90,46 @@ export default function MarketOrdersScreen() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("market_orders")
       .select(COLUMNS)
       .or(`buyer_id.eq.${user.id},seller_user_id.eq.${user.id}`)
       .order("created_at", { ascending: false })
       .limit(60);
+    if (error) {
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     const rows = (data as unknown as Order[]) ?? [];
     setOrders(rows);
-    const next: Record<string, string> = {};
-    for (const o of rows) {
-      if (o.buyer_id === user.id && (o.status === "accepted" || o.status === "seller_confirmed")) {
+    const live = rows.filter((o) => o.buyer_id === user.id && (o.status === "accepted" || o.status === "seller_confirmed"));
+    const found = await Promise.all(
+      live.map(async (o) => {
         const { data: code } = await supabase.rpc("market_handover_code", { p_order: o.id });
-        if (typeof code === "string") next[o.id] = code;
-      }
-    }
+        return [o.id, typeof code === "string" ? code : null] as const;
+      }),
+    );
+    const next: Record<string, string> = {};
+    for (const [id, code] of found) if (code) next[id] = code;
     setCodes(next);
+    remember(`market-orders:${user.id}`, { orders: rows, codes: next });
     setLoading(false);
     setRefreshing(false);
   }, [user]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    if (!user) return;
+    const channel = supabase
+      .channel(`market-orders-${user.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "market_orders", filter: `buyer_id=eq.${user.id}` }, () => void load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "market_orders", filter: `seller_user_id=eq.${user.id}` }, () => void load())
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [load, user]);
 
   const mine = useMemo(
     () => orders.filter((o) => (tab === "buying" ? o.buyer_id === user?.id : o.seller_user_id === user?.id)),
@@ -331,7 +350,7 @@ function OrderCard({
             <Pressable onPress={onPhoto} style={[styles.photoBtn, { borderColor: colors.border, backgroundColor: colors.bg }]}>
               <Ionicons name={photo ? "checkmark-circle" : "camera-outline"} size={20} color={photo ? colors.success : colors.fg} />
               <AppText weight="600" size={14}>
-                {photo ? "Photo added" : p.mode === "confirm" ? "Add photo" : "Add photo (optional)"}
+                {photo ? "Photo added" : p.mode === "confirm" ? "Add a photo of what you got" : "Add photo (optional)"}
               </AppText>
             </Pressable>
           ) : null}
@@ -343,6 +362,7 @@ function OrderCard({
               title={p.mode === "confirm" ? "Release payment" : p.mode === "dispute" ? "Report" : p.mode === "handover" ? "Complete order" : "Send"}
               onPress={onSubmit}
               loading={busy}
+              disabled={(p.mode === "confirm" && !photo) || (p.mode === "handover" && text.trim().length !== 6)}
               style={{ flex: 1 }}
             />
           </View>

@@ -175,6 +175,7 @@ export default function ApartmentScreen() {
 
   const days = daysUntil(home?.next_due_on ?? null);
   const urgent = days !== null && days <= 7;
+  const upcoming = tenancy?.status === "upcoming";
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -222,7 +223,7 @@ export default function ApartmentScreen() {
           <View style={{ padding: 16, gap: 14 }}>
             <View style={{ gap: 4 }}>
               <AppText size={11} weight="700" muted>
-                YOUR CURRENT HOME
+                {upcoming ? `MOVING IN ON ${day(home.start_date).toUpperCase()}` : "YOUR CURRENT HOME"}
               </AppText>
               <AppText size={24} weight="700">
                 {home.unit?.title ?? "Your room"}
@@ -262,7 +263,7 @@ export default function ApartmentScreen() {
               <Row label="Type" value={TYPE_LABEL[home.unit?.unit_type ?? ""] ?? home.unit?.unit_type ?? "–"} />
               <Row label="Furnished" value={home.unit?.furnished ? "Yes" : "No"} />
               <Row label={`Rent / ${home.rent_period}`} value={formatNaira(home.rent_amount)} />
-              <Row label="Moved in" value={day(home.start_date)} />
+              <Row label={upcoming ? "Moves in" : "Moved in"} value={day(home.start_date)} />
               {home.end_date ? <Row label="Tenancy ends" value={day(home.end_date)} /> : null}
               <Row label="Agent" value={home.agent ?? "–"} />
               {home.unit?.amenities?.length ? <Row label="Amenities" value={home.unit.amenities.join(", ")} /> : null}

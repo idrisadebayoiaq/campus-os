@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, EmptyState } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -33,13 +34,14 @@ export default function MyRoomScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const insets = useSafeAreaInsets();
-  const [rows, setRows] = useState<Tenancy[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cached = recall<Tenancy[]>(user ? `my-room:${user.id}` : null);
+  const [rows, setRows] = useState<Tenancy[]>(cached ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("tenancies")
       .select(
         "id, rent_amount, rent_period, start_date, end_date, next_due_on, status, checklist, property_units(title), business_profiles(display_name), rent_receipts(id, amount, paid_on, receipt_no, method)",
@@ -47,7 +49,11 @@ export default function MyRoomScreen() {
       .eq("student_id", user.id)
       .in("status", ["upcoming", "active", "ended"])
       .order("start_date", { ascending: false });
-    setRows((data as unknown as Tenancy[]) ?? []);
+    if (!error) {
+      const next = (data as unknown as Tenancy[]) ?? [];
+      setRows(next);
+      remember(`my-room:${user.id}`, next);
+    }
     setLoading(false);
     setRefreshing(false);
   }, [user]);

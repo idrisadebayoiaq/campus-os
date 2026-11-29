@@ -9,6 +9,7 @@ import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
 import { callPaystack } from "@/src/lib/payments";
 import { PAY_RETURN_URL, usePaySheet } from "@/src/lib/pay-sheet";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -33,6 +34,8 @@ type Order = {
   business_profiles: Biz | Biz[] | null;
   food_order_items: { name: string; quantity: number; options: { name: string }[] | null }[] | null;
 };
+
+type Snapshot = { orders: Order[]; codes: Record<string, string> };
 
 const LIVE = new Set(["placed", "accepted", "preparing", "ready"]);
 const STEPS = [
@@ -97,9 +100,11 @@ function minutesLeft(o: Order) {
 
 export default function OrdersScreen() {
   const { user } = useAuth();
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [codes, setCodes] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
+  const snapKey = user ? `orders:${user.id}` : null;
+  const snap = recall<Snapshot>(snapKey);
+  const [orders, setOrders] = useState<Order[]>(snap?.orders ?? []);
+  const [codes, setCodes] = useState<Record<string, string>>(snap?.codes ?? {});
+  const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"active" | "past">("active");
   const { payByCard } = usePaySheet();
@@ -117,16 +122,18 @@ export default function OrdersScreen() {
     const rows = (data as unknown as Order[]) ?? [];
     setOrders(rows);
     // Delivery codes for orders still in progress (only the student can read these).
+    // They depend on which orders are live, so they follow the orders query.
     const liveIds = rows.filter((o) => LIVE.has(o.status)).map((o) => o.id);
+    let nextCodes: Record<string, string> = {};
     if (liveIds.length) {
       const { data: c } = await supabase.from("food_order_codes").select("order_id, code").in("order_id", liveIds);
-      setCodes(Object.fromEntries(((c ?? []) as { order_id: string; code: string }[]).map((x) => [x.order_id, x.code])));
-    } else {
-      setCodes({});
+      nextCodes = Object.fromEntries(((c ?? []) as { order_id: string; code: string }[]).map((x) => [x.order_id, x.code]));
     }
+    setCodes(nextCodes);
+    remember<Snapshot>(snapKey, { orders: rows, codes: nextCodes });
     setLoading(false);
     setRefreshing(false);
-  }, [user]);
+  }, [user, snapKey]);
 
   useEffect(() => {
     void load();

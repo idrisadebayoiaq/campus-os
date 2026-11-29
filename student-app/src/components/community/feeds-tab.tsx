@@ -6,7 +6,9 @@ import { PostCard } from "@/src/components/community/post-card";
 import { ScrollChips } from "@/src/components/page";
 import { AppText, Button } from "@/src/components/ui";
 import { errorText, rpc, type Post } from "@/src/lib/community";
+import { useAuth } from "@/src/lib/auth";
 import { toast } from "@/src/lib/feedback";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
@@ -17,6 +19,8 @@ const FEEDS = [
   { value: "bookmarks", label: "Saved" },
 ];
 const PAGE = 20;
+
+type FeedSnapshot = { posts: Post[]; done: boolean };
 
 export function FeedList({
   feed,
@@ -36,11 +40,15 @@ export function FeedList({
   emptyBody?: string;
 }) {
   const colors = useTheme();
-  const [posts, setPosts] = useState<Post[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user: me } = useAuth();
+  // Remembered per feed, tag and author (memory only) so switching back doesn't show the spinner.
+  const snapKey = me ? `feed:${me.id}:${feed}:${tag ?? ""}:${user ?? ""}` : null;
+  const snap = recall<FeedSnapshot>(snapKey);
+  const [posts, setPosts] = useState<Post[]>(snap?.posts ?? []);
+  const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
   const [more, setMore] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(snap?.done ?? false);
   const seq = useRef(0);
   const seen = useRef(new Set<string>());
 
@@ -48,7 +56,7 @@ export function FeedList({
     async (reset: boolean) => {
       const id = ++seq.current;
       if (reset) {
-        setLoading(true);
+        if (!recall(snapKey)) setLoading(true);
         seen.current.clear();
       } else setMore(true);
       try {
@@ -62,6 +70,7 @@ export function FeedList({
         if (id !== seq.current) return;
         setPosts((prev) => (reset ? data : [...prev, ...data.filter((p) => !prev.some((x) => x.id === p.id))]));
         setDone(data.length < PAGE);
+        if (reset) remember<FeedSnapshot>(snapKey, { posts: data, done: data.length < PAGE });
       } catch (e) {
         if (id === seq.current) toast.error("Couldn't load posts", errorText(e));
       } finally {
@@ -73,10 +82,17 @@ export function FeedList({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [feed, tag, user, posts.length],
+    [feed, tag, user, posts.length, snapKey],
   );
 
   useEffect(() => {
+    // Props can change without a remount (hashtag/profile screens): draw what was seen for them.
+    const saved = recall<FeedSnapshot>(snapKey);
+    if (saved) {
+      setPosts(saved.posts);
+      setDone(saved.done);
+      setLoading(false);
+    }
     void load(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feed, tag, user]);

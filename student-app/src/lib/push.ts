@@ -27,29 +27,73 @@ Notifications.setNotificationHandler({
   },
 });
 
-const CHANNELS = [
-  { id: "campusos_default", name: "CampusOS", description: "General updates" },
-  { id: "campusos_chat", name: "Messages", description: "Personal chats and mentions" },
-  { id: "campusos_rooms", name: "Rooms and classes", description: "Class chats and community rooms" },
-  { id: "campusos_money", name: "Money and orders", description: "Payments, orders and receipts" },
-  { id: "campusos_school", name: "School", description: "Classes, assignments, exams and announcements" },
-] as const;
+/** Bundled through the expo-notifications plugin (app.json "sounds"). */
+const SOUND = {
+  other: "campusos_other.mp3",
+  message: "campusos_message.mp3",
+  money: "campusos_money.mp3",
+  call: "campusos_call.mp3",
+};
+const GENERAL_CHANNEL = "campusos_general_s2";
 
-async function ensureChannel() {
-  if (Platform.OS !== "android") return;
-  await Promise.all(
-    CHANNELS.map((c) =>
-      Notifications.setNotificationChannelAsync(c.id, {
-        name: c.name,
-        description: c.description,
-        importance: Notifications.AndroidImportance.HIGH,
-        vibrationPattern: [0, 200, 120, 200],
-        lightColor: "#5B4B8A",
-        sound: "default",
-        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+// Android never changes a channel's sound after it is created, so channels that should
+// sound different need new ids. push-dispatch sends to these same ids with the same sounds.
+const CHANNELS = [
+  { id: GENERAL_CHANNEL, name: "CampusOS", description: "General updates", sound: SOUND.other },
+  { id: "campusos_chat_s2", name: "Messages", description: "Personal chats and mentions", sound: SOUND.message },
+  { id: "campusos_rooms_s2", name: "Rooms and classes", description: "Class chats and community rooms", sound: SOUND.message },
+  { id: "campusos_money_s2", name: "Money and orders", description: "Payments, orders and receipts", sound: SOUND.money },
+  { id: "campusos_school_s2", name: "School", description: "Classes, assignments, exams and announcements", sound: SOUND.other },
+  { id: "campusos_call_s2", name: "Calls", description: "Incoming voice and video calls", sound: SOUND.call },
+] as const;
+const RETIRED_CHANNELS = [
+  "campusos_default",
+  "campusos_chat",
+  "campusos_rooms",
+  "campusos_money",
+  "campusos_school",
+  "campusos_general_s1",
+  "campusos_chat_s1",
+  "campusos_rooms_s1",
+  "campusos_money_s1",
+  "campusos_school_s1",
+];
+
+let channelsReady: Promise<void> | null = null;
+
+function ensureChannel() {
+  if (Platform.OS !== "android") return Promise.resolve();
+  channelsReady ??= (async () => {
+    await Promise.all(
+      CHANNELS.map((c) => {
+        const ring = c.sound === SOUND.call;
+        return Notifications.setNotificationChannelAsync(c.id, {
+          name: c.name,
+          description: c.description,
+          importance: ring ? Notifications.AndroidImportance.MAX : Notifications.AndroidImportance.HIGH,
+          vibrationPattern: ring ? [0, 800, 400, 800, 400, 800] : [0, 200, 120, 200],
+          lightColor: "#5B4B8A",
+          sound: c.sound,
+          ...(ring
+            ? {
+                audioAttributes: {
+                  usage: Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE,
+                  contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+                },
+                lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+              }
+            : { lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE }),
+        });
       }),
-    ),
-  );
+    );
+    await Promise.all(
+      RETIRED_CHANNELS.map((id) => Notifications.deleteNotificationChannelAsync(id).catch(() => undefined)),
+    );
+  })().catch((e) => {
+    channelsReady = null;
+    throw e;
+  });
+  return channelsReady;
 }
 
 /** A reminder this phone shows by itself at `at`, even with the app closed. Same id replaces the old one. */
@@ -60,8 +104,8 @@ export async function scheduleLocal(id: string, at: Date, title: string, body?: 
     await Notifications.cancelScheduledNotificationAsync(id).catch(() => undefined);
     await Notifications.scheduleNotificationAsync({
       identifier: id,
-      content: { title, body: body ?? "", data: link ? { link } : {}, sound: "default" },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: "campusos_default" },
+      content: { title, body: body ?? "", data: link ? { link } : {}, sound: SOUND.other },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: GENERAL_CHANNEL },
     });
   } catch {
     // Permission off: nothing to show.

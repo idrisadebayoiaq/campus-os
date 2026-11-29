@@ -33,6 +33,7 @@ import {
   startDirectChat,
   type ConversationListItem,
 } from "@/src/lib/messaging";
+import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -59,9 +60,16 @@ function when(iso: string) {
 export default function InboxScreen() {
   const { user } = useAuth();
   const colors = useTheme();
-  const [rows, setRows] = useState<ConversationListItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const snapKey = user ? `inbox:${user.id}` : null;
+  const snap = recall<ConversationListItem[]>(snapKey);
+  const [rows, setRows] = useState<ConversationListItem[]>(snap ?? []);
+  const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
+
+  useRestoreScreen<ConversationListItem[]>(snapKey, loading, (saved) => {
+    setRows(saved);
+    setLoading(false);
+  });
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("all");
   const [section, setSection] = useState<"chats" | "rooms">("chats");
@@ -78,13 +86,14 @@ export default function InboxScreen() {
       setError(null);
       const list = await loadConversations(supabase, user.id);
       setRows(list);
+      remember(snapKey, list, true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load chats");
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user]);
+  }, [user, snapKey]);
 
   useEffect(() => {
     void refresh();
@@ -369,7 +378,7 @@ export default function InboxScreen() {
             const tag = item.kind === "listing" || item.kind === "order" ? kindLabel(item.kind) : null;
             return (
               <Pressable
-                onPress={() => router.push(`/inbox/${item.id}`)}
+                onPress={() => router.push(item.kind === "ai" ? "/study/ai" : `/inbox/${item.id}`)}
                 onLongPress={() => onRowMenu(item.id, title)}
                 style={({ pressed }) => [styles.row, { backgroundColor: pressed ? colors.surface : "transparent" }]}
               >

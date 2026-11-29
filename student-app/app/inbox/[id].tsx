@@ -276,6 +276,10 @@ export default function ChatThreadScreen() {
         .is("deleted_at", null)
         .order("created_at", { ascending: true }),
     ]);
+    if (conv?.kind === "ai") {
+      router.replace("/study/ai");
+      return;
+    }
     setIAmAdmin(me?.role === "admin");
     setSendPolicy(conv?.send_policy === "admins" ? "admins" : "all");
     void loadExtras();

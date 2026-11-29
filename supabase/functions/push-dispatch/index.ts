@@ -7,23 +7,33 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 type ServiceAccount = { project_id: string; client_email: string; private_key: string };
-type Push = { title: string; body: string; data: Record<string, string>; tag?: string; image?: string; channel?: string };
+type Push = {
+  title: string;
+  body: string;
+  data: Record<string, string>;
+  tag?: string;
+  image?: string;
+  channel?: string;
+  sound?: string;
+};
 
 const STUDENT_APP = "com.campusos.app";
 const BUSINESS_APP = "com.campusos.business";
 
-// Flip to true once phones run the app version that creates the new channels (1.2.0+).
-// Before that, a channel the phone does not know falls back to a quiet default.
-const USE_NEW_CHANNELS = false;
-const CHANNELS: Record<string, string> = {
-  chat: "campusos_chat",
-  rooms: "campusos_rooms",
-  mentions: "campusos_chat",
-  money: "campusos_money",
-  school: "campusos_school",
+// The student app (1.2.3+) creates these channels, each with its CampusOS sound in res/raw.
+// Older installs don't know them, so Android shows those pushes on the app's default channel.
+// Ids and sounds must match student-app/src/lib/push.ts.
+const GENERAL_CHANNEL = "campusos_general_s2";
+const CHANNELS: Record<string, { id: string; sound: string }> = {
+  general: { id: GENERAL_CHANNEL, sound: "campusos_other" },
+  chat: { id: "campusos_chat_s2", sound: "campusos_message" },
+  rooms: { id: "campusos_rooms_s2", sound: "campusos_message" },
+  mentions: { id: "campusos_chat_s2", sound: "campusos_message" },
+  call: { id: "campusos_call_s2", sound: "campusos_call" },
+  money: { id: "campusos_money_s2", sound: "campusos_money" },
+  school: { id: "campusos_school_s2", sound: "campusos_other" },
 };
-const channelFor = (category?: string | null) =>
-  USE_NEW_CHANNELS && category && CHANNELS[category] ? CHANNELS[category] : "campusos_default";
+const studentChannel = (category?: string | null) => (category && CHANNELS[category]) || CHANNELS.general;
 
 let cachedToken: { value: string; expires: number } | null = null;
 
@@ -90,10 +100,12 @@ async function sendAll(tokens: string[], push: Push) {
           data: push.data,
           android: {
             priority: "HIGH",
-            ttl: "86400s",
+            // A ringing call is worthless a minute later.
+            ttl: push.channel === CHANNELS.call.id ? "60s" : "86400s",
             notification: {
-              channel_id: push.channel || "campusos_default",
-              sound: "default",
+              channel_id: push.channel || GENERAL_CHANNEL,
+              sound: push.sound || "default",
+              ...(push.channel === CHANNELS.call.id ? { notification_priority: "PRIORITY_MAX", visibility: "PUBLIC" } : {}),
               ...(push.tag ? { tag: push.tag } : {}),
             },
           },
@@ -172,7 +184,8 @@ Deno.serve(async (req) => {
       tag: n.group_key || undefined,
       image: n.image_url || undefined,
       // The Business app creates its own channels, so it can always use the loud one.
-      channel: forBusiness ? (n.priority === "alert" ? "campusos_alert" : "campusos_business") : channelFor(n.category),
+      channel: forBusiness ? (n.priority === "alert" ? "campusos_alert" : "campusos_business") : studentChannel(n.category).id,
+      sound: forBusiness ? "default" : studentChannel(n.category).sound,
     };
   } else if (kind === "message" && id) {
     const { data: m } = await admin
@@ -206,7 +219,8 @@ Deno.serve(async (req) => {
       body: group ? `${name}: ${text}` : text,
       data: { link: `/inbox/${m.conversation_id}`, conversation_id: m.conversation_id, category: "chat" },
       tag: m.conversation_id,
-      channel: channelFor("chat"),
+      channel: studentChannel(group ? "rooms" : "chat").id,
+      sound: studentChannel(group ? "rooms" : "chat").sound,
     };
   }
 

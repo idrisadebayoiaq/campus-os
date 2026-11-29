@@ -31,6 +31,7 @@ import {
   loadSavedLocation,
   type SavedLocation,
 } from "@/src/lib/location";
+import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { levelLabel, loadBizMeta, loadFeatured, metaLine, trackEvent, type BizMeta } from "@/src/lib/trust";
@@ -79,6 +80,14 @@ type HousingUnit = {
     | null;
 };
 
+type Snapshot = {
+  campus: StudentCampus | null;
+  home: SavedLocation | null;
+  units: HousingUnit[];
+  meta: Record<string, BizMeta>;
+  featured: string[];
+};
+
 function areaName(property: HousingUnit["properties"]) {
   const p = Array.isArray(property) ? property[0] : property;
   const areas = p?.campus_areas;
@@ -91,20 +100,33 @@ export default function HousingScreen() {
   const colors = useTheme();
   const { isExamPrep, goals } = useStudentKind();
   const examCampusId = goals.campusId;
-  const [campus, setCampus] = useState<StudentCampus | null>(null);
-  const [units, setUnits] = useState<HousingUnit[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = user ? `housing:${user.id}:${examCampusId ?? ""}` : null;
+  const cached = recall<Snapshot>(cacheKey);
+  const [campus, setCampus] = useState<StudentCampus | null>(cached?.campus ?? null);
+  const [units, setUnits] = useState<HousingUnit[]>(cached?.units ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
-  const [home, setHome] = useState<SavedLocation | null>(null);
-  const [meta, setMeta] = useState<Record<string, BizMeta>>({});
-  const [featured, setFeatured] = useState<Set<string>>(new Set());
+  const [home, setHome] = useState<SavedLocation | null>(cached?.home ?? null);
+  const [meta, setMeta] = useState<Record<string, BizMeta>>(cached?.meta ?? {});
+  const [featured, setFeatured] = useState<Set<string>>(new Set(cached?.featured ?? []));
   const [onlyApproved, setOnlyApproved] = useState(false);
+
+  const applySnapshot = useCallback((s: Snapshot) => {
+    setCampus(s.campus);
+    setHome(s.home);
+    setUnits(s.units);
+    setMeta(s.meta);
+    setFeatured(new Set(s.featured));
+    setLoading(false);
+  }, []);
+  useRestoreScreen<Snapshot>(cacheKey, loading, applySnapshot);
 
   const load = useCallback(async () => {
     if (!user) return;
+    const key = `housing:${user.id}:${examCampusId ?? ""}`;
     setError(null);
     try {
       const [campusRow, homeRow] = await Promise.all([
@@ -115,6 +137,7 @@ export default function HousingScreen() {
       setHome(homeRow);
       if (!campusRow) {
         setUnits([]);
+        remember(key, { campus: null, home: homeRow, units: [], meta: {}, featured: [] } satisfies Snapshot, true);
         return;
       }
 
@@ -132,7 +155,7 @@ export default function HousingScreen() {
 
       if (queryError) {
         setError(queryError.message);
-        setUnits([]);
+        if (!recall(key)) setUnits([]);
         return;
       }
 
@@ -198,16 +221,20 @@ export default function HousingScreen() {
         }
       }
 
-      setUnits(
-        filtered.map((u) => ({
-          ...u,
-          coverUrl: coverByUnit[u.id] || null,
-          saved: savedSet.has(u.id),
-        })),
+      const nextUnits = filtered.map((u) => ({
+        ...u,
+        coverUrl: coverByUnit[u.id] || null,
+        saved: savedSet.has(u.id),
+      }));
+      setUnits(nextUnits);
+      remember(
+        key,
+        { campus: campusRow, home: homeRow, units: nextUnits, meta: bizMeta, featured: Array.from(feat) } satisfies Snapshot,
+        true,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load housing.");
-      setUnits([]);
+      if (!recall(key)) setUnits([]);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -217,8 +244,10 @@ export default function HousingScreen() {
   }, [user, examCampusId]);
 
   useEffect(() => {
-    setLoading(true);
+    if (!recall(cacheKey)) setLoading(true);
     void load();
+    // cacheKey follows load's own deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   async function toggleSave(unitId: string, currentlySaved: boolean) {

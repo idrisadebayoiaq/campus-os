@@ -232,8 +232,8 @@ begin
   e_in := public.wallet_apply(owner, amt, 'p2p_in', 'transfer', 'wallet_transfer', t.id, ref || '_in', 'Transfer from ' || initcap(lower(me_name)));
 
   perform public.notify_user(owner,
-    'Money received · ?' || to_char(amt, 'FM999,999,990.00'),
-    initcap(lower(me_name)) || ' sent you money' || coalesce(' · "' || note || '"', '') || ' · Balance ?' || to_char(e_in.balance_after, 'FM999,999,990.00'),
+    'Money received Â· â‚¦' || to_char(amt, 'FM999,999,990.00'),
+    initcap(lower(me_name)) || ' sent you money' || coalesce(' Â· "' || note || '"', '') || ' Â· Balance â‚¦' || to_char(e_in.balance_after, 'FM999,999,990.00'),
     '/receipt?kind=tx&id=w_' || e_in.id);
 
   return jsonb_build_object('id', t.id, 'reference', t.reference, 'amount', amt, 'balance_after', e_out.balance_after,
@@ -361,7 +361,7 @@ as $function$
         when 'p2p_out' then 'Sent from wallet'
         when 'p2p_in' then 'Received in wallet'
         else 'Wallet'
-      end || coalesce(' · Balance ?' || to_char(e.balance_after, 'FM999,999,990.00'), '') as subtitle,
+      end || coalesce(' Â· Balance â‚¦' || to_char(e.balance_after, 'FM999,999,990.00'), '') as subtitle,
       e.amount as amount,
       null::text as status,
       'wallet'::text as source
@@ -413,15 +413,15 @@ returns trigger
 language plpgsql security definer set search_path = public
 as $function$
 declare
-  amt text := '?' || to_char(abs(new.amount), 'FM999,999,999,990.00');
-  bal text := '?' || to_char(coalesce(new.balance_after, 0), 'FM999,999,999,990.00');
+  amt text := 'â‚¦' || to_char(abs(new.amount), 'FM999,999,999,990.00');
+  bal text := 'â‚¦' || to_char(coalesce(new.balance_after, 0), 'FM999,999,999,990.00');
 begin
   perform public.notify_user(
     new.user_id,
-    case when new.kind = 'escrow_hold' then 'Held for a purchase · ' || amt
-         when new.kind = 'p2p_out' then 'Transfer sent · ' || amt
-         else 'Wallet debit · ' || amt end,
-    coalesce(nullif(trim(new.note), ''), nullif(trim(new.purpose), ''), 'Payment') || ' · Balance ' || bal,
+    case when new.kind = 'escrow_hold' then 'Held for a purchase Â· ' || amt
+         when new.kind = 'p2p_out' then 'Transfer sent Â· ' || amt
+         else 'Wallet debit Â· ' || amt end,
+    coalesce(nullif(trim(new.note), ''), nullif(trim(new.purpose), ''), 'Payment') || ' Â· Balance ' || bal,
     case when new.kind = 'p2p_out' then '/receipt?kind=tx&id=w_' || new.id else '/wallet' end);
   return new;
 end;

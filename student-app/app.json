@@ -70,7 +70,13 @@
         {
           "icon": "./assets/notification-icon.png",
           "color": "#5B4B8A",
-          "defaultChannel": "campusos_default"
+          "defaultChannel": "campusos_general_s2",
+          "sounds": [
+            "./assets/sounds/campusos_other.mp3",
+            "./assets/sounds/campusos_message.mp3",
+            "./assets/sounds/campusos_money.mp3",
+            "./assets/sounds/campusos_call.mp3"
+          ]
         }
       ],
       [

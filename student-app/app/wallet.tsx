@@ -15,6 +15,7 @@ import { PAY_RETURN_URL, usePaySheet } from "@/src/lib/pay-sheet";
 import { supabase } from "@/src/lib/supabase";
 import { loadTransactions, type Tx } from "@/src/lib/transactions";
 import { loadWalletAccount, type WalletAccount } from "@/src/lib/wallet";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 type Quote = { credit: number; fee: number; total: number };
@@ -22,6 +23,7 @@ type Info = { enabled: boolean; min: number; max: number; cap: number };
 type Seller = { is_seller: boolean; available: number; on_hold: number; withdrawal_open: boolean };
 
 const PRESETS = [1000, 2000, 5000, 10000];
+const DEFAULT_INFO: Info = { enabled: true, min: 500, max: 100000, cap: 200000 };
 const CARD_GAP = 12;
 
 function Action({ icon, label, onPress, active }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; active?: boolean }) {
@@ -38,20 +40,33 @@ function Action({ icon, label, onPress, active }: { icon: keyof typeof Ionicons.
   );
 }
 
+type Snapshot = {
+  balance: number;
+  frozen: boolean;
+  name: string;
+  card: LinkedCard;
+  seller: Seller | null;
+  account: WalletAccount | null;
+  recent: Tx[];
+  info: Info;
+};
+
 export default function WalletScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const { width } = useWindowDimensions();
-  const [balance, setBalance] = useState(0);
-  const [frozen, setFrozen] = useState(false);
-  const [name, setName] = useState("Student");
-  const [card, setCard] = useState<LinkedCard>(null);
-  const [seller, setSeller] = useState<Seller | null>(null);
-  const [account, setAccount] = useState<WalletAccount | null>(null);
-  const [recent, setRecent] = useState<Tx[]>([]);
+  const snapKey = user ? `wallet:${user.id}` : null;
+  const saved = recall<Snapshot>(snapKey);
+  const [balance, setBalance] = useState(saved?.balance ?? 0);
+  const [frozen, setFrozen] = useState(saved?.frozen ?? false);
+  const [name, setName] = useState(saved?.name ?? "Student");
+  const [card, setCard] = useState<LinkedCard>(saved?.card ?? null);
+  const [seller, setSeller] = useState<Seller | null>(saved?.seller ?? null);
+  const [account, setAccount] = useState<WalletAccount | null>(saved?.account ?? null);
+  const [recent, setRecent] = useState<Tx[]>(saved?.recent ?? []);
   const [page, setPage] = useState(0);
-  const [info, setInfo] = useState<Info>({ enabled: true, min: 500, max: 100000, cap: 200000 });
-  const [loading, setLoading] = useState(true);
+  const [info, setInfo] = useState<Info>(saved?.info ?? DEFAULT_INFO);
+  const [loading, setLoading] = useState(!saved);
   const [refreshing, setRefreshing] = useState(false);
   const [showTopUp, setShowTopUp] = useState(false);
   const [amount, setAmount] = useState("2000");
@@ -64,38 +79,56 @@ export default function WalletScreen() {
 
   const cardWidth = width - 40;
 
+  // Top-up limits come from an edge function (slow on a cold start), so they load on their own.
+  const loadLimits = useCallback(async () => {
+    const s = await callPaystack(supabase, { action: "status" });
+    if (!s.ok) return;
+    const next = {
+      enabled: s.data.wallet_enabled !== false,
+      min: Number(s.data.topup_min ?? 500),
+      max: Number(s.data.topup_max ?? 100000),
+      cap: Number(s.data.wallet_cap ?? 200000),
+    };
+    setInfo(next);
+    const cur = recall<Snapshot>(snapKey);
+    if (cur) remember(snapKey, { ...cur, info: next });
+  }, [snapKey]);
+
   const load = useCallback(async () => {
     if (!user) return;
-    const [w, profile, s, cardRes, sellerRes, tx, acc] = await Promise.all([
+    void loadLimits();
+    const [w, profile, cardRes, sellerRes, tx, acc] = await Promise.all([
       supabase.from("wallets").select("balance, status").eq("user_id", user.id).maybeSingle(),
       supabase.from("profiles").select("first_name, last_name, preferred_name, full_name").eq("id", user.id).maybeSingle(),
-      callPaystack(supabase, { action: "status" }),
       supabase.rpc("my_wallet_card"),
       supabase.rpc("my_seller_summary"),
       loadTransactions(supabase, { limit: 5 }),
       loadWalletAccount(),
     ]);
-    setAccount(acc);
     const p = profile.data;
     const legal = [p?.first_name, p?.last_name].filter(Boolean).join(" ").trim();
-    setName(legal || p?.full_name?.trim() || p?.preferred_name?.trim() || "Student");
-    setBalance(Number(w.data?.balance ?? 0));
-    setFrozen(w.data?.status === "frozen");
-    setCard((cardRes.data as LinkedCard) ?? null);
     const sd = sellerRes.data as { is_seller: boolean; available: number; on_hold: number; withdrawal_open: boolean } | null;
-    setSeller(sd ? { is_seller: sd.is_seller, available: Number(sd.available), on_hold: Number(sd.on_hold), withdrawal_open: sd.withdrawal_open } : null);
-    setRecent(tx.rows);
-    if (s.ok) {
-      setInfo({
-        enabled: s.data.wallet_enabled !== false,
-        min: Number(s.data.topup_min ?? 500),
-        max: Number(s.data.topup_max ?? 100000),
-        cap: Number(s.data.wallet_cap ?? 200000),
-      });
-    }
+    const next: Snapshot = {
+      balance: Number(w.data?.balance ?? 0),
+      frozen: w.data?.status === "frozen",
+      name: legal || p?.full_name?.trim() || p?.preferred_name?.trim() || "Student",
+      card: (cardRes.data as LinkedCard) ?? null,
+      seller: sd ? { is_seller: sd.is_seller, available: Number(sd.available), on_hold: Number(sd.on_hold), withdrawal_open: sd.withdrawal_open } : null,
+      account: acc,
+      recent: tx.rows,
+      info: recall<Snapshot>(snapKey)?.info ?? DEFAULT_INFO,
+    };
+    setAccount(next.account);
+    setName(next.name);
+    setBalance(next.balance);
+    setFrozen(next.frozen);
+    setCard(next.card);
+    setSeller(next.seller);
+    setRecent(next.recent);
+    remember(snapKey, next);
     setLoading(false);
     setRefreshing(false);
-  }, [user]);
+  }, [user, snapKey, loadLimits]);
 
   useEffect(() => {
     void load();

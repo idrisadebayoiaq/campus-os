@@ -26,6 +26,7 @@ import {
 } from "@/src/lib/cart";
 import { businessTypeLabel } from "@/src/lib/market-discovery";
 import { startBusinessChat } from "@/src/lib/messaging";
+import { forget, recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import {
   levelLabel,
@@ -66,19 +67,30 @@ type Special = { id: string; title: string; menu_item_id: string; special_price:
 type Offer = { id: string; title: string; price: number | null; image_url: string | null };
 type Review = { id: string; rating: number; comment: string | null; business_reply: string | null; created_at: string };
 
+type Snapshot = {
+  biz: Biz;
+  menu: MenuItem[];
+  specials: Special[];
+  offers: Offer[];
+  reviews: Review[];
+  meta: BizMeta | null;
+};
+
 export default function BusinessDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const cart = useCart();
-  const [biz, setBiz] = useState<Biz | null>(null);
-  const [menu, setMenu] = useState<MenuItem[]>([]);
-  const [specials, setSpecials] = useState<Special[]>([]);
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [meta, setMeta] = useState<BizMeta | null>(null);
-  const [loading, setLoading] = useState(true);
+  const snapKey = user && id ? `business:${user.id}:${id}` : null;
+  const snap = recall<Snapshot>(snapKey);
+  const [biz, setBiz] = useState<Biz | null>(snap?.biz ?? null);
+  const [menu, setMenu] = useState<MenuItem[]>(snap?.menu ?? []);
+  const [specials, setSpecials] = useState<Special[]>(snap?.specials ?? []);
+  const [offers, setOffers] = useState<Offer[]>(snap?.offers ?? []);
+  const [reviews, setReviews] = useState<Review[]>(snap?.reviews ?? []);
+  const [meta, setMeta] = useState<BizMeta | null>(snap?.meta ?? null);
+  const [loading, setLoading] = useState(!snap);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [picking, setPicking] = useState<MenuItem | null>(null);
@@ -105,28 +117,36 @@ export default function BusinessDetailScreen() {
       if (error || !data) {
         setBiz(null);
         setLoading(false);
+        forget(snapKey);
         return;
       }
-      setBiz(data as Biz);
+      const row = data as Biz;
+      setBiz(row);
+      // The page can draw now; the rest fills in as it arrives.
+      setLoading(false);
       const isFoodBiz = data.business_type === "food_vendor";
+      trackEvent(supabase, user?.id, "view", "business", id);
 
-      const [metaMap, reviewRes] = await Promise.all([
-        loadBizMeta(supabase, [id], { checkOpen: isFoodBiz ? [id] : [] }),
+      const next: Snapshot = { biz: row, menu: [], specials: [], offers: [], reviews: [], meta: null };
+      const tasks: PromiseLike<void>[] = [
+        loadBizMeta(supabase, [id], { checkOpen: isFoodBiz ? [id] : [] }).then((metaMap) => {
+          next.meta = metaMap[id] ?? null;
+          if (!cancelled) setMeta(next.meta);
+        }),
         supabase
           .from("business_reviews")
           .select("id, rating, comment, business_reply, created_at")
           .eq("business_id", id)
           .eq("is_hidden", false)
           .order("created_at", { ascending: false })
-          .limit(3),
-      ]);
-      if (cancelled) return;
-      setMeta(metaMap[id] ?? null);
-      setReviews((reviewRes.data as Review[]) ?? []);
-      trackEvent(supabase, user?.id, "view", "business", id);
-
+          .limit(3)
+          .then((reviewRes) => {
+            next.reviews = (reviewRes.data as Review[]) ?? [];
+            if (!cancelled) setReviews(next.reviews);
+          }),
+      ];
       if (isFoodBiz) {
-        const [{ data: items }, { data: promos }] = await Promise.all([
+        tasks.push(
           supabase
             .from("menu_items")
             .select(
@@ -136,7 +156,11 @@ export default function BusinessDetailScreen() {
             .eq("is_published", true)
             .order("sort_order")
             .order("name")
-            .limit(60),
+            .limit(60)
+            .then(({ data: items }) => {
+              next.menu = (items as unknown as MenuItem[]) || [];
+              if (!cancelled) setMenu(next.menu);
+            }),
           supabase
             .from("promotions")
             .select("id, title, menu_item_id, special_price, ends_at")
@@ -144,26 +168,34 @@ export default function BusinessDetailScreen() {
             .eq("kind", "special")
             .eq("is_active", true)
             .lte("starts_at", new Date().toISOString())
-            .gt("ends_at", new Date().toISOString()),
-        ]);
-        if (cancelled) return;
-        setMenu((items as unknown as MenuItem[]) || []);
-        setSpecials((promos as Special[]) || []);
+            .gt("ends_at", new Date().toISOString())
+            .then(({ data: promos }) => {
+              next.specials = (promos as Special[]) || [];
+              if (!cancelled) setSpecials(next.specials);
+            }),
+        );
       } else {
-        const { data: listings } = await supabase
-          .from("marketplace_listings")
-          .select("id, title, price, image_url")
-          .eq("business_id", id)
-          .eq("status", "active")
-          .limit(40);
-        if (!cancelled) setOffers((listings as Offer[]) || []);
+        tasks.push(
+          supabase
+            .from("marketplace_listings")
+            .select("id, title, price, image_url")
+            .eq("business_id", id)
+            .eq("status", "active")
+            .limit(40)
+            .then(({ data: listings }) => {
+              next.offers = (listings as Offer[]) || [];
+              if (!cancelled) setOffers(next.offers);
+            }),
+        );
       }
-      setLoading(false);
+      await Promise.all(tasks);
+      if (!cancelled) remember(snapKey, next);
     }
     void load();
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user?.id]);
 
   function onAdd(item: MenuItem) {

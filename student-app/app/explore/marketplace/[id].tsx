@@ -16,6 +16,7 @@ import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
 import { startBusinessChat, startDirectChat } from "@/src/lib/messaging";
 import { distanceKm, formatDistance, loadSavedLocation } from "@/src/lib/location";
+import { forget, recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { walletBalance } from "@/src/lib/wallet";
 import { loadPremiumIds } from "@/src/lib/premium";
@@ -43,22 +44,33 @@ type Listing = {
   pickup_point_id: string | null;
 };
 
+type Snapshot = {
+  item: Listing;
+  media: GalleryItem[];
+  sellerName: string;
+  pickup: string | null;
+  bizMeta: BizMeta | null;
+  sellerPremium: boolean;
+};
+
 export default function MarketplaceDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const { confirm } = usePayAuth();
   const colors = useTheme();
   const insets = useSafeAreaInsets();
-  const [item, setItem] = useState<Listing | null>(null);
-  const [media, setMedia] = useState<GalleryItem[]>([]);
+  const snapKey = user && id ? `listing:${user.id}:${id}` : null;
+  const snap = recall<Snapshot>(snapKey);
+  const [item, setItem] = useState<Listing | null>(snap?.item ?? null);
+  const [media, setMedia] = useState<GalleryItem[]>(snap?.media ?? []);
   const [mediaIndex, setMediaIndex] = useState(0);
-  const [sellerName, setSellerName] = useState("Seller");
-  const [loading, setLoading] = useState(true);
+  const [sellerName, setSellerName] = useState(snap?.sellerName ?? "Seller");
+  const [loading, setLoading] = useState(!snap);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const [pickup, setPickup] = useState<string | null>(null);
-  const [bizMeta, setBizMeta] = useState<BizMeta | null>(null);
-  const [sellerPremium, setSellerPremium] = useState(false);
+  const [pickup, setPickup] = useState<string | null>(snap?.pickup ?? null);
+  const [bizMeta, setBizMeta] = useState<BizMeta | null>(snap?.bizMeta ?? null);
+  const [sellerPremium, setSellerPremium] = useState(snap?.sellerPremium ?? false);
 
   useEffect(() => {
     if (id && user) trackEvent(supabase, user.id, "view", "marketplace_listing", id);
@@ -79,21 +91,31 @@ export default function MarketplaceDetailScreen() {
       if (error || !data) {
         setItem(null);
         setLoading(false);
+        forget(snapKey);
         return;
       }
-      setItem(data as Listing);
-      const { data: mediaRows } = await supabase
-        .from("listing_media")
-        .select("url, kind, is_cover, sort_order")
-        .eq("market_listing_id", data.id)
-        .order("is_cover", { ascending: false })
-        .order("sort_order", { ascending: true });
-      const gallery: GalleryItem[] = (mediaRows || [])
-        .filter((m) => Boolean(m.url))
-        .map((m) => ({ url: m.url as string, kind: m.kind === "video" ? "video" : "image" }));
-      if (!gallery.length && data.image_url) gallery.push({ url: data.image_url, kind: "image" });
-      if (!cancelled) setMedia(gallery);
-      if (data.pickup_point_id) {
+      const row = data as Listing;
+      setItem(row);
+      // The page can draw now; media, pickup point and seller details fill in as they arrive.
+      setLoading(false);
+      const next: Snapshot = { item: row, media: [], sellerName: "Seller", pickup: null, bizMeta: null, sellerPremium: false };
+
+      const loadMedia = async () => {
+        const { data: mediaRows } = await supabase
+          .from("listing_media")
+          .select("url, kind, is_cover, sort_order")
+          .eq("market_listing_id", data.id)
+          .order("is_cover", { ascending: false })
+          .order("sort_order", { ascending: true });
+        const gallery: GalleryItem[] = (mediaRows || [])
+          .filter((m) => Boolean(m.url))
+          .map((m) => ({ url: m.url as string, kind: m.kind === "video" ? "video" : "image" }));
+        if (!gallery.length && data.image_url) gallery.push({ url: data.image_url, kind: "image" });
+        next.media = gallery;
+        if (!cancelled) setMedia(gallery);
+      };
+      const loadPickup = async () => {
+        if (!data.pickup_point_id) return;
         const { data: pp } = await supabase.from("pickup_points").select("name, lat, lng").eq("id", data.pickup_point_id).maybeSingle();
         let walk = "";
         if (pp?.lat != null && pp?.lng != null && user) {
@@ -103,41 +125,52 @@ export default function MarketplaceDetailScreen() {
             walk = ` · ${formatDistance(km)} from you, about ${Math.max(1, Math.round(km * 12))} min walk`;
           }
         }
-        if (!cancelled) setPickup(pp?.name ? `${pp.name}${walk}` : null);
-      }
-      if (data.business_id) {
+        next.pickup = pp?.name ? `${pp.name}${walk}` : null;
+        if (!cancelled) setPickup(next.pickup);
+      };
+      const loadMeta = async () => {
+        if (!data.business_id) return;
         const m = await loadBizMeta(supabase, [data.business_id]);
-        if (!cancelled) setBizMeta(m[data.business_id] ?? null);
-      }
-      if (data.business_id) {
-        const { data: biz } = await supabase
-          .from("business_profiles")
-          .select("display_name")
-          .eq("id", data.business_id)
-          .maybeSingle();
-        if (biz?.display_name) setSellerName(biz.display_name);
-      } else if (data.seller_user_id) {
-        void loadPremiumIds(supabase, [data.seller_user_id]).then((s) => {
-          if (!cancelled) setSellerPremium(s.has(data.seller_user_id));
-        });
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("preferred_name, first_name, full_name")
-          .eq("id", data.seller_user_id)
-          .maybeSingle();
-        setSellerName(
-          prof?.preferred_name ||
-            prof?.first_name ||
-            prof?.full_name ||
-            "Seller",
-        );
-      }
-      setLoading(false);
+        next.bizMeta = m[data.business_id] ?? null;
+        if (!cancelled) setBizMeta(next.bizMeta);
+      };
+      const loadSeller = async () => {
+        if (data.business_id) {
+          const { data: biz } = await supabase
+            .from("business_profiles")
+            .select("display_name")
+            .eq("id", data.business_id)
+            .maybeSingle();
+          if (biz?.display_name) {
+            next.sellerName = biz.display_name;
+            if (!cancelled) setSellerName(biz.display_name);
+          }
+        } else if (data.seller_user_id) {
+          const sellerId = data.seller_user_id as string;
+          const [premium, { data: prof }] = await Promise.all([
+            loadPremiumIds(supabase, [sellerId]),
+            supabase
+              .from("profiles")
+              .select("preferred_name, first_name, full_name")
+              .eq("id", sellerId)
+              .maybeSingle(),
+          ]);
+          next.sellerPremium = premium.has(sellerId);
+          next.sellerName = prof?.preferred_name || prof?.first_name || prof?.full_name || "Seller";
+          if (!cancelled) {
+            setSellerPremium(next.sellerPremium);
+            setSellerName(next.sellerName);
+          }
+        }
+      };
+      await Promise.all([loadMedia(), loadPickup(), loadMeta(), loadSeller()]);
+      if (!cancelled) remember(snapKey, next);
     }
     void load();
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   async function onBuy() {

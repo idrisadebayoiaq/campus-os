@@ -10,18 +10,41 @@ export type StudentCampus = {
   state: string | null;
 };
 
+const CAMPUS_TTL_MS = 10 * 60 * 1000;
+const campusCache = new Map<string, { at: number; value: Promise<StudentCampus | null> }>();
+
+/** Call after the student changes school or exam goals so the next read is fresh. */
+export function forgetStudentCampus() {
+  campusCache.clear();
+}
+
+/** The student's campus. Many screens ask for it, so one answer is shared for a few minutes. */
 export async function getStudentCampus(
   client: SupabaseClient,
   userId?: string | null,
 ): Promise<StudentCampus | null> {
   if (!userId) {
     const {
-      data: { user },
-    } = await client.auth.getUser();
-    userId = user?.id;
+      data: { session },
+    } = await client.auth.getSession();
+    userId = session?.user.id;
   }
   if (!userId) return null;
 
+  const hit = campusCache.get(userId);
+  if (hit && Date.now() - hit.at < CAMPUS_TTL_MS) return hit.value;
+  const value = loadStudentCampus(client, userId);
+  campusCache.set(userId, { at: Date.now(), value });
+  value.then(
+    (v) => {
+      if (!v) campusCache.delete(userId);
+    },
+    () => campusCache.delete(userId),
+  );
+  return value;
+}
+
+async function loadStudentCampus(client: SupabaseClient, userId: string): Promise<StudentCampus | null> {
   const { data } = await client
     .from("campus_memberships")
     .select(

@@ -161,7 +161,9 @@ export function MediaManager({
 
   async function makeCover(row: MediaRow) {
     const supabase = createClient();
-    await supabase.from("listing_media").update({ is_cover: false }).eq(target.column, target.id);
+    // Unit photos also carry property_id, so a property's cover must not clear its rooms' covers.
+    const clear = supabase.from("listing_media").update({ is_cover: false }).eq(target.column, target.id);
+    await (target.column === "property_id" ? clear.is("unit_id", null) : clear);
     const { error: coverError } = await supabase
       .from("listing_media")
       .update({ is_cover: true })

@@ -1,6 +1,5 @@
-import { AiConversationRedirect } from "@/src/components/ai-redirect";
+import { AiTutorScreen } from "@/src/components/ai-tutor-screen";
 
-/** Study AI route opens the AI tutor chat. */
-export default function StudyAiRedirect() {
-  return <AiConversationRedirect title="AI Tutor" subtitle="Opening…" />;
+export default function StudyAiScreen() {
+  return <AiTutorScreen />;
 }

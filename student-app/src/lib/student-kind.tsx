@@ -1,6 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/src/lib/auth";
+import { forgetStudentCampus } from "@/src/lib/campus";
 import { supabase } from "@/src/lib/supabase";
+
+const cacheKey = (uid: string) => `campusos.studentKind.v1.${uid}`;
 
 /**
  * Which kind of student this is decides which features they see:
@@ -49,6 +53,7 @@ export function StudentKindProvider({ children }: { children: ReactNode }) {
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    forgetStudentCampus();
     if (!uid) {
       setKind("enrolled");
       setGoals(EMPTY);
@@ -56,33 +61,54 @@ export function StudentKindProvider({ children }: { children: ReactNode }) {
       return;
     }
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("student_profiles")
         .select("kind, exam_targets, exam_subjects, exam_date, target_school, target_course, target_campus_id")
         .eq("user_id", uid)
         .maybeSingle();
-      if (data) {
-        setKind(data.kind === "exam_prep" ? "exam_prep" : "enrolled");
-        setGoals({
-          exams: (data.exam_targets as string[] | null) ?? [],
-          subjects: (data.exam_subjects as string[] | null) ?? [],
-          date: (data.exam_date as string | null) ?? null,
-          school: (data.target_school as string | null) ?? null,
-          course: (data.target_course as string | null) ?? null,
-          campusId: (data.target_campus_id as string | null) ?? null,
-        });
-      } else {
-        setKind("enrolled");
-        setGoals(EMPTY);
-      }
+      if (error) return;
+      const nextKind: StudentKind = data?.kind === "exam_prep" ? "exam_prep" : "enrolled";
+      const nextGoals: ExamGoals = data
+        ? {
+            exams: (data.exam_targets as string[] | null) ?? [],
+            subjects: (data.exam_subjects as string[] | null) ?? [],
+            date: (data.exam_date as string | null) ?? null,
+            school: (data.target_school as string | null) ?? null,
+            course: (data.target_course as string | null) ?? null,
+            campusId: (data.target_campus_id as string | null) ?? null,
+          }
+        : EMPTY;
+      setKind(nextKind);
+      setGoals(nextGoals);
+      void AsyncStorage.setItem(cacheKey(uid), JSON.stringify({ kind: nextKind, goals: nextGoals })).catch(() => undefined);
     } finally {
       setLoadedFor(uid);
     }
   }, [uid]);
 
+  // Show the saved answer at once (the tabs wait on it), then confirm with the server.
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    let cancelled = false;
+    void (async () => {
+      if (uid) {
+        const raw = await AsyncStorage.getItem(cacheKey(uid)).catch(() => null);
+        if (raw && !cancelled) {
+          try {
+            const saved = JSON.parse(raw) as { kind: StudentKind; goals: ExamGoals };
+            setKind(saved.kind === "exam_prep" ? "exam_prep" : "enrolled");
+            setGoals({ ...EMPTY, ...saved.goals });
+            setLoadedFor(uid);
+          } catch {
+            /* broken cache: wait for the server */
+          }
+        }
+      }
+      if (!cancelled) await refresh();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, refresh]);
 
   const loading = Boolean(uid) && loadedFor !== uid;
   const value = useMemo<Ctx>(

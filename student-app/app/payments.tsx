@@ -6,6 +6,7 @@ import { Empty, Hero, Notice, PageShell, Panel, Pill, Section, type Tone } from 
 import { useAuth } from "@/src/lib/auth";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { notify, toast } from "@/src/lib/feedback";
 
@@ -17,8 +18,11 @@ type Request = {
   due_on: string | null;
   status: string;
   created_at: string;
+  inspection_id: string | null;
   business_profiles: { display_name: string } | { display_name: string }[] | null;
 };
+
+type Snapshot = { rows: Request[]; balance: number };
 
 const KIND: Record<string, string> = {
   rent: "Rent",
@@ -36,12 +40,22 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   declined: { label: "Declined", tone: "neutral" },
 };
 
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Room offers close on their due date; ordinary bills can still be paid late. */
+const isExpired = (r: Request) => r.status === "pending" && !!r.inspection_id && !!r.due_on && r.due_on < localToday();
+
 export default function PaymentRequestsScreen() {
   const { user } = useAuth();
   const { confirm } = usePayAuth();
-  const [rows, setRows] = useState<Request[]>([]);
-  const [balance, setBalance] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = user ? `payments:${user.id}` : null;
+  const cached = recall<Snapshot>(cacheKey);
+  const [rows, setRows] = useState<Request[]>(cached?.rows ?? []);
+  const [balance, setBalance] = useState(cached?.balance ?? 0);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -50,21 +64,37 @@ export default function PaymentRequestsScreen() {
     const [r, w] = await Promise.all([
       supabase
         .from("payment_requests")
-        .select("id, kind, title, amount, due_on, status, created_at, business_profiles(display_name)")
+        .select("id, kind, title, amount, due_on, status, created_at, inspection_id, business_profiles(display_name)")
         .eq("student_id", user.id)
         .order("created_at", { ascending: false })
         .limit(50),
       supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
     ]);
-    setRows((r.data as unknown as Request[]) ?? []);
-    setBalance(Number(w.data?.balance ?? 0));
+    if (r.error) {
+      if (!recall(`payments:${user.id}`)) notify("Couldn't load payment requests", r.error.message, undefined, { tone: "danger" });
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    const next: Snapshot = { rows: (r.data as unknown as Request[]) ?? [], balance: Number(w.data?.balance ?? 0) };
+    remember(`payments:${user.id}`, next);
+    setRows(next.rows);
+    setBalance(next.balance);
     setLoading(false);
     setRefreshing(false);
   }, [user]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    if (!user) return;
+    const channel = supabase
+      .channel(`payments-${user.id}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payment_requests", filter: `student_id=eq.${user.id}` }, () => void load())
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [load, user]);
 
   function pay(r: Request) {
     if (balance < Number(r.amount)) {
@@ -91,13 +121,37 @@ export default function PaymentRequestsScreen() {
     ]);
   }
 
-  const pending = rows.filter((r) => r.status === "pending");
-  const done = rows.filter((r) => r.status !== "pending");
+  function decline(r: Request) {
+    notify(
+      r.inspection_id ? "Not for me?" : "Decline this request?",
+      r.inspection_id
+        ? "The agent will be told and the room is released. You have not paid anything."
+        : "The business will be told you declined. You have not paid anything.",
+      [
+        { text: "Go back", style: "cancel" },
+        {
+          text: "Decline",
+          style: "destructive",
+          onPress: async () => {
+            setBusy(r.id);
+            const { error } = await supabase.rpc("decline_payment_request", { p_request: r.id });
+            setBusy(null);
+            if (error) notify("Couldn't update", error.message, undefined, { tone: "danger" });
+            else toast.success("Declined");
+            void load();
+          },
+        },
+      ],
+    );
+  }
+
+  const pending = rows.filter((r) => r.status === "pending" && !isExpired(r));
+  const done = rows.filter((r) => r.status !== "pending" || isExpired(r));
   const owed = pending.reduce((sum, r) => sum + Number(r.amount), 0);
 
   function card(r: Request) {
     const biz = Array.isArray(r.business_profiles) ? r.business_profiles[0] : r.business_profiles;
-    const st = STATUS[r.status];
+    const st = isExpired(r) ? { label: "Expired", tone: "neutral" as Tone } : STATUS[r.status];
     return (
       <Panel key={r.id}>
         <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}>
@@ -108,7 +162,7 @@ export default function PaymentRequestsScreen() {
             </AppText>
             {r.due_on ? (
               <AppText muted size={12}>
-                Due {new Date(r.due_on).toLocaleDateString()}
+                {r.inspection_id ? "Open until" : "Due"} {new Date(r.due_on).toLocaleDateString()}
               </AppText>
             ) : null}
           </View>
@@ -116,8 +170,11 @@ export default function PaymentRequestsScreen() {
             {formatNaira(r.amount)}
           </AppText>
         </View>
-        {r.status === "pending" ? (
-          <Button compact title="Pay from wallet" onPress={() => pay(r)} loading={busy === r.id} />
+        {r.status === "pending" && !isExpired(r) ? (
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Button compact title="Pay from wallet" onPress={() => pay(r)} loading={busy === r.id} style={{ flex: 1 }} />
+            <Button compact variant="secondary" title="Decline" onPress={() => decline(r)} disabled={busy === r.id} style={{ flex: 1 }} />
+          </View>
         ) : st ? (
           <Pill label={st.label} tone={st.tone} />
         ) : null}

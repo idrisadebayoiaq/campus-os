@@ -7,6 +7,7 @@ import { useAuth } from "@/src/lib/auth";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 
 type Unit = { title: string; properties: { title: string } | { title: string }[] | null };
@@ -38,16 +39,25 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   no_show: { label: "Missed", tone: "danger" },
 };
 
+type Snapshot = { rows: Viewing[]; offers: Offer[]; balance: number };
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function localToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export default function ViewingsScreen() {
   const { user } = useAuth();
   const { confirm } = usePayAuth();
-  const [rows, setRows] = useState<Viewing[]>([]);
-  const [offers, setOffers] = useState<Offer[]>([]);
-  const [balance, setBalance] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const cacheKey = user ? `viewings:${user.id}` : null;
+  const cached = recall<Snapshot>(cacheKey);
+  const [rows, setRows] = useState<Viewing[]>(cached?.rows ?? []);
+  const [offers, setOffers] = useState<Offer[]>(cached?.offers ?? []);
+  const [balance, setBalance] = useState(cached?.balance ?? 0);
+  const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -68,9 +78,21 @@ export default function ViewingsScreen() {
         .order("created_at", { ascending: false }),
       supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
     ]);
-    setRows((v.data as unknown as Viewing[]) ?? []);
-    setOffers((o.data as unknown as Offer[]) ?? []);
-    setBalance(Number(w.data?.balance ?? 0));
+    if (v.error || o.error) {
+      if (!recall(`viewings:${user.id}`)) notify("Couldn't load viewings", (v.error ?? o.error)?.message, undefined, { tone: "danger" });
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
+    const next: Snapshot = {
+      rows: (v.data as unknown as Viewing[]) ?? [],
+      offers: (o.data as unknown as Offer[]) ?? [],
+      balance: Number(w.data?.balance ?? 0),
+    };
+    remember(`viewings:${user.id}`, next);
+    setRows(next.rows);
+    setOffers(next.offers);
+    setBalance(next.balance);
     setLoading(false);
     setRefreshing(false);
   }, [user]);
@@ -102,6 +124,15 @@ export default function ViewingsScreen() {
         },
       },
     ]);
+  }
+
+  async function acceptNewTime(v: Viewing) {
+    setBusy(v.id);
+    const { error } = await supabase.from("inspection_requests").update({ status: "accepted" }).eq("id", v.id);
+    setBusy(null);
+    if (error) notify("Couldn't confirm", error.message, undefined, { tone: "danger" });
+    else toast.success("New time confirmed");
+    void load();
   }
 
   function pay(o: Offer, unitTitle: string) {
@@ -205,11 +236,25 @@ export default function ViewingsScreen() {
               </AppText>
             ) : null}
 
-            {open ? <Button compact variant="secondary" title="Cancel booking" onPress={() => cancelBooking(v)} /> : null}
+            {v.status === "rescheduled" ? (
+              <View style={{ gap: 8 }}>
+                <Notice icon="calendar-outline">
+                  {`${v.preferred_at ? `The agent suggested ${when(v.preferred_at)}.` : "The agent suggested a new time."} Accept it or cancel the booking.`}
+                </Notice>
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <Button compact title="Accept new time" onPress={() => void acceptNewTime(v)} loading={busy === v.id} style={{ flex: 1 }} />
+                  <Button compact variant="secondary" title="Cancel booking" onPress={() => cancelBooking(v)} disabled={busy === v.id} style={{ flex: 1 }} />
+                </View>
+              </View>
+            ) : open ? (
+              <Button compact variant="secondary" title="Cancel booking" onPress={() => cancelBooking(v)} />
+            ) : null}
 
             {v.status === "completed" ? (
               !offer ? (
                 <Notice icon="time-outline">Waiting for the agent to send you an offer. If you are not interested, there is nothing to pay.</Notice>
+              ) : offer.status === "pending" && offer.due_on && offer.due_on < localToday() ? (
+                <AppText muted size={13}>This offer has expired. Ask the agent to send a new one.</AppText>
               ) : offer.status === "pending" ? (
                 <View style={{ gap: 10 }}>
                   <View style={{ gap: 2 }}>

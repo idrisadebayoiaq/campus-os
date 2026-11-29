@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Redirect, Tabs } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -19,7 +20,15 @@ export default function TabsLayout() {
       return;
     }
     let cancelled = false;
+    const key = `campusos.hasCampus.${user.id}`;
     async function check() {
+      // Once a campus is set it stays set, so later launches skip the wait.
+      const known = await AsyncStorage.getItem(key).catch(() => null);
+      if (cancelled) return;
+      if (known === "1") {
+        setNeedsCampus(false);
+        return;
+      }
       try {
         const { data, error } = await supabase
           .from("campus_memberships")
@@ -27,7 +36,9 @@ export default function TabsLayout() {
           .eq("user_id", user!.id)
           .limit(1);
         if (cancelled) return;
-        setNeedsCampus(!error && (data?.length ?? 0) === 0);
+        const has = (data?.length ?? 0) > 0;
+        if (has) void AsyncStorage.setItem(key, "1").catch(() => undefined);
+        setNeedsCampus(!error && !has);
       } catch {
         if (!cancelled) setNeedsCampus(false);
       }

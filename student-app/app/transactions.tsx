@@ -8,11 +8,14 @@ import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { useWalletGate, WalletLocked } from "@/src/lib/pay-auth";
 import { loadTransactions, TYPE_FILTERS, type Tx } from "@/src/lib/transactions";
+import { recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 const PAGE = 30;
+
+type Snapshot = { rows: Tx[]; more: boolean };
 
 const DATE_FILTERS = [
   { value: "all", label: "All time" },
@@ -35,9 +38,12 @@ export default function TransactionsScreen() {
   const [range, setRange] = useState("all");
   const [fromDay, setFromDay] = useState<Date | null>(null);
   const [toDay, setToDay] = useState<Date | null>(null);
-  const [rows, setRows] = useState<Tx[]>([]);
-  const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(true);
+  // Only the unfiltered first page is remembered (memory only: money data is never stored on disk).
+  const snapKey = user ? `transactions:${user.id}` : null;
+  const snap = recall<Snapshot>(snapKey);
+  const [rows, setRows] = useState<Tx[]>(snap?.rows ?? []);
+  const [more, setMore] = useState(snap?.more ?? false);
+  const [loading, setLoading] = useState(!snap);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,9 +70,10 @@ export default function TransactionsScreen() {
     setError(res.error);
     setRows(res.rows);
     setMore(res.rows.length === PAGE);
+    if (!res.error && type === "all" && range === "all") remember<Snapshot>(snapKey, { rows: res.rows, more: res.rows.length === PAGE });
     setLoading(false);
     setRefreshing(false);
-  }, [user, type, from, to]);
+  }, [user, type, range, from, to, snapKey]);
 
   useEffect(() => {
     void load();

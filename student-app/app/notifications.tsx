@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
+import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -79,10 +80,17 @@ export default function NotificationsScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const insets = useSafeAreaInsets();
-  const [rows, setRows] = useState<NotificationRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const snapKey = user ? `notifications:${user.id}` : null;
+  const snap = recall<NotificationRow[]>(snapKey);
+  const [rows, setRows] = useState<NotificationRow[]>(snap ?? []);
+  const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useRestoreScreen<NotificationRow[]>(snapKey, loading, (saved) => {
+    setRows(saved);
+    setLoading(false);
+  });
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -96,11 +104,18 @@ export default function NotificationsScreen() {
     if (qErr) setError(qErr.message);
     else {
       setError(null);
-      setRows((data as NotificationRow[]) || []);
+      const next = (data as NotificationRow[]) || [];
+      setRows(next);
+      remember(snapKey, next, true);
     }
     setLoading(false);
     setRefreshing(false);
-  }, [user]);
+  }, [user, snapKey]);
+
+  // Keep the saved copy in step with local edits (read, removed, cleared).
+  useEffect(() => {
+    if (!loading) remember(snapKey, rows, true);
+  }, [rows, loading, snapKey]);
 
   useFocusEffect(
     useCallback(() => {

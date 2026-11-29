@@ -14,12 +14,16 @@ import {
   rpc,
   type RoomCard,
 } from "@/src/lib/community";
+import { useAuth } from "@/src/lib/auth";
 import { toast } from "@/src/lib/feedback";
+import { recall, remember } from "@/src/lib/screen-cache";
 type UpcomingClass = { id: string; room_id: string; room_title: string; title: string; scheduled_at: string; status: string };
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 const PAGE = 20;
+
+type RoomsSnapshot = { rooms: RoomCard[]; done: boolean };
 
 export function RoomCardView({ room }: { room: RoomCard }) {
   const colors = useTheme();
@@ -85,14 +89,18 @@ export function RoomCardView({ room }: { room: RoomCard }) {
 
 export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
   const colors = useTheme();
+  const { user } = useAuth();
   const [q, setQ] = useState("");
   const [section, setSection] = useState("all");
   const [category, setCategory] = useState("all");
-  const [rooms, setRooms] = useState<RoomCard[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Remembered per section and category (memory only); searches are never saved.
+  const snapKey = user && !q.trim() ? `rooms:${user.id}:${section}:${category}` : null;
+  const snap = recall<RoomsSnapshot>(snapKey);
+  const [rooms, setRooms] = useState<RoomCard[]>(snap?.rooms ?? []);
+  const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
   const [more, setMore] = useState(false);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(snap?.done ?? false);
   const [code, setCode] = useState("");
   const [opening, setOpening] = useState(false);
   const [upcoming, setUpcoming] = useState<UpcomingClass[]>([]);
@@ -101,8 +109,9 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
   const load = useCallback(
     async (reset: boolean) => {
       const id = ++seq.current;
-      if (reset) setLoading(true);
-      else setMore(true);
+      if (reset) {
+        if (!recall(snapKey)) setLoading(true);
+      } else setMore(true);
       try {
         const offset = reset ? 0 : rooms.length;
         const data = await rpc<RoomCard[]>("discover_rooms", {
@@ -116,6 +125,7 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
         if (id !== seq.current) return;
         setRooms((prev) => (reset ? data : [...prev, ...data]));
         setDone(data.length < PAGE);
+        if (reset) remember<RoomsSnapshot>(snapKey, { rooms: data, done: data.length < PAGE });
       } catch (e) {
         if (id === seq.current) toast.error("Couldn't load rooms", errorText(e));
       } finally {
@@ -127,10 +137,17 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [q, section, category, rooms.length],
+    [q, section, category, rooms.length, snapKey],
   );
 
   useEffect(() => {
+    // Switching back to a filter already seen draws it at once, then refreshes quietly.
+    const saved = recall<RoomsSnapshot>(snapKey);
+    if (saved) {
+      setRooms(saved.rooms);
+      setDone(saved.done);
+      setLoading(false);
+    }
     const t = setTimeout(() => void load(true), q ? 350 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps

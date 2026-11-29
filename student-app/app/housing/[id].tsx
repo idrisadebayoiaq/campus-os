@@ -23,6 +23,7 @@ import {
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira, unitTotal } from "@/src/lib/campus";
 import { startHousingChat } from "@/src/lib/messaging";
+import { forget, recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { levelLabel, loadBizMeta, metaLine, trackEvent, type BizMeta } from "@/src/lib/trust";
 import {
@@ -97,9 +98,10 @@ export default function HousingDetailScreen() {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [unit, setUnit] = useState<DetailUnit | null>(null);
-  const [media, setMedia] = useState<GalleryItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cached = recall<{ unit: DetailUnit; media: GalleryItem[] }>(id ? `housing-unit:${id}` : null);
+  const [unit, setUnit] = useState<DetailUnit | null>(cached?.unit ?? null);
+  const [media, setMedia] = useState<GalleryItem[]>(cached?.media ?? []);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -143,7 +145,12 @@ export default function HousingDetailScreen() {
       if (cancelled) return;
       if (res.error) setError(res.error.message);
       const row = (res.data as unknown as DetailUnit) || null;
+      if (res.error && recall(`housing-unit:${id}`)) {
+        setLoading(false);
+        return;
+      }
       setUnit(row);
+      setLoading(false);
       if (row) {
         const p0 = Array.isArray(row.properties) ? row.properties[0] : row.properties;
         if (p0?.business_id) {
@@ -178,8 +185,10 @@ export default function HousingDetailScreen() {
           kind: m.kind === "video" ? "video" : "image",
         }));
         if (!cancelled) setMedia(urls);
+        remember(`housing-unit:${id}`, { unit: row, media: urls });
+      } else {
+        forget(`housing-unit:${id}`);
       }
-      setLoading(false);
     }
     void load();
     return () => {
