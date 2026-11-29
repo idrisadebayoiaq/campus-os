@@ -2,12 +2,18 @@ import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Notice, PageShell, Section } from "@/src/components/page";
+import { Notice, PageShell, Section, Segmented } from "@/src/components/page";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { getStudentCampus } from "@/src/lib/campus";
 import { notify } from "@/src/lib/feedback";
-import { isStudentVerified, submitIdDocument, verifyWithSchoolEmail } from "@/src/lib/verification";
+import {
+  isStudentVerified,
+  submitIdDocument,
+  verifyIdentity,
+  verifyWithSchoolEmail,
+  type IdentityPhoto,
+} from "@/src/lib/verification";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -20,7 +26,11 @@ export default function VerifyScreen() {
   const [pending, setPending] = useState(false);
   const [schoolEmail, setSchoolEmail] = useState("");
   const [institutionId, setInstitutionId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"email" | "id" | null>(null);
+  const [busy, setBusy] = useState<"email" | "id" | "identity" | null>(null);
+  const [idKind, setIdKind] = useState<"nin" | "document">("nin");
+  const [nin, setNin] = useState("");
+  const [front, setFront] = useState<IdentityPhoto | null>(null);
+  const [back, setBack] = useState<IdentityPhoto | null>(null);
 
   const refresh = useCallback(async () => {
     if (!user) return;
@@ -57,6 +67,56 @@ export default function VerifyScreen() {
       return;
     }
     notify("You're verified", undefined, undefined, { tone: "success" });
+    await refresh();
+  }
+
+  async function takePhoto(selfie: boolean): Promise<IdentityPhoto | null> {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      notify("Camera access needed", undefined, undefined, { tone: "warn" });
+      return null;
+    }
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      quality: 0.6,
+      cameraType: selfie ? ImagePicker.CameraType.front : ImagePicker.CameraType.back,
+    });
+    if (result.canceled || !result.assets[0]) return null;
+    return { uri: result.assets[0].uri, mimeType: result.assets[0].mimeType };
+  }
+
+  async function onIdentity() {
+    if (idKind === "nin" && nin.replace(/\D/g, "").length !== 11) {
+      notify("Check your NIN", "Your NIN has 11 digits.", undefined, { tone: "warn" });
+      return;
+    }
+    if (idKind === "document" && !front) {
+      notify("Add your document", "Take a photo of the front first.", undefined, { tone: "warn" });
+      return;
+    }
+    const selfie = await takePhoto(true);
+    if (!selfie) return;
+    setBusy("identity");
+    const res =
+      idKind === "nin"
+        ? await verifyIdentity(supabase, { kind: "nin", nin, selfie })
+        : await verifyIdentity(supabase, { kind: "document", front: front!, back, selfie });
+    setBusy(null);
+    if (!res.ok) {
+      notify("Couldn't check your ID", res.error, undefined, { tone: "danger" });
+      return;
+    }
+    const test = res.sandbox ? " (test mode)" : "";
+    if (res.status === "approved") {
+      notify(`You're verified${test}`, undefined, undefined, { tone: "success" });
+      setNin("");
+      setFront(null);
+      setBack(null);
+    } else if (res.status === "review") {
+      notify("Sent for review", res.reason || "We'll notify you when it's checked.", undefined, { tone: "warn" });
+    } else {
+      notify("ID check didn't pass", res.reason || "Try again with clearer photos.", undefined, { tone: "danger" });
+    }
     await refresh();
   }
 
@@ -118,6 +178,58 @@ export default function VerifyScreen() {
                 placeholder="you@school.edu.ng"
               />
               <Button title="Verify email" onPress={() => void onSchoolEmail()} loading={busy === "email"} disabled={!schoolEmail.trim() || busy !== null} />
+            </View>
+          </Section>
+
+          <Section title="NIN or passport" hint="Instant. Needs a quick selfie.">
+            <View style={[styles.card, { backgroundColor: colors.surface }]}>
+              <Segmented
+                options={[
+                  { value: "nin", label: "NIN" },
+                  { value: "document", label: "Passport / ID card" },
+                ]}
+                value={idKind}
+                onChange={setIdKind}
+              />
+              {idKind === "nin" ? (
+                <Input
+                  value={nin}
+                  onChangeText={(v) => setNin(v.replace(/\D/g, "").slice(0, 11))}
+                  keyboardType="number-pad"
+                  maxLength={11}
+                  placeholder="11-digit NIN"
+                />
+              ) : (
+                <>
+                  <AppText muted size={13}>
+                    International passport, national ID card, driver&apos;s licence or voter&apos;s card. Show all four corners.
+                  </AppText>
+                  <View style={styles.row}>
+                    <Button
+                      title={front ? "Front ✓" : "Photo of front"}
+                      variant={front ? "secondary" : "primary"}
+                      onPress={() => void takePhoto(false).then((p) => p && setFront(p))}
+                      disabled={busy !== null}
+                      style={{ flex: 1 }}
+                      compact
+                    />
+                    <Button
+                      title={back ? "Back ✓" : "Back (cards)"}
+                      variant="secondary"
+                      onPress={() => void takePhoto(false).then((p) => p && setBack(p))}
+                      disabled={busy !== null}
+                      style={{ flex: 1 }}
+                      compact
+                    />
+                  </View>
+                </>
+              )}
+              <Button
+                title="Take selfie and verify"
+                onPress={() => void onIdentity()}
+                loading={busy === "identity"}
+                disabled={busy !== null || (idKind === "nin" ? nin.length !== 11 : !front)}
+              />
             </View>
           </Section>
 

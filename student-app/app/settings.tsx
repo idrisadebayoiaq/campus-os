@@ -95,7 +95,7 @@ export default function SettingsScreen() {
           href: "/change-password",
         },
         {
-          title: "Payment password & fingerprint",
+          title: "Passcode, transfer PIN & fingerprint",
           icon: "lock-closed-outline",
           href: "/payment-security",
         },

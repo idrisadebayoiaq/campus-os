@@ -32,34 +32,40 @@ import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 /**
- * Payment password (6 digits, checked on the server) + optional fingerprint (this phone only).
- * - the wallet screens ask for it when opened (and again after 2 quiet minutes),
- * - every payment, top-up and withdrawal asks for it (Premium is the one exception).
+ * Two codes, both checked on the server, plus optional fingerprint (this phone only):
+ * - wallet passcode (6 digits) opens the wallet screens (again after 2 quiet minutes),
+ * - transfer PIN (4 digits) approves every payment, transfer, top-up and withdrawal (Premium is the one exception).
+ * People with only a passcode create their transfer PIN the next time they pay.
  */
 
-const PIN_LENGTH = 6;
+type Code = "wallet" | "txn";
+const LENGTH: Record<Code, number> = { wallet: 6, txn: 4 };
+const LABEL: Record<Code, string> = { wallet: "wallet passcode", txn: "transfer PIN" };
 const WALLET_GRACE_MS = 2 * 60 * 1000;
 const RECENT_MS = 45 * 1000;
 
-type Mode = "auth" | "setup" | "change" | "reset";
+type Mode = "auth" | "setup" | "txnSetup" | "change" | "reset";
 type Step = "enter" | "account" | "create" | "confirm" | "bio";
 
-type Request = { mode: Mode; reason: string; resolve: (ok: boolean) => void };
+type Request = { mode: Mode; code: Code; reason: string; resolve: (ok: boolean) => void };
 
 type Ctx = {
   ready: boolean;
   hasPin: boolean;
+  hasTransferPin: boolean;
   biometric: boolean;
   bioAvailable: boolean;
   hidden: boolean;
   setHidden: (v: boolean) => void;
   toggleHidden: () => void;
-  /** Ask before moving money. Resolves true once the user proved it is them. */
+  /** Ask for the transfer PIN before moving money. Resolves true once the user proved it is them. */
   confirm: (reason: string, opts?: { allowRecent?: boolean }) => Promise<boolean>;
   unlockWallet: () => Promise<boolean>;
   walletUnlockedNow: () => boolean;
   openSetup: () => Promise<boolean>;
   changePin: () => Promise<boolean>;
+  setupTransferPin: () => Promise<boolean>;
+  changeTransferPin: () => Promise<boolean>;
   setBiometric: (on: boolean) => Promise<boolean>;
 };
 
@@ -76,9 +82,9 @@ export function maskNaira(amount: number, hidden: boolean) {
   return hidden ? "₦ ••••" : formatNaira(amount);
 }
 
-const EASY = new Set(["123456", "654321", "012345", "123123", "121212"]);
+const EASY = new Set(["123456", "654321", "012345", "123123", "121212", "1234", "4321", "0123", "1212", "2580", "1122"]);
 function easyPin(pin: string) {
-  return /^(\d)\1{5}$/.test(pin) || EASY.has(pin);
+  return /^(\d)\1+$/.test(pin) || EASY.has(pin);
 }
 
 async function bioSupported() {
@@ -93,7 +99,7 @@ async function bioPrompt(message: string) {
   try {
     const res = await LocalAuthentication.authenticateAsync({
       promptMessage: message,
-      cancelLabel: "Use payment password",
+      cancelLabel: "Use PIN",
       disableDeviceFallback: true,
     });
     return res.success;
@@ -102,23 +108,28 @@ async function bioPrompt(message: string) {
   }
 }
 
+type Status = { has: boolean; txn: boolean };
+
 export function PayAuthProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const uid = user?.id ?? null;
   const [ready, setReady] = useState(false);
   const [hasPin, setHasPin] = useState(false);
+  const [hasTransferPin, setHasTransferPin] = useState(false);
   const [biometric, setBiometricState] = useState(false);
   const [bioAvailable, setBioAvailable] = useState(false);
   const [hidden, setHiddenState] = useState(false);
   const [req, setReq] = useState<Request | null>(null);
   const reqRef = useRef<Request | null>(null);
-  const lastAuth = useRef(0);
+  const lastWallet = useRef(0);
+  const lastTxn = useRef(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<Status> => {
     if (!uid) {
       setReady(false);
       setHasPin(false);
-      return false;
+      setHasTransferPin(false);
+      return { has: false, txn: false };
     }
     const [{ data }, bio, hide, avail] = await Promise.all([
       supabase.rpc("payment_pin_status"),
@@ -126,17 +137,20 @@ export function PayAuthProvider({ children }: { children: ReactNode }) {
       AsyncStorage.getItem(`campusos.hideBalance.${uid}`),
       bioSupported(),
     ]);
-    const has = !!(data as { has_pin?: boolean } | null)?.has_pin;
-    setHasPin(has);
+    const s = (data ?? {}) as { has_pin?: boolean; has_transfer_pin?: boolean };
+    const status = { has: !!s.has_pin, txn: !!s.has_transfer_pin };
+    setHasPin(status.has);
+    setHasTransferPin(status.txn);
     setBioAvailable(avail);
     setBiometricState(avail && bio === "1");
     setHiddenState(hide === "1");
     setReady(true);
-    return has;
+    return status;
   }, [uid]);
 
   useEffect(() => {
-    lastAuth.current = 0;
+    lastWallet.current = 0;
+    lastTxn.current = 0;
     void refresh();
   }, [refresh]);
 
@@ -148,75 +162,78 @@ export function PayAuthProvider({ children }: { children: ReactNode }) {
     [uid],
   );
 
-  const run = useCallback((mode: Mode, reason: string) => {
-    return new Promise<boolean>((resolve) => {
-      if (reqRef.current) {
-        resolve(false);
-        return;
-      }
-      const next: Request = {
-        mode,
-        reason,
-        resolve: (ok) => {
-          reqRef.current = null;
-          setReq(null);
-          if (ok) lastAuth.current = Date.now();
-          resolve(ok);
-        },
-      };
-      reqRef.current = next;
-      setReq(next);
-    });
-  }, []);
+  const run = useCallback(
+    (mode: Mode, code: Code, reason: string) => {
+      return new Promise<boolean>((resolve) => {
+        if (reqRef.current) {
+          resolve(false);
+          return;
+        }
+        const next: Request = {
+          mode,
+          code,
+          reason,
+          resolve: (ok) => {
+            reqRef.current = null;
+            setReq(null);
+            if (ok) {
+              lastWallet.current = Date.now();
+              if (code === "txn") lastTxn.current = Date.now();
+            }
+            if (mode !== "auth") void refresh();
+            resolve(ok);
+          },
+        };
+        reqRef.current = next;
+        setReq(next);
+      });
+    },
+    [refresh],
+  );
 
   const authenticate = useCallback(
-    async (reason: string) => {
-      const has = ready ? hasPin : await refresh();
-      return run(has ? "auth" : "setup", reason);
+    async (code: Code, reason: string) => {
+      const s = ready ? { has: hasPin, txn: hasTransferPin } : await refresh();
+      if (!s.has) return run("setup", code, reason);
+      if (code === "txn" && !s.txn) return run("txnSetup", code, reason);
+      return run("auth", code, reason);
     },
-    [hasPin, ready, refresh, run],
+    [hasPin, hasTransferPin, ready, refresh, run],
   );
 
   const confirm = useCallback<Ctx["confirm"]>(
     async (reason, opts) => {
-      if (opts?.allowRecent && hasPin && Date.now() - lastAuth.current < RECENT_MS) return true;
-      return authenticate(reason);
+      if (opts?.allowRecent && hasTransferPin && Date.now() - lastTxn.current < RECENT_MS) return true;
+      return authenticate("txn", reason);
     },
-    [authenticate, hasPin],
+    [authenticate, hasTransferPin],
   );
 
-  const walletUnlockedNow = useCallback(() => Date.now() - lastAuth.current < WALLET_GRACE_MS, []);
+  const walletUnlockedNow = useCallback(() => Date.now() - lastWallet.current < WALLET_GRACE_MS, []);
 
   const unlockWallet = useCallback(async () => {
     if (walletUnlockedNow()) return true;
-    return authenticate("Open your wallet");
+    return authenticate("wallet", "Open your wallet");
   }, [authenticate, walletUnlockedNow]);
 
-  const openSetup = useCallback(async () => {
-    const ok = await run("setup", "Create your payment password");
-    if (ok) await refresh();
-    return ok;
-  }, [refresh, run]);
-
-  const changePin = useCallback(async () => {
-    const ok = await run("change", "Change your payment password");
-    if (ok) await refresh();
-    return ok;
-  }, [refresh, run]);
+  const openSetup = useCallback(() => run("setup", "wallet", "Create your wallet passcode"), [run]);
+  const changePin = useCallback(() => run("change", "wallet", "Change your wallet passcode"), [run]);
+  const setupTransferPin = useCallback(() => run("txnSetup", "txn", "Create your transfer PIN"), [run]);
+  const changeTransferPin = useCallback(() => run("change", "txn", "Change your transfer PIN"), [run]);
 
   const setBiometric = useCallback(
     async (on: boolean) => {
       if (!uid) return false;
       if (on) {
         if (!(await bioSupported())) return false;
-        if (!hasPin && !(await run("setup", "Create your payment password"))) return false;
+        if (!hasPin && !(await run("setup", "wallet", "Create your wallet passcode"))) return false;
         if (!(await bioPrompt("Confirm your fingerprint to turn it on"))) return false;
         await AsyncStorage.setItem(`campusos.payBio.${uid}`, "1");
         setBiometricState(true);
         await refresh();
         return true;
       }
-      if (!(await run("auth", "Turn off fingerprint"))) return false;
+      if (!(await run("auth", "wallet", "Turn off fingerprint"))) return false;
       await AsyncStorage.setItem(`campusos.payBio.${uid}`, "0");
       setBiometricState(false);
       return true;
@@ -228,6 +245,7 @@ export function PayAuthProvider({ children }: { children: ReactNode }) {
     () => ({
       ready,
       hasPin,
+      hasTransferPin,
       biometric,
       bioAvailable,
       hidden,
@@ -238,9 +256,27 @@ export function PayAuthProvider({ children }: { children: ReactNode }) {
       walletUnlockedNow,
       openSetup,
       changePin,
+      setupTransferPin,
+      changeTransferPin,
       setBiometric,
     }),
-    [ready, hasPin, biometric, bioAvailable, hidden, setHidden, confirm, unlockWallet, walletUnlockedNow, openSetup, changePin, setBiometric],
+    [
+      ready,
+      hasPin,
+      hasTransferPin,
+      biometric,
+      bioAvailable,
+      hidden,
+      setHidden,
+      confirm,
+      unlockWallet,
+      walletUnlockedNow,
+      openSetup,
+      changePin,
+      setupTransferPin,
+      changeTransferPin,
+      setBiometric,
+    ],
   );
 
   return (
@@ -248,7 +284,7 @@ export function PayAuthProvider({ children }: { children: ReactNode }) {
       {children}
       {req ? (
         <FlowModal
-          key={`${req.mode}-${req.reason}`}
+          key={`${req.mode}-${req.code}-${req.reason}`}
           req={req}
           biometric={biometric}
           bioAvailable={bioAvailable}
@@ -315,7 +351,7 @@ export function WalletLocked({ onUnlock }: { onUnlock: () => void }) {
         Wallet locked
       </AppText>
       <AppText muted style={{ textAlign: "center" }}>
-        Enter your payment password or use your fingerprint to see your wallet.
+        Enter your 6-digit wallet passcode or use your fingerprint to see your wallet.
       </AppText>
       <Button title="Unlock wallet" onPress={onUnlock} />
     </View>
@@ -326,25 +362,27 @@ export function WalletLocked({ onUnlock }: { onUnlock: () => void }) {
 
 function PinPad({
   value,
+  length,
   onChange,
   onBio,
   disabled,
 }: {
   value: string;
+  length: number;
   onChange: (v: string) => void;
   onBio?: () => void;
   disabled?: boolean;
 }) {
   const colors = useTheme();
   const press = (d: string) => {
-    if (disabled || value.length >= PIN_LENGTH) return;
+    if (disabled || value.length >= length) return;
     onChange(value + d);
   };
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "bio", "0", "del"];
   return (
     <View style={{ gap: 28, alignItems: "center" }}>
       <View style={styles.dots}>
-        {Array.from({ length: PIN_LENGTH }).map((_, i) => (
+        {Array.from({ length }).map((_, i) => (
           <View
             key={i}
             style={[
@@ -412,6 +450,8 @@ function FlowModal({
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const [mode, setMode] = useState<Mode>(req.mode);
+  // Which code the current step is about. Creating a transfer PIN starts by typing the wallet passcode.
+  const [code, setCode] = useState<Code>(req.mode === "setup" || req.mode === "txnSetup" ? "wallet" : req.code);
   const [step, setStep] = useState<Step>(req.mode === "setup" ? "create" : req.mode === "reset" ? "account" : "enter");
   const [pin, setPin] = useState("");
   const [first, setFirst] = useState("");
@@ -420,6 +460,9 @@ function FlowModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const autoTried = useRef(false);
+  // First-time setup goes straight on to the transfer PIN once the wallet passcode is saved.
+  const chainTxn = req.mode === "setup" || req.mode === "txnSetup";
+  const label = LABEL[code];
 
   const fail = (msg: string) => {
     setError(msg);
@@ -439,48 +482,71 @@ function FlowModal({
     if (req.mode === "auth" && biometric) void tryBio();
   }, [biometric, req.mode, tryBio]);
 
-  async function onPin(code: string) {
+  function toTransferPin(walletCode: string) {
+    setCurrent(walletCode);
+    setCode("txn");
+    setFirst("");
+    setPin("");
+    setStep("create");
+  }
+
+  async function onPin(value: string) {
     if (busy) return;
     setError(null);
     if (step === "enter") {
       setBusy(true);
-      const { data, error: e } = await supabase.rpc("verify_payment_pin", { p_pin: code });
+      const { data, error: e } = await supabase.rpc(code === "wallet" ? "verify_payment_pin" : "verify_transfer_pin", { p_pin: value });
       setBusy(false);
       const r = (data ?? {}) as { ok?: boolean; reason?: string; remaining?: number };
       if (e) return fail("Couldn't check it. Check your connection and try again.");
       if (r.ok) {
+        if (mode === "txnSetup") return toTransferPin(value);
         if (mode === "change") {
-          setCurrent(code);
+          setCurrent(value);
           setPin("");
           setStep("create");
-        } else req.resolve(true);
+          return;
+        }
+        req.resolve(true);
+        return;
+      }
+      if (r.reason === "no_pin" && code === "txn") {
+        setMode("txnSetup");
+        setCode("wallet");
+        setPin("");
+        setError("Create a transfer PIN first. Start with your wallet passcode.");
         return;
       }
       if (r.reason === "locked") return fail("Too many wrong tries. Try again in 15 minutes, or reset it with your account password.");
-      return fail(`Wrong payment password. ${r.remaining ?? 0} ${r.remaining === 1 ? "try" : "tries"} left.`);
+      return fail(`Wrong ${label}. ${r.remaining ?? 0} ${r.remaining === 1 ? "try" : "tries"} left.`);
     }
     if (step === "create") {
-      if (easyPin(code)) return fail("Too easy to guess. Avoid repeated digits or runs like 123456.");
-      setFirst(code);
+      if (easyPin(value)) return fail(`Too easy to guess. Avoid repeated digits or runs like ${code === "wallet" ? "123456" : "1234"}.`);
+      setFirst(value);
       setPin("");
       setStep("confirm");
       return;
     }
     if (step === "confirm") {
-      if (code !== first) {
+      if (value !== first) {
         setFirst("");
         setStep("create");
         return fail("Those didn't match. Start again.");
       }
       setBusy(true);
       const res =
-        mode === "reset"
-          ? await supabase.rpc("reset_payment_pin", { p_pin: code })
-          : await supabase.rpc("set_payment_pin", { p_pin: code, p_current: mode === "change" ? current : null });
+        code === "wallet"
+          ? mode === "reset"
+            ? await supabase.rpc("reset_payment_pin", { p_pin: value })
+            : await supabase.rpc("set_payment_pin", { p_pin: value, p_current: mode === "change" ? current : null })
+          : mode === "reset"
+            ? await supabase.rpc("reset_transfer_pin", { p_pin: value })
+            : await supabase.rpc("set_transfer_pin", { p_pin: value, p_current: current });
       setBusy(false);
       if (res.error) return fail(res.error.message);
       setPin("");
-      if (mode === "setup" && bioAvailable && !biometric) {
+      if (code === "wallet" && chainTxn) return toTransferPin(value);
+      if (req.mode === "setup" && bioAvailable && !biometric) {
         setStep("bio");
         return;
       }
@@ -510,29 +576,35 @@ function FlowModal({
   const title =
     step === "enter"
       ? mode === "change"
-        ? "Current payment password"
-        : req.reason
+        ? `Current ${label}`
+        : mode === "txnSetup"
+          ? "Enter your wallet passcode"
+          : req.reason
       : step === "account"
         ? "Confirm it's you"
         : step === "create"
           ? mode === "change" || mode === "reset"
-            ? "New payment password"
-            : "Create your payment password"
+            ? `New ${label}`
+            : `Create your ${label}`
           : step === "confirm"
-            ? "Confirm payment password"
+            ? `Confirm ${label}`
             : "Use your fingerprint too?";
   const sub =
     step === "enter"
       ? mode === "change"
         ? "Enter the one you use now."
-        : "Enter your payment password."
+        : mode === "txnSetup"
+          ? "Then you'll create a 4-digit transfer PIN for payments."
+          : `Enter your ${LENGTH[code]}-digit ${label}.`
       : step === "account"
-        ? "Enter your CampusOS account password to reset your payment password."
+        ? `Enter your CampusOS account password to reset your ${label}.`
         : step === "create"
-          ? `Choose ${PIN_LENGTH} digits. You'll use them to open your wallet and approve payments.`
+          ? code === "wallet"
+            ? "Choose 6 digits. You'll use them to open your wallet."
+            : "Choose 4 digits. You'll use them to approve transfers and payments."
           : step === "confirm"
             ? "Enter the same digits again."
-            : "Skip typing next time. Your payment password still works as a backup.";
+            : "Skip typing next time. Your passcode and PIN still work as a backup.";
 
   return (
     <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => req.resolve(false)}>
@@ -582,11 +654,13 @@ function FlowModal({
           ) : (
             <View style={{ marginTop: 18 }}>
               <PinPad
+                key={`${code}-${step}`}
                 value={pin}
+                length={LENGTH[code]}
                 disabled={busy}
                 onChange={(v) => {
                   setPin(v);
-                  if (v.length === PIN_LENGTH) void onPin(v);
+                  if (v.length === LENGTH[code]) void onPin(v);
                 }}
                 onBio={step === "enter" && mode === "auth" && biometric ? () => void tryBio() : undefined}
               />
@@ -602,7 +676,7 @@ function FlowModal({
             ) : null}
           </View>
 
-          {step === "enter" && mode === "auth" ? (
+          {step === "enter" && (mode === "auth" || mode === "txnSetup") ? (
             <Pressable
               onPress={() => {
                 setMode("reset");
@@ -613,7 +687,7 @@ function FlowModal({
               hitSlop={10}
             >
               <AppText size={14} weight="600" style={{ color: colors.accent }}>
-                Forgot payment password?
+                Forgot {label}?
               </AppText>
             </Pressable>
           ) : null}

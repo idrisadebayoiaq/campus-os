@@ -4,17 +4,35 @@ import { toast } from "@/src/lib/feedback";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
-/** Payment password, fingerprint and the hide-balance switch. */
+/** Wallet passcode, transfer PIN, fingerprint and the hide-balance switch. */
 export default function PaymentSecurityScreen() {
   const colors = useTheme();
-  const { ready, hasPin, biometric, bioAvailable, hidden, setHidden, openSetup, changePin, setBiometric } = usePayAuth();
+  const {
+    ready,
+    hasPin,
+    hasTransferPin,
+    biometric,
+    bioAvailable,
+    hidden,
+    setHidden,
+    openSetup,
+    changePin,
+    setupTransferPin,
+    changeTransferPin,
+    setBiometric,
+  } = usePayAuth();
 
-  async function setup() {
-    if (await openSetup()) toast.success("Payment password set");
+  async function passcode() {
+    if (!hasPin) {
+      if (await openSetup()) toast.success("Wallet passcode and transfer PIN set");
+    } else if (await changePin()) toast.success("Wallet passcode changed");
   }
 
-  async function change() {
-    if (await changePin()) toast.success("Payment password changed");
+  async function transferPin() {
+    if (!hasPin) return passcode();
+    if (!hasTransferPin) {
+      if (await setupTransferPin()) toast.success("Transfer PIN set");
+    } else if (await changeTransferPin()) toast.success("Transfer PIN changed");
   }
 
   async function flipBio(on: boolean) {
@@ -24,9 +42,11 @@ export default function PaymentSecurityScreen() {
 
   return (
     <PageShell title="Payment security" subtitle="Protect your wallet and every payment" loading={!ready}>
-      {!hasPin ? (
+      {!hasPin || !hasTransferPin ? (
         <Notice tone="warn" icon="lock-open-outline">
-          Set a payment password to open your wallet and pay for things. It takes a few seconds.
+          {!hasPin
+            ? "Set a wallet passcode and a transfer PIN to open your wallet and pay for things. It takes a few seconds."
+            : "Set a 4-digit transfer PIN to approve payments and transfers."}
         </Notice>
       ) : null}
 
@@ -34,10 +54,17 @@ export default function PaymentSecurityScreen() {
         <Group>
           <ListRow
             icon="keypad-outline"
-            title="Payment password"
-            subtitle={hasPin ? "6 digits, asked when you open the wallet and pay" : "Not set yet"}
+            title="Wallet passcode"
+            subtitle={hasPin ? "6 digits, asked when you open the wallet" : "Not set yet"}
             value={hasPin ? "Change" : "Set up"}
-            onPress={() => void (hasPin ? change() : setup())}
+            onPress={() => void passcode()}
+          />
+          <ListRow
+            icon="swap-horizontal-outline"
+            title="Transfer PIN"
+            subtitle={hasTransferPin ? "4 digits, asked for every transfer and payment" : "Not set yet"}
+            value={hasTransferPin ? "Change" : "Set up"}
+            onPress={() => void transferPin()}
           />
           <ListRow
             icon="finger-print-outline"
@@ -45,7 +72,7 @@ export default function PaymentSecurityScreen() {
             subtitle={
               !bioAvailable
                 ? "Add a fingerprint in your phone's settings first"
-                : "Use your fingerprint instead of typing the password"
+                : "Use your fingerprint instead of typing the passcode or PIN"
             }
             chevron={false}
             right={
@@ -74,9 +101,11 @@ export default function PaymentSecurityScreen() {
       </Section>
 
       <Notice icon="shield-checkmark-outline">
-        The payment password is needed to open your wallet, pay for food, marketplace items and rent, add money, and withdraw. Premium is the only payment that doesn't ask.
+        The wallet passcode opens your wallet. The transfer PIN approves transfers, food, marketplace items, rent, top-ups and withdrawals. Premium is the only payment that doesn&apos;t ask.
       </Notice>
-      <Notice icon="alert-circle-outline">Five wrong tries lock it for 15 minutes. Forgot it? Tap "Forgot payment password" on the keypad and confirm your account password.</Notice>
+      <Notice icon="alert-circle-outline">
+        Five wrong tries lock it for 15 minutes. Forgot one? Tap &quot;Forgot&quot; on the keypad and confirm your account password.
+      </Notice>
     </PageShell>
   );
 }

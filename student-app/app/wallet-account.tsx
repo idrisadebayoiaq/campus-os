@@ -175,7 +175,7 @@ export default function WalletAccountScreen() {
           {[
             ["paper-plane-outline", "Send money to any verified student instantly"],
             ["download-outline", "Receive money from friends, classmates and family on CampusOS"],
-            ["lock-closed-outline", "Every transfer needs your payment password or fingerprint"],
+            ["lock-closed-outline", "Every transfer needs your 4-digit transfer PIN or fingerprint"],
           ].map(([icon, text]) => (
             <View key={text} style={styles.point}>
               <Ionicons name={icon as keyof typeof Ionicons.glyphMap} size={18} color={colors.fg} />

@@ -100,6 +100,63 @@ export async function verifyWithSchoolEmail(
   return { ok: true };
 }
 
+export type IdentityPhoto = { uri: string; mimeType?: string | null };
+export type IdentityResult =
+  | { ok: true; status: "approved" | "declined" | "review"; reason?: string; sandbox?: boolean }
+  | { ok: false; error: string };
+
+function photoPart(p: IdentityPhoto, name: string) {
+  const type = p.mimeType || "image/jpeg";
+  const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
+  return { uri: p.uri, name: `${name}.${ext}`, type } as unknown as Blob;
+}
+
+/**
+ * Instant identity check (Didit): NIN + selfie, or a passport / ID card photo + selfie.
+ * Approved checks verify the student straight away.
+ */
+export async function verifyIdentity(
+  supabase: SupabaseClient,
+  input:
+    | { kind: "nin"; nin: string; selfie: IdentityPhoto }
+    | { kind: "document"; front: IdentityPhoto; back?: IdentityPhoto | null; selfie: IdentityPhoto },
+): Promise<IdentityResult> {
+  const { data: s } = await supabase.auth.getSession();
+  const form = new FormData();
+  form.append("kind", input.kind);
+  form.append("selfie", photoPart(input.selfie, "selfie"));
+  if (input.kind === "nin") form.append("nin", input.nin.replace(/\D/g, ""));
+  else {
+    form.append("front", photoPart(input.front, "front"));
+    if (input.back) form.append("back", photoPart(input.back, "back"));
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90_000);
+  try {
+    const res = await fetch(`${process.env.EXPO_PUBLIC_SUPABASE_URL}/functions/v1/identity-verify`, {
+      method: "POST",
+      signal: ctrl.signal,
+      headers: {
+        Authorization: `Bearer ${s.session?.access_token ?? ""}`,
+        apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "",
+      },
+      body: form,
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      status?: "approved" | "declined" | "review";
+      reason?: string;
+      sandbox?: boolean;
+      error?: string;
+    };
+    if (!res.ok || !json.status) return { ok: false, error: json.error || "The ID check failed. Try again." };
+    return { ok: true, status: json.status, reason: json.reason, sandbox: json.sandbox };
+  } catch {
+    return { ok: false, error: "The ID check took too long or your connection dropped. Try again." };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Submit campus/student ID for staff review. */
 export async function submitIdDocument(
   supabase: SupabaseClient,

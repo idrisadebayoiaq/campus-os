@@ -291,7 +291,7 @@ export default function WalletScreen() {
           <ListRow icon="keypad-outline" title="My account number" subtitle={account?.account_number ? "OS Wallet · share it to receive money" : "Generate one to send and receive money"} onPress={() => router.push("/wallet-account")} />
           <ListRow icon="receipt-outline" title="Payment requests" subtitle="Rent, deposits and fees sent to you" onPress={() => router.push("/payments")} />
           <ListRow icon="cash-outline" title="Earnings & bank account" subtitle="Your sales money and where it is paid" onPress={() => router.push("/earnings")} />
-          <ListRow icon="lock-closed-outline" title="Payment password & fingerprint" subtitle="Protect your wallet and payments" onPress={() => router.push("/payment-security")} />
+          <ListRow icon="lock-closed-outline" title="Passcode, transfer PIN & fingerprint" subtitle="Protect your wallet and payments" onPress={() => router.push("/payment-security")} />
         </Group>
       </Section>
     </PageShell>
