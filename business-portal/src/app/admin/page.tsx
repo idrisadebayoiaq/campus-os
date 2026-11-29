@@ -75,10 +75,18 @@ export default async function AdminHomePage() {
     { href: "/admin/users", title: "Users & roles", body: "Search accounts, grant or revoke roles." },
     { href: "/admin/applications", title: "Businesses", body: "Approve, reject, or request changes." },
     { href: "/admin/lecturers", title: "Lecturers", body: "Review lecturer applications." },
+    { href: "/admin/verifications", title: "CAC badges", body: "Verify business registration uploads." },
+    { href: "/admin/boosts", title: "Boosts", body: "Activate featured listing requests." },
+    { href: "/admin/payments", title: "Money", body: "Paystack, balances, settings and withdrawals." },
+    { href: "/admin/disputes", title: "Disputes", body: "Rule on held marketplace escrow orders." },
     { href: "/school/verifications", title: "Student IDs", body: "Verify campus ID uploads." },
     { href: "/admin/listings", title: "Listings", body: "Moderate housing and marketplace inventory." },
     { href: "/admin/reports", title: "Reports", body: "Clear fraud and listing reports." },
+    { href: "/school/moderation", title: "Community posts", body: "Review flagged student posts." },
+    { href: "/admin/rooms", title: "Rooms", body: "Feature, pause or close tutor rooms." },
     { href: "/admin/schools", title: "Schools", body: "Register and manage institutions." },
+    { href: "/support-desk", title: "Support desk", body: "Reply to tickets and manage saved answers." },
+    { href: "/admin/support-team", title: "Support team", body: "Add or remove support agents." },
     { href: "/inbox", title: "Inbox", body: "Messages from students and businesses." },
   ];
 

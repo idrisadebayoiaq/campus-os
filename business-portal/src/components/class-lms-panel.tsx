@@ -116,7 +116,7 @@ type ToolTab =
   | "pastq";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "");
+const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app").replace(/\/$/, "");
 const selectClass = "h-11 w-full rounded-md border border-border bg-bg px-3 text-sm";
 
 export function ClassLmsPanel({
@@ -448,11 +448,10 @@ export function ClassLmsPanel({
       setError(lookupErr?.message || "User not found");
       return;
     }
-    const { error: err } = await supabase.from("class_staff").upsert({
-      class_id: classId,
-      user_id: uid as string,
-      role: String(form.get("role") || "ta"),
-      status: "active",
+    const { error: err } = await supabase.rpc("add_class_staff", {
+      p_class: classId,
+      p_user: uid as string,
+      p_role: String(form.get("role") || "ta"),
     });
     setLoading(false);
     if (err) {

@@ -6,6 +6,7 @@ import { Select } from "@/src/components/picker-sheet";
 import { Button, Field, Input } from "@/src/components/ui";
 import { errorText, rpc, type Person } from "@/src/lib/community";
 import { toast } from "@/src/lib/feedback";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 type Privacy = NonNullable<Person["privacy"]>;
@@ -23,6 +24,7 @@ const PROFILE_OPTIONS: { value: Privacy["profile_visibility"]; label: string }[]
 ];
 
 export default function MyProfileScreen() {
+  const { isExamPrep } = useStudentKind();
   const [me, setMe] = useState<Person | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [handle, setHandle] = useState("");
@@ -101,7 +103,7 @@ export default function MyProfileScreen() {
           <Input value={handle} onChangeText={setHandle} autoCapitalize="none" autoCorrect={false} placeholder="your_handle" maxLength={25} />
         </Field>
         <Field label="Headline">
-          <Input value={headline} onChangeText={setHeadline} placeholder="300L Computer Science" maxLength={80} />
+          <Input value={headline} onChangeText={setHeadline} placeholder={isExamPrep ? "JAMB 2027 · Medicine" : "300L Computer Science"} maxLength={80} />
         </Field>
         <Field label="Bio">
           <Input value={bio} onChangeText={setBio} placeholder="A line about you" multiline maxLength={280} style={{ minHeight: 70, textAlignVertical: "top" }} />
@@ -112,10 +114,10 @@ export default function MyProfileScreen() {
       </Panel>
 
       <Select label="Who can message me" value={privacy.who_can_message} options={MESSAGE_OPTIONS} onChange={(v) => setP({ who_can_message: v })} />
-      <Select label="Who can see my profile" value={privacy.profile_visibility} options={PROFILE_OPTIONS} onChange={(v) => setP({ profile_visibility: v })} />
+      <Select label="Who can see my profile" value={privacy.profile_visibility} options={isExamPrep ? PROFILE_OPTIONS.filter((o) => o.value !== "school") : PROFILE_OPTIONS} onChange={(v) => setP({ profile_visibility: v })} />
 
       <Group>
-        <Toggle title="Show my school" value={privacy.show_school} onChange={(v) => setP({ show_school: v })} />
+        {!isExamPrep ? <Toggle title="Show my school" value={privacy.show_school} onChange={(v) => setP({ show_school: v })} /> : null}
         <Toggle title="Appear in search" value={privacy.searchable} onChange={(v) => setP({ searchable: v })} />
         <Toggle title="Read receipts" value={privacy.read_receipts} onChange={(v) => setP({ read_receipts: v })} />
         <Toggle title="Show when I'm online" value={privacy.show_online} onChange={(v) => setP({ show_online: v })} />

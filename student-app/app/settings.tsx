@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "@/src/components/ui";
 import { PickerSheet } from "@/src/components/picker-sheet";
 import { useAuth } from "@/src/lib/auth";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { useTenancy } from "@/src/lib/tenancy";
 import {
   useTheme,
@@ -37,12 +38,13 @@ type SettingsGroup = {
 };
 
 const APP_VERSION = Constants.expoConfig?.version ?? "";
-const DOWNLOAD_URL = "https://campusos-app.vercel.app/download";
+const DOWNLOAD_URL = "https://campusos-stud.vercel.app/download";
 export default function SettingsScreen() {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const { signOut } = useAuth();
   const { hasActiveHome } = useTenancy();
+  const { isExamPrep } = useStudentKind();
   const { preference, setPreference } = useThemeControls();
   const [signingOut, setSigningOut] = useState(false);
   const [themeOpen, setThemeOpen] = useState(false);
@@ -55,6 +57,18 @@ export default function SettingsScreen() {
         : "Light";
 
   const groups: SettingsGroup[] = [
+    ...(isExamPrep
+      ? [
+          {
+            key: "exam",
+            title: "Exam prep",
+            rows: [
+              { title: "Exam goals", icon: "flag-outline" as const, href: "/exam-goals" as Href },
+              { title: "Got admitted?", icon: "school-outline" as const, href: "/onboarding?mode=admitted" as Href },
+            ],
+          },
+        ]
+      : []),
     {
       key: "home",
       title: "Home",
@@ -95,16 +109,20 @@ export default function SettingsScreen() {
           icon: "lock-closed-outline",
           href: "/payment-security",
         },
-        {
-          title: "Verify student ID",
-          icon: "shield-checkmark-outline",
-          href: "/verify",
-        },
-        {
-          title: "Campus",
-          icon: "school-outline",
-          href: "/campus",
-        },
+        ...(isExamPrep
+          ? []
+          : ([
+              {
+                title: "Verify student ID",
+                icon: "shield-checkmark-outline",
+                href: "/verify",
+              },
+              {
+                title: "Campus",
+                icon: "school-outline",
+                href: "/campus",
+              },
+            ] as SettingsGroup["rows"])),
       ],
     },
     {

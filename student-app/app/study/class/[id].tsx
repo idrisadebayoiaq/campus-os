@@ -167,6 +167,7 @@ export default function ClassScreen() {
   const [body, setBody] = useState("");
   const [composing, setComposing] = useState(false);
   const [codeError, setCodeError] = useState<string | null>(null);
+  const [enrollSource, setEnrollSource] = useState<string | null>(null);
   const fetchedAt = useRef(0);
 
   const canRun = info?.my_role === "lecturer" || info?.my_role === "rep";
@@ -174,19 +175,29 @@ export default function ClassScreen() {
   const load = useCallback(async () => {
     if (!classId) return;
     setError(null);
-    const [{ data, error: err }, { data: att }, { data: hubData }] = await Promise.all([
+    const [{ data, error: err }, { data: att }, { data: hubData }, enrRes] = await Promise.all([
       supabase.rpc("class_overview", { p_class: classId }),
       supabase.rpc("class_open_attendance", { p_class: classId }),
       supabase.rpc("class_student_hub", { p_class: classId }),
+      user
+        ? supabase
+            .from("class_enrollments")
+            .select("source")
+            .eq("class_id", classId)
+            .eq("student_user_id", user.id)
+            .eq("status", "active")
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
     ]);
     if (err) setError(err.message);
     else setInfo(data as Overview);
     if (hubData) setHub(hubData as Hub);
+    setEnrollSource((enrRes.data as { source?: string } | null)?.source ?? null);
     const row = (att as OpenAttendance[] | null)?.[0] ?? null;
     setOpen(row);
     if (!row) setLive(null);
     setRefreshing(false);
-  }, [classId]);
+  }, [classId, user]);
 
   useEffect(() => {
     void load();
@@ -326,6 +337,25 @@ export default function ClassScreen() {
     ]);
   }
 
+  function leaveClass() {
+    if (!info) return;
+    notify(`Leave ${info.course_code}?`, "You'll also leave its class chat.", [
+      { text: "Stay", style: "cancel" },
+      {
+        text: "Leave",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            const { error: err } = await supabase.rpc("leave_class", { p_class: classId });
+            if (err) return notify("Couldn't leave", err.message, undefined, { tone: "danger" });
+            toast.success(`Left ${info.course_code}`);
+            router.dismissTo("/study/classes");
+          })();
+        },
+      },
+    ]);
+  }
+
   async function openResource(filePath?: string | null, externalUrl?: string | null) {
     try {
       if (filePath) {
@@ -336,7 +366,8 @@ export default function ClassScreen() {
         }
       }
       if (externalUrl) {
-        await Linking.openURL(externalUrl);
+        const clean = /^https?:\/\//i.test(externalUrl.trim()) ? externalUrl.trim() : `https://${externalUrl.trim()}`;
+        await Linking.openURL(clean);
         return;
       }
       toast.error("No file link available");
@@ -362,8 +393,42 @@ export default function ClassScreen() {
         .join(" · ")
     : "";
 
+  const repSelfMark =
+    info?.my_role === "rep" && open ? (
+      open.marked ? (
+        <Card style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Ionicons name="checkmark-circle" size={22} color={colors.success} />
+          <AppText weight="600">You&apos;re marked present</AppText>
+        </Card>
+      ) : (
+        <Card style={{ gap: 10 }}>
+          <AppText weight="700">Mark yourself present</AppText>
+          <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-end" }}>
+            <View style={{ flex: 1 }}>
+              <Field label="6-digit code">
+                <Input
+                  value={code}
+                  onChangeText={(t) => setCode(t.replace(/\D/g, "").slice(0, 6))}
+                  keyboardType="number-pad"
+                  placeholder="000000"
+                  maxLength={6}
+                />
+              </Field>
+            </View>
+            <Button
+              title="Mark"
+              compact
+              onPress={() => void markPresent()}
+              loading={busy === "mark"}
+              disabled={code.length !== 6}
+            />
+          </View>
+        </Card>
+      )
+    ) : null;
+
   const attendanceBlock = (
-    <>
+    <View style={{ gap: 10 }}>
       {canRun ? (
         open && live ? (
           <Card style={{ gap: 10, alignItems: "center" }}>
@@ -435,7 +500,8 @@ export default function ClassScreen() {
           </AppText>
         </Card>
       )}
-    </>
+      {repSelfMark}
+    </View>
   );
 
   return (
@@ -505,7 +571,7 @@ export default function ClassScreen() {
                       key={ls.id}
                       icon={ls.mode === "voice" ? "call-outline" : "videocam-outline"}
                       title={ls.title}
-                      subtitle={formatWhen(ls.scheduled_at)}
+                      subtitle={`${ls.status === "live" ? "Live now" : formatWhen(ls.scheduled_at)}`}
                       right={<Button title="Join" compact onPress={() => joinLive(ls)} />}
                     />
                   ))}
@@ -723,7 +789,7 @@ export default function ClassScreen() {
                       key={ls.id}
                       icon={ls.mode === "voice" ? "call-outline" : "videocam-outline"}
                       title={ls.title}
-                      subtitle={`${ls.mode === "voice" ? "Voice" : "Video"} · ${formatWhen(ls.scheduled_at)}`}
+                      subtitle={`${ls.mode === "voice" ? "Voice" : "Video"} · ${ls.status === "live" ? "Live now" : formatWhen(ls.scheduled_at)}`}
                       right={<Button title="Join" compact onPress={() => joinLive(ls)} />}
                     />
                   ))}
@@ -811,6 +877,9 @@ export default function ClassScreen() {
                 )}
                 {info.my_role === "rep" ? <Button title="Step down" variant="ghost" compact onPress={stepDown} /> : null}
               </Card>
+              {info.my_role === "student" && enrollSource === "code" ? (
+                <Button title="Leave class" variant="ghost" onPress={leaveClass} />
+              ) : null}
             </View>
           ) : null}
         </>

@@ -338,6 +338,10 @@ export function socialContext(userId: string, force = false): Promise<SocialCont
   return value;
 }
 
+export function forgetSocialContext() {
+  contextCache = null;
+}
+
 export type FeedEvent = { type: "created"; post: Post } | { type: "changed"; post: Post } | { type: "removed"; id: string };
 
 const feedListeners = new Set<(e: FeedEvent) => void>();

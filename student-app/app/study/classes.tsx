@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -43,13 +44,16 @@ type LiveSession = {
   room_name: string;
 };
 
-export default function StudyClassesScreen() {
+export default schoolOnly(StudyClassesScreen, { redirect: "/(tabs)/study" });
+
+function StudyClassesScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [classes, setClasses] = useState<ClassRow[]>([]);
+  const [pending, setPending] = useState<ClassRow[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [subs, setSubs] = useState<Record<string, SubStatus>>({});
   const [live, setLive] = useState<LiveSession[]>([]);
@@ -67,24 +71,27 @@ export default function StudyClassesScreen() {
     try {
       const { data: enrollments, error: enrErr } = await supabase
         .from("class_enrollments")
-        .select("class_id, class_offerings(id, course_code, course_title)")
+        .select("class_id, status, class_offerings(id, course_code, course_title)")
         .eq("student_user_id", user.id)
-        .eq("status", "active");
+        .in("status", ["active", "invited"]);
       if (enrErr) throw enrErr;
 
       const rows: ClassRow[] = [];
+      const invitedRows: ClassRow[] = [];
       const ids: string[] = [];
       for (const e of enrollments || []) {
         const c = Array.isArray(e.class_offerings) ? e.class_offerings[0] : e.class_offerings;
         if (!c?.id) continue;
-        ids.push(c.id);
-        rows.push({
-          id: c.id,
-          course_code: c.course_code,
-          course_title: c.course_title,
-        });
+        const item = { id: c.id, course_code: c.course_code, course_title: c.course_title };
+        if (e.status === "invited") {
+          invitedRows.push(item);
+        } else {
+          ids.push(c.id);
+          rows.push(item);
+        }
       }
       setClasses(rows);
+      setPending(invitedRows);
 
       if (ids.length) {
         const [{ data: asg, error: asgErr }, { data: lives, error: liveErr }] = await Promise.all([
@@ -165,11 +172,30 @@ export default function StudyClassesScreen() {
     setJoinCode("");
     if (enr?.status === "invited") {
       notify("Request sent", "Waiting for lecturer approval.");
+      void load();
       return;
     }
     toast.success("Joined class");
     void load();
     router.push({ pathname: "/study/class/[id]", params: { id: classId as string } });
+  }
+
+  function cancelRequest(c: ClassRow) {
+    notify(`Cancel request for ${c.course_code}?`, undefined, [
+      { text: "Keep", style: "cancel" },
+      {
+        text: "Cancel request",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            const { error: err } = await supabase.rpc("leave_class", { p_class: c.id });
+            if (err) return notify("Couldn't cancel", err.message, undefined, { tone: "danger" });
+            toast.success("Request cancelled");
+            void load();
+          })();
+        },
+      },
+    ]);
   }
 
   function openLive(s: LiveSession) {
@@ -224,11 +250,18 @@ export default function StudyClassesScreen() {
         <AppText size={19} weight="700" style={{ color: colors.heroFg }}>
           Department & course classes
         </AppText>
-        <Pressable onPress={() => router.push("/meetings")} style={{ marginTop: 4 }}>
-          <AppText size={14} weight="600" style={{ color: colors.accent }}>
-            1:1 meetings →
-          </AppText>
-        </Pressable>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16, marginTop: 4 }}>
+          <Pressable onPress={() => router.push("/meetings")}>
+            <AppText size={14} weight="600" style={{ color: colors.accent }}>
+              1:1 meetings →
+            </AppText>
+          </Pressable>
+          <Pressable onPress={() => router.push("/study/announcements")}>
+            <AppText size={14} weight="600" style={{ color: colors.accent }}>
+              Announcements →
+            </AppText>
+          </Pressable>
+        </View>
       </View>
 
       <Card style={{ gap: 10 }}>
@@ -250,6 +283,29 @@ export default function StudyClassesScreen() {
 
       {loading ? null : (
         <>
+          {pending.length ? (
+            <>
+              <AppText weight="700" size={17}>
+                Waiting for approval
+              </AppText>
+              <View style={{ gap: 10 }}>
+                {pending.map((c) => (
+                  <Row
+                    key={c.id}
+                    icon="time-outline"
+                    info={{
+                      title: c.course_code,
+                      subtitle: c.course_title,
+                      badge: "Pending",
+                      badgeTone: "warn",
+                      onPress: () => cancelRequest(c),
+                    }}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
+
           <AppText weight="700" size={17}>
             Enrolled
           </AppText>
@@ -319,14 +375,17 @@ export default function StudyClassesScreen() {
               {shownAssignments.map((a) => {
                 const sub = subs[a.id];
                 const cls = classById.get(a.class_id);
+                const overdue = !sub && Boolean(a.due_at && new Date(a.due_at).getTime() < Date.now());
                 const badge = sub?.graded_at
                   ? `${sub.score ?? 0}/${a.max_score ?? 100}`
                   : sub
                     ? "Submitted"
-                    : a.due_at
-                      ? new Date(a.due_at).toLocaleDateString()
-                      : "Open";
-                const badgeTone = sub ? "success" : "neutral";
+                    : overdue
+                      ? "Overdue"
+                      : a.due_at
+                        ? new Date(a.due_at).toLocaleDateString()
+                        : "Open";
+                const badgeTone = sub ? "success" : overdue ? "danger" : "neutral";
                 return (
                   <Row
                     key={a.id}

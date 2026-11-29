@@ -7,6 +7,7 @@ import { Group, ListRow, PageShell, Section } from "@/src/components/page";
 import { DropdownField, PickerSheet, Select, type PickerItem } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
+import { forgetSocialContext } from "@/src/lib/community";
 import { notify, toast } from "@/src/lib/feedback";
 import { distanceKm, formatDistance, loadSavedLocation, type SavedLocation } from "@/src/lib/location";
 import { useStudentKind } from "@/src/lib/student-kind";
@@ -39,7 +40,7 @@ const campusesOf = (i: Institution | null | undefined): Campus[] =>
 export default function CampusScreen() {
   const { user } = useAuth();
   const colors = useTheme();
-  const { isExamPrep, refresh: refreshKind } = useStudentKind();
+  const { isExamPrep, goals, refresh: refreshKind } = useStudentKind();
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [home, setHome] = useState<SavedLocation | null>(null);
@@ -173,6 +174,7 @@ export default function CampusScreen() {
         p_level: lvl,
       });
       if (error) throw new Error(error.message);
+      forgetSocialContext();
       await AsyncStorage.setItem(`campusos.hasCampus.${user.id}`, "1").catch(() => undefined);
       await refreshKind();
       setInitial({ institutionId, campusId, department: dept ?? "", level: lvl ?? "" });
@@ -186,10 +188,17 @@ export default function CampusScreen() {
   }
 
   if (isExamPrep) {
+    const targetSub = [goals.school, goals.course].filter(Boolean).join(" · ") || "Not set yet — tap to pick";
     return (
       <PageShell title="Campus">
         <Group>
-          <ListRow icon="flag-outline" title="Target school" subtitle="Set in Exam goals" onPress={() => router.push("/exam-goals")} />
+          <ListRow icon="flag-outline" title="Target school" subtitle={targetSub} onPress={() => router.push("/exam-goals")} />
+          <ListRow
+            icon="school-outline"
+            title="Got admitted?"
+            subtitle="Switch to a school account"
+            onPress={() => router.push({ pathname: "/onboarding", params: { mode: "admitted" } })}
+          />
         </Group>
       </PageShell>
     );

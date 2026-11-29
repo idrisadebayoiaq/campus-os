@@ -45,7 +45,7 @@ export default async function AdminPaymentsPage() {
     supabase.from("platform_settings").select("key, value, description").order("key"),
     supabase.from("wallets").select("balance"),
     supabase.from("business_entries").select("amount"),
-    supabase.from("payouts").select("id, amount, status, failure_reason, created_at, business_profiles(display_name)").order("created_at", { ascending: false }).limit(20),
+    supabase.from("payouts").select("id, amount, status, failure_reason, created_at, user_id, business_profiles(display_name)").order("created_at", { ascending: false }).limit(20),
     supabase
       .from("payment_ledger")
       .select("id, reference, amount, status, purpose, created_at")
@@ -54,8 +54,15 @@ export default async function AdminPaymentsPage() {
       .limit(15),
   ]);
 
+  const payoutUserIds = [...new Set((payouts ?? []).map((p) => p.user_id).filter((x): x is string => Boolean(x)))];
+  const { data: payoutNames } = payoutUserIds.length
+    ? await supabase.rpc("student_first_names", { p_ids: payoutUserIds })
+    : { data: [] };
+  const studentName = (id: string | null) =>
+    ((payoutNames ?? []) as { id: string; first_name: string }[]).find((s) => s.id === id)?.first_name || "Student seller";
+
   const walletTotal = (wallets ?? []).reduce((s, w) => s + Number(w.balance), 0);
-  const kitchenTotal = (entries ?? []).reduce((s, e) => s + Number(e.amount), 0);
+  const businessTotal = (entries ?? []).reduce((s, e) => s + Number(e.amount), 0);
 
   return (
     <Container>
@@ -76,8 +83,8 @@ export default async function AdminPaymentsPage() {
             <p className="text-2xl font-semibold">{naira(walletTotal)}</p>
           </div>
           <div className="rounded-2xl border border-border p-4">
-            <p className="text-xs uppercase tracking-wider text-muted">Owed to kitchens (not yet withdrawn)</p>
-            <p className="text-2xl font-semibold">{naira(kitchenTotal)}</p>
+            <p className="text-xs uppercase tracking-wider text-muted">Owed to businesses (not yet withdrawn)</p>
+            <p className="text-2xl font-semibold">{naira(businessTotal)}</p>
           </div>
         </section>
         <section className="grid gap-3 sm:grid-cols-3">
@@ -95,7 +102,7 @@ export default async function AdminPaymentsPage() {
           </div>
         </section>
         <p className="-mt-6 text-sm text-muted">
-          Keep your Paystack balance above wallets, kitchen balances, student earnings and escrow combined (₦{Math.round(walletTotal + kitchenTotal + studentEarnings + inEscrow).toLocaleString()}) so every withdrawal and refund can be paid.
+          Keep your Paystack balance above wallets, business balances, student earnings and escrow combined (₦{Math.round(walletTotal + businessTotal + studentEarnings + inEscrow).toLocaleString()}) so every withdrawal and refund can be paid.
         </p>
 
         <section className="space-y-3">
@@ -106,15 +113,16 @@ export default async function AdminPaymentsPage() {
         <section className="space-y-3">
           <h2 className="text-lg font-medium">Recent withdrawals</h2>
           {!payouts?.length ? (
-            <EmptyState title="No withdrawals yet" description="Kitchen withdrawals appear here." />
+            <EmptyState title="No withdrawals yet" description="Business and student seller withdrawals appear here." />
           ) : (
             <div className="divide-y divide-border rounded-md border border-border text-sm">
               {payouts.map((p) => {
                 const biz = Array.isArray(p.business_profiles) ? p.business_profiles[0] : p.business_profiles;
+                const who = biz?.display_name ?? (p.user_id ? `${studentName(p.user_id)} (student)` : "Seller");
                 return (
                   <div key={p.id} className="flex flex-wrap justify-between gap-2 px-4 py-2.5">
                     <span>
-                      {biz?.display_name ?? "Kitchen"} · {naira(Number(p.amount))}
+                      {who} · {naira(Number(p.amount))}
                       <span className="text-muted"> · {new Date(p.created_at).toLocaleDateString()}</span>
                     </span>
                     <span className={p.status === "failed" ? "text-red-600" : "text-muted"}>

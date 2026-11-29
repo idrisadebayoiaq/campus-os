@@ -382,7 +382,7 @@ async function askModel(input: {
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${openrouter}`,
-          "HTTP-Referer": "https://campusos-app.vercel.app",
+          "HTTP-Referer": "https://campusos-stud.vercel.app",
           "X-Title": "CampusOS Support",
         },
         body: JSON.stringify({

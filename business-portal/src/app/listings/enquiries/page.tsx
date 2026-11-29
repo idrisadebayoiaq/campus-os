@@ -94,6 +94,7 @@ export default async function EnquiriesPage() {
           students={students}
           quickReplies={quick ?? []}
           businessId={ids[0]}
+          businesses={businesses.map((b) => ({ id: b.id, name: b.display_name }))}
         />
         <LiveTables tables={["listing_enquiries"]} channel="enquiries-board" />
       </div>

@@ -15,6 +15,7 @@ import {
 } from "@/components/class-lms-panel";
 import { ClassRepButton } from "@/components/class-rep-button";
 import { ClassRosterForm } from "@/components/class-roster-form";
+import { ClassRosterRemove } from "@/components/class-roster-remove";
 import { ClassSettingsForm } from "@/components/class-settings-form";
 import { ClassTimetableForm } from "@/components/class-timetable-form";
 import { ScheduleMeetingForm, type ClassMeetingRow } from "@/components/schedule-meeting-form";
@@ -311,7 +312,10 @@ export default async function ClassDetailPage({
                     {[s.matric_number, s.email, SOURCE_LABEL[s.source] ?? null].filter(Boolean).join(" · ")}
                   </p>
                 </div>
-                <ClassRepButton classId={id} userId={s.user_id} repRole={s.rep_role} repStatus={s.rep_status} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <ClassRepButton classId={id} userId={s.user_id} repRole={s.rep_role} repStatus={s.rep_status} />
+                  <ClassRosterRemove classId={id} userId={s.user_id} name={s.name} />
+                </div>
               </li>
             ))}
             {!students.length ? (

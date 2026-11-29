@@ -13,6 +13,7 @@ export type SchoolFormDefaults = { email?: string; name?: string; title?: string
 export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults }) {
   const router = useRouter();
   const [institutions, setInstitutions] = useState<Institution[]>([]);
+  const [selectedInst, setSelectedInst] = useState("");
   const [mode, setMode] = useState<"existing" | "new">("existing");
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -27,8 +28,26 @@ export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults })
       .select("id, name, short_name")
       .eq("is_active", true)
       .order("name")
-      .then(({ data }) => setInstitutions((data as Institution[]) || []));
-  }, []);
+      .then(({ data }) => {
+        const list = (data as Institution[]) || [];
+        setInstitutions(list);
+        if (defaults?.school) {
+          const needle = defaults.school.trim().toLowerCase();
+          const hit = list.find(
+            (i) =>
+              i.name.toLowerCase() === needle ||
+              (i.short_name && i.short_name.toLowerCase() === needle) ||
+              i.name.toLowerCase().includes(needle),
+          );
+          if (hit) {
+            setMode("existing");
+            setSelectedInst(hit.id);
+          } else {
+            setMode("new");
+          }
+        }
+      });
+  }, [defaults?.school]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,7 +57,7 @@ export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults })
     const form = new FormData(event.currentTarget);
     const supabase = createClient();
 
-    let institutionId = String(form.get("institution_id") || "");
+    let institutionId = mode === "existing" ? selectedInst || String(form.get("institution_id") || "") : "";
     try {
       if (mode === "new") {
         const name = String(form.get("new_name") || "").trim();
@@ -62,17 +81,18 @@ export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults })
         institutionId = data.id;
 
         const campusName = String(form.get("campus_name") || "Main campus").trim();
-        const city = String(form.get("city") || "").trim() || null;
-        const state = String(form.get("state") || "").trim() || null;
-        await supabase.from("campuses").insert({
+        const { error: campusError } = await supabase.from("campuses").insert({
           institution_id: institutionId,
           name: campusName,
-          city,
-          state,
+          city: String(form.get("city") || "").trim() || null,
+          state: String(form.get("state") || "").trim() || null,
           lat: Number(form.get("campus_lat")) || null,
           lng: Number(form.get("campus_lng")) || null,
           is_active: true,
         });
+        if (campusError) throw campusError;
+      } else if (!institutionId) {
+        throw new Error("Select an institution");
       }
 
       const domains = String(form.get("domains") || "")
@@ -89,7 +109,7 @@ export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults })
       });
       if (rpcError) throw rpcError;
 
-      setOk("School authority linked. They can approve lecturers for this institution.");
+      setOk("School authority linked. They can now verify students and approve lecturers for this institution.");
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to register school");
@@ -122,6 +142,8 @@ export function AdminSchoolForm({ defaults }: { defaults?: SchoolFormDefaults })
           <select
             name="institution_id"
             required
+            value={selectedInst}
+            onChange={(e) => setSelectedInst(e.target.value)}
             className="h-11 w-full rounded-md border border-border bg-bg px-3 text-sm"
           >
             <option value="">Select</option>

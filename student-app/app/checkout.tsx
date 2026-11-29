@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
@@ -22,7 +23,9 @@ const FULFILMENT_OPTIONS: { value: "pickup" | "delivery"; label: string; sub: st
   { value: "delivery", label: "Delivery to my address", sub: "Delivered within the kitchen's zones" },
 ];
 
-export default function CheckoutScreen() {
+export default schoolOnly(CheckoutScreen);
+
+function CheckoutScreen() {
   const { user } = useAuth();
   const { confirm, hidden } = usePayAuth();
   const colors = useTheme();

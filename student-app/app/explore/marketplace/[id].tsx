@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
@@ -45,7 +46,9 @@ type Snapshot = {
   sellerPremium: boolean;
 };
 
-export default function MarketplaceDetailScreen() {
+export default schoolOnly(MarketplaceDetailScreen);
+
+function MarketplaceDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const { confirm } = usePayAuth();

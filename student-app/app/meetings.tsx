@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { Empty } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
 import { Row, StudyShell, SyncBanner } from "@/src/components/study";
-import { Button } from "@/src/components/ui";
+import { AppText, Button, Card } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { supabase } from "@/src/lib/supabase";
 
@@ -16,6 +16,10 @@ type Meeting = {
   status: string;
   room_name: string;
   lecturer_user_id: string;
+  class_id: string | null;
+  notes: string | null;
+  lecturerName?: string;
+  courseCode?: string | null;
 };
 
 const FILTERS = [
@@ -38,13 +42,38 @@ export default function MeetingsScreen() {
     try {
       const { data, error: qErr } = await supabase
         .from("staff_student_meetings")
-        .select("id, title, mode, scheduled_at, status, room_name, lecturer_user_id")
+        .select("id, title, mode, scheduled_at, status, room_name, lecturer_user_id, class_id, notes")
         .or(`student_user_id.eq.${user.id},lecturer_user_id.eq.${user.id}`)
         .neq("status", "cancelled")
         .order("scheduled_at", { ascending: true })
         .limit(40);
       if (qErr) throw qErr;
-      setRows((data as Meeting[]) || []);
+
+      const raw = (data as Meeting[]) || [];
+      const lecturerIds = Array.from(new Set(raw.map((m) => m.lecturer_user_id).filter(Boolean)));
+      const classIds = Array.from(new Set(raw.map((m) => m.class_id).filter((x): x is string => Boolean(x))));
+
+      const [profRes, clsRes] = await Promise.all([
+        lecturerIds.length
+          ? supabase.from("profiles").select("id, preferred_name, full_name").in("id", lecturerIds)
+          : Promise.resolve({ data: [] as { id: string; preferred_name: string | null; full_name: string | null }[] }),
+        classIds.length
+          ? supabase.from("class_offerings").select("id, course_code").in("id", classIds)
+          : Promise.resolve({ data: [] as { id: string; course_code: string }[] }),
+      ]);
+
+      const names = new Map(
+        (profRes.data ?? []).map((p) => [p.id, p.preferred_name || p.full_name || "Lecturer"]),
+      );
+      const codes = new Map((clsRes.data ?? []).map((c) => [c.id, c.course_code]));
+
+      setRows(
+        raw.map((m) => ({
+          ...m,
+          lecturerName: names.get(m.lecturer_user_id) ?? "Lecturer",
+          courseCode: m.class_id ? codes.get(m.class_id) ?? null : null,
+        })),
+      );
     } catch (e) {
       setError(
         e && typeof e === "object" && "message" in e
@@ -94,25 +123,40 @@ export default function MeetingsScreen() {
         <Empty icon="videocam-outline" title="No meetings" body="Scheduled 1:1 calls show here." />
       ) : (
         <View style={{ gap: 10 }}>
-          {visible.map((m) => (
-            <View key={m.id} style={{ gap: 8 }}>
-              <Row
-                icon={m.mode === "voice" ? "call-outline" : "videocam-outline"}
-                info={{
-                  title: m.title,
-                  subtitle: `${m.mode === "voice" ? "Voice" : "Video"} · ${new Date(m.scheduled_at).toLocaleString()}`,
-                  badge: m.status === "live" ? "Live" : m.status,
-                  badgeTone: m.status === "live" ? "success" : "neutral",
-                }}
-              />
-              {m.status !== "ended" ? (
-                <Button
-                  title={`Join ${m.mode === "voice" ? "voice" : "video"}`}
-                  onPress={() => join(m)}
+          {visible.map((m) => {
+            const sub = [
+              m.courseCode,
+              m.lecturerName,
+              m.mode === "voice" ? "Voice" : "Video",
+              new Date(m.scheduled_at).toLocaleString(),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <Card key={m.id} style={{ gap: 8 }}>
+                <Row
+                  icon={m.mode === "voice" ? "call-outline" : "videocam-outline"}
+                  info={{
+                    title: m.title,
+                    subtitle: sub,
+                    badge: m.status === "live" ? "Live" : m.status === "ended" ? "Ended" : "Scheduled",
+                    badgeTone: m.status === "live" ? "success" : "neutral",
+                  }}
                 />
-              ) : null}
-            </View>
-          ))}
+                {m.notes ? (
+                  <AppText muted size={13}>
+                    {m.notes}
+                  </AppText>
+                ) : null}
+                {m.status !== "ended" ? (
+                  <Button
+                    title={`Join ${m.mode === "voice" ? "voice" : "video"}`}
+                    onPress={() => join(m)}
+                  />
+                ) : null}
+              </Card>
+            );
+          })}
         </View>
       )}
     </StudyShell>

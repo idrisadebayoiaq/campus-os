@@ -55,7 +55,7 @@ export default function SignupPage() {
         <p className="rounded-2xl bg-surface px-4 py-3 text-xs leading-5 text-muted">
           <span className="font-semibold text-fg">Student?</span> Use the CampusOS mobile app.{" "}
           <a
-            href={`${process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app"}/download`}
+            href={`${process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app"}/download`}
             className="font-medium text-fg underline underline-offset-2"
           >
             Get the app

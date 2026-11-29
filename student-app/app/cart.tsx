@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,7 +10,9 @@ import { notify } from "@/src/lib/feedback";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
-export default function CartScreen() {
+export default schoolOnly(CartScreen);
+
+function CartScreen() {
   const colors = useTheme();
   const cart = useCart();
   const count = cartCount(cart);

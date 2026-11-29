@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { TeamOnly } from "@/components/team-only";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
-import { canManage, myBusinesses, type MyBusiness } from "@/lib/business";
+import { canManage, myBusinesses, staffFallbackLinks, type MyBusiness } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 import { RangeSelect } from "./range-select";
 
@@ -131,7 +132,11 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const businesses = (await myBusinesses(supabase, user.id)).filter((b) => b.setup_complete && canManage(b.role));
+  const allBusinesses = await myBusinesses(supabase, user.id);
+  if (allBusinesses.length && !allBusinesses.some((b) => canManage(b.role))) {
+    return <TeamOnly need="manager" what="Insights" links={staffFallbackLinks(allBusinesses)} />;
+  }
+  const businesses = allBusinesses.filter((b) => b.setup_complete && canManage(b.role));
   if (!businesses.length) {
     return (
       <Container>

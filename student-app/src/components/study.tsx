@@ -468,6 +468,7 @@ export type CrudScreenProps<T extends StudyRow> = {
 export function CrudScreen<T extends StudyRow = StudyRow>(props: CrudScreenProps<T>) {
   const {
     title,
+    subtitle,
     table,
     cacheKey,
     remote,
@@ -537,6 +538,7 @@ export function CrudScreen<T extends StudyRow = StudyRow>(props: CrudScreenProps
   return (
     <StudyShell
       title={title}
+      subtitle={subtitle}
       refreshing={store.refreshing}
       onRefresh={store.refresh}
       right={<AddButton onPress={() => setAdding(true)} label={addLabel} />}

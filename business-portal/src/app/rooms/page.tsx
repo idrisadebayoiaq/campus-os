@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { TeamOnly } from "@/components/team-only";
 import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { naira, statusLabel, when } from "@/lib/rooms";
 import { tutorContext } from "@/lib/rooms-server";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +29,13 @@ export default async function RoomsPage() {
   if (!user) redirect("/login?next=/rooms");
 
   const ctx = await tutorContext(supabase, user.id);
-  if (!ctx) redirect("/dashboard");
+  if (!ctx) {
+    const tutorBiz = (await myBusinesses(supabase, user.id)).find((b) => b.business_type === "tutor");
+    if (tutorBiz && !canManage(tutorBiz.role)) {
+      return <TeamOnly need="manager" what="Managing rooms" links={[{ href: "/inbox", label: "Messages" }]} />;
+    }
+    redirect("/dashboard");
+  }
 
   const [{ data: rooms }, { data: dash }] = await Promise.all([
     supabase

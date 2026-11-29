@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
@@ -45,7 +46,9 @@ const CONDITIONS = [
 
 type Photo = { key: string; url: string; path: string | null; localUri?: string; mediaId?: string };
 
-export default function SellScreen() {
+export default schoolOnly(SellScreen);
+
+function SellScreen() {
   const colors = useTheme();
   const { user } = useAuth();
   const { id } = useLocalSearchParams<{ id?: string }>();

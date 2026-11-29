@@ -2,8 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LiveTables } from "@/components/live-tables";
 import { ReportList, ReviewList, type ReportRow, type ReviewRow } from "@/components/reviews-panels";
+import { TeamOnly } from "@/components/team-only";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
-import { canManage, myBusinesses } from "@/lib/business";
+import { canManage, myBusinesses, staffFallbackLinks } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Reviews & reports" };
@@ -27,7 +28,11 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
       </Container>
     );
   }
-  const ids = businesses.map((b) => b.id);
+  const manageable = businesses.filter((b) => canManage(b.role));
+  if (!manageable.length) {
+    return <TeamOnly need="manager" what="Reviews and reports" links={staffFallbackLinks(businesses)} />;
+  }
+  const ids = manageable.map((b) => b.id);
   const showReports = tab === "reports";
 
   const [{ data: rows }, reports] = await Promise.all([

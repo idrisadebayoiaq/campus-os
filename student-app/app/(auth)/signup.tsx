@@ -124,7 +124,7 @@ export default function SignupScreen() {
       setTimeout(() => router.replace("/(auth)/login"), 2400);
       return;
     }
-    router.replace(examPrep ? "/(tabs)" : "/onboarding");
+    router.replace(examPrep ? "/exam-goals?setup=1" : "/onboarding");
   }
 
   const errorBanner = error ? (

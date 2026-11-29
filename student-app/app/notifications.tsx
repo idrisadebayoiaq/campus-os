@@ -47,7 +47,8 @@ function iconFor(n: NotificationRow): keyof typeof Ionicons.glyphMap {
   if (link.startsWith("/meetings")) return "videocam-outline";
   if (link.startsWith("/support")) return "headset-outline";
   if (link.startsWith("/roles")) return "ribbon-outline";
-  if (link.startsWith("/study/assignments")) return "document-text-outline";
+  if (link.startsWith("/study/assignment")) return "document-text-outline";
+  if (link.startsWith("/study/announcements")) return "megaphone-outline";
   if (link.startsWith("/rooms")) return "people-circle-outline";
   if (link.startsWith("/post") || link.startsWith("/hashtag")) return "chatbubble-ellipses-outline";
   if (link.startsWith("/people") || link.startsWith("/inbox/requests")) return "person-add-outline";

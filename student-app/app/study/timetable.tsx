@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { View } from "react-native";
 import { AppText } from "@/src/components/ui";
 import { CrudScreen } from "@/src/components/study";
@@ -34,7 +35,9 @@ function TimetableHero({ items }: { items: TimetableEntry[] }) {
   );
 }
 
-export default function TimetableScreen() {
+export default schoolOnly(TimetableScreen, { redirect: "/(tabs)/study" });
+
+function TimetableScreen() {
   return (
     <CrudScreen<TimetableEntry>
       title="Timetable"

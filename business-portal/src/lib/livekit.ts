@@ -31,6 +31,6 @@ export function buildStudentJoinPath(roomName: string) {
   const base =
     process.env.NEXT_PUBLIC_STUDENT_WEB_URL ||
     process.env.STUDENT_WEB_URL ||
-    "https://campusos-app.vercel.app";
+    "https://campusos-stud.vercel.app";
   return `${base.replace(/\/$/, "")}/live/${encodeURIComponent(roomName)}`;
 }

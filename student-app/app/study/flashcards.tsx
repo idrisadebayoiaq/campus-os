@@ -9,6 +9,7 @@ import {
   confirmDelete,
 } from "@/src/components/study";
 import { CACHE_KEYS, getCached, isLocalId, scopedKey, setCached } from "@/src/lib/offline";
+import { useStudentKind } from "@/src/lib/student-kind";
 import type { Flashcard, FlashcardDeck } from "@/src/lib/study";
 import { useStudyTable } from "@/src/lib/use-study-table";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -16,6 +17,7 @@ import { radii } from "@/src/theme/tokens";
 
 export default function FlashcardsScreen() {
   const colors = useTheme();
+  const { isExamPrep } = useStudentKind();
   // local deck id -> server id, so queued cards can sync after their deck does
   const idMap = useRef<Record<string, string>>({});
 
@@ -225,7 +227,14 @@ export default function FlashcardsScreen() {
 
       {addingDeck ? (
         <AddForm
-          fields={[{ key: "title", label: "Deck title", placeholder: "CSC 201 definitions", required: true }]}
+          fields={[
+            {
+              key: "title",
+              label: "Deck title",
+              placeholder: isExamPrep ? "e.g. Physics formulas" : "CSC 201 definitions",
+              required: true,
+            },
+          ]}
           onCancel={() => setAddingDeck(false)}
           onSubmit={async (draft) => {
             const res = await decks.add(draft);

@@ -29,8 +29,11 @@ export async function isStudentVerified(
         .maybeSingle(),
     ]);
 
+  if (enroll) {
+    return enroll.verification_status === "verified";
+  }
+
   return (
-    enroll?.verification_status === "verified" ||
     profile?.verification_level === "verified" ||
     Boolean(approved?.id)
   );

@@ -95,28 +95,17 @@ export default function LiveRoomScreen() {
         if (!cancelled) setAudioReady(true);
 
         const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData.session?.access_token;
-        if (!accessToken) throw new Error("Sign in first.");
+        if (!sessionData.session) throw new Error("Sign in first.");
 
-        const res = await fetch(`${WEB_URL}/api/livekit/token`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            roomName,
-            audioOnly: media === "voice",
-            canPublish: true,
-          }),
+        const { data, error: fnError } = await supabase.functions.invoke("livekit-token", {
+          body: { roomName, audioOnly: media === "voice", canPublish: true },
         });
-        const json = (await res.json().catch(() => ({}))) as {
-          token?: string;
-          url?: string;
-          host?: boolean;
-          error?: string;
-        };
-        if (!res.ok || !json.token || !json.url) {
+        let json = (data ?? {}) as { token?: string; url?: string; host?: boolean; error?: string };
+        if (fnError) {
+          const ctx = (fnError as { context?: Response }).context;
+          json = ((await ctx?.json?.().catch(() => null)) ?? {}) as typeof json;
+        }
+        if (!json.token || !json.url) {
           throw new Error(json.error || "Could not connect to live room.");
         }
         if (!cancelled) {

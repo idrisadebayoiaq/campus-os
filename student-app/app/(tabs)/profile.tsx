@@ -8,6 +8,7 @@ import { AppText, Avatar, Screen, TAB_BAR_CLEARANCE } from "@/src/components/ui"
 import { useAuth } from "@/src/lib/auth";
 import { maskNaira, usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira, getStudentCampus, type StudentCampus } from "@/src/lib/campus";
+import { examLabel } from "@/src/lib/exams";
 import { notify } from "@/src/lib/feedback";
 import { usePremium } from "@/src/lib/premium-state";
 import { useStudentKind } from "@/src/lib/student-kind";
@@ -38,7 +39,7 @@ type ProfileSnapshot = {
 export default function ProfileScreen() {
   const { user, signOut } = useAuth();
   const { hidden: balanceHidden } = usePayAuth();
-  const { isExamPrep } = useStudentKind();
+  const { isExamPrep, goals } = useStudentKind();
   const premium = usePremium();
   const colors = useTheme();
   // The last values shown (memory only), so the screen doesn't pop in from empty placeholders.
@@ -107,11 +108,17 @@ export default function ProfileScreen() {
             .eq("is_primary", true)
             .maybeSingle(),
           supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
-          supabase
-            .from("food_orders")
-            .select("id", { count: "exact", head: true })
-            .eq("student_id", user.id)
-            .in("status", ["placed", "accepted", "preparing", "ready"]),
+          isExamPrep
+            ? supabase
+                .from("inspection_requests")
+                .select("id", { count: "exact", head: true })
+                .eq("student_id", user.id)
+                .in("status", ["requested", "accepted", "rescheduled"])
+            : supabase
+                .from("food_orders")
+                .select("id", { count: "exact", head: true })
+                .eq("student_id", user.id)
+                .in("status", ["placed", "accepted", "preparing", "ready"]),
           supabase
             .from("notifications")
             .select("id", { count: "exact", head: true })
@@ -157,7 +164,7 @@ export default function ProfileScreen() {
       return () => {
         cancelled = true;
       };
-    }, [user, snapKey]),
+    }, [user, snapKey, isExamPrep]),
   );
 
   function onSignOut() {
@@ -176,9 +183,10 @@ export default function ProfileScreen() {
 
   const cleanLevel = bits.level.replace(/l$/i, "").trim();
   const formattedLevel = cleanLevel ? (/^\d+$/.test(cleanLevel) ? `${cleanLevel}L` : cleanLevel) : null;
-  const studyLine = [formattedLevel, bits.programme || null]
-    .filter(Boolean)
-    .join(" · ");
+  const studyLine = isExamPrep
+    ? [goals.exams.map(examLabel).join(" · "), goals.course].filter(Boolean).join(" · ")
+    : [formattedLevel, bits.programme || null].filter(Boolean).join(" · ");
+  const schoolLine = isExamPrep ? goals.school || campus?.campusName || null : campus?.campusName || null;
   const go = (href: Href) => () => router.push(href);
 
   return (
@@ -219,12 +227,19 @@ export default function ProfileScreen() {
                 {studyLine}
               </AppText>
             ) : null}
-            {campus ? (
+            {schoolLine ? (
               <AppText size={13} numberOfLines={1} style={{ color: colors.heroMuted }}>
-                {campus.campusName}
+                {schoolLine}
               </AppText>
             ) : null}
-            {!isExamPrep ? (
+            {isExamPrep ? (
+              <View style={[styles.pill, { backgroundColor: "rgba(255,255,255,0.12)" }]}>
+                <Ionicons name="flag" size={12} color={colors.heroFg} />
+                <AppText size={11} weight="700" style={{ color: colors.heroFg }}>
+                  Exam prep
+                </AppText>
+              </View>
+            ) : (
               <View style={[styles.pill, { backgroundColor: bits.verified ? "rgba(22,163,74,0.25)" : "rgba(255,255,255,0.12)" }]}>
                 <Ionicons
                   name={bits.verified ? "shield-checkmark" : "shield-outline"}
@@ -235,14 +250,18 @@ export default function ProfileScreen() {
                   {bits.verified ? "Verified student" : bits.pendingVerification ? "Verification pending" : "Not verified"}
                 </AppText>
               </View>
-            ) : null}
+            )}
             <RoleBadges badges={badges} skipVerified fg={colors.heroFg} bg="rgba(255,255,255,0.12)" />
           </View>
         </Pressable>
 
         <View style={styles.tiles}>
           <Tile icon="wallet-outline" label="Wallet" value={balance == null ? "…" : maskNaira(balance, balanceHidden)} onPress={go("/wallet")} />
-          <Tile icon="bag-handle-outline" label="Orders" value={activeOrders ? `${activeOrders} active` : "None active"} onPress={go("/orders")} />
+          {isExamPrep ? (
+            <Tile icon="calendar-outline" label="Viewings" value={activeOrders ? `${activeOrders} active` : "None active"} onPress={go("/viewings")} />
+          ) : (
+            <Tile icon="bag-handle-outline" label="Orders" value={activeOrders ? `${activeOrders} active` : "None active"} onPress={go("/orders")} />
+          )}
           <Tile icon="notifications-outline" label="Alerts" value={unread ? `${unread} new` : "All read"} onPress={go("/notifications")} />
         </View>
 
@@ -266,7 +285,21 @@ export default function ProfileScreen() {
         <MenuGroup title="Account">
           <ListRow icon="person-outline" title="Edit profile" onPress={go("/profile-edit")} />
           {isExamPrep ? (
-            <ListRow icon="flag-outline" title="Exam goals" onPress={go("/exam-goals")} />
+            <>
+              <ListRow
+                icon="flag-outline"
+                title="Exam goals"
+                value={goals.subjects.length ? `${goals.subjects.length} subjects` : "Set up"}
+                valueTone={goals.subjects.length ? "neutral" : "warn"}
+                onPress={go("/exam-goals")}
+              />
+              <ListRow
+                icon="school-outline"
+                title="Got admitted?"
+                subtitle="Switch to school account"
+                onPress={go("/onboarding?mode=admitted")}
+              />
+            </>
           ) : (
             <ListRow
               icon="shield-checkmark-outline"
@@ -298,7 +331,8 @@ export default function ProfileScreen() {
           <ListRow icon="receipt-outline" title="Transaction history" onPress={go("/transactions")} />
           <ListRow icon="card-outline" title="Payments" onPress={go("/payments")} />
           <ListRow icon="paper-plane-outline" title="Send money" onPress={go("/transfer")} />
-          <ListRow icon="pricetag-outline" title="My listings" onPress={go("/my-listings")} />
+          {!isExamPrep ? <ListRow icon="bag-handle-outline" title="Purchases" onPress={go("/market-orders")} /> : null}
+          {!isExamPrep ? <ListRow icon="pricetag-outline" title="My listings" onPress={go("/my-listings")} /> : null}
           {!isExamPrep ? <ListRow icon="star-outline" title="Rate & review" onPress={go("/review")} /> : null}
         </MenuGroup>
 

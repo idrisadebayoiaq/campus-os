@@ -236,7 +236,7 @@ async function askOpenRouter(system: string, turns: Turn[], signal: AbortSignal)
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${key}`,
-      "HTTP-Referer": "https://campusos-app.vercel.app",
+      "HTTP-Referer": "https://campusos-stud.vercel.app",
       "X-Title": "CampusOS Tutor",
     },
     body: JSON.stringify({

@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Image, Modal, Pressable, StyleSheet, View } from "react-native";
@@ -117,7 +118,9 @@ function minutesLeft(o: Order) {
   return Math.ceil((new Date(o.accepted_at).getTime() + o.prep_minutes * 60000 - Date.now()) / 60000);
 }
 
-export default function OrdersScreen() {
+export default schoolOnly(OrdersScreen);
+
+function OrdersScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const insets = useSafeAreaInsets();

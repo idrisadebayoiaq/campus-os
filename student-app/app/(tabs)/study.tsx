@@ -9,12 +9,34 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 /** Tools that make sense before a student has a school. Courses, timetable, classes and CGPA wait for admission. */
-const EXAM_TOOLS = new Set(["planner", "calendar", "library", "past-questions", "flashcards", "cbt", "focus", "ai", "groups", "tutors", "insights", "notes"]);
+const EXAM_TOOLS = new Set([
+  "planner",
+  "assignments",
+  "exams",
+  "calendar",
+  "library",
+  "past-questions",
+  "flashcards",
+  "cbt",
+  "focus",
+  "ai",
+  "groups",
+  "tutors",
+  "insights",
+  "notes",
+]);
 
-const QUICK: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+const QUICK_ENROLLED: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { href: "ai", label: "Tutor", icon: "sparkles" },
   { href: "focus", label: "Focus", icon: "timer" },
   { href: "library", label: "Notes", icon: "document-text" },
+  { href: "planner", label: "Plan", icon: "calendar" },
+];
+
+const QUICK_EXAM: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { href: "ai", label: "Tutor", icon: "sparkles" },
+  { href: "cbt", label: "CBT", icon: "clipboard" },
+  { href: "focus", label: "Focus", icon: "timer" },
   { href: "planner", label: "Plan", icon: "calendar" },
 ];
 
@@ -24,7 +46,26 @@ const SECTIONS: { title: string; tools: string[] }[] = [
   { title: "More", tools: ["groups", "tutors", "insights"] },
 ];
 
-const LABEL: Record<string, string> = { library: "Notes", notes: "AI study notes", planner: "Study plan", cbt: "CBT", "past-questions": "Past questions" };
+const EXAM_SECTIONS: { title: string; tools: string[] }[] = [
+  { title: "Exam prep", tools: ["planner", "assignments", "exams", "calendar"] },
+  { title: "Practice", tools: ["notes", "flashcards", "cbt", "past-questions"] },
+  { title: "Community & progress", tools: ["groups", "tutors", "library", "insights"] },
+];
+
+const LABEL: Record<string, string> = {
+  library: "Notes",
+  notes: "AI study notes",
+  planner: "Study plan",
+  cbt: "CBT",
+  "past-questions": "Past questions",
+};
+
+const EXAM_LABEL: Record<string, string> = {
+  ...LABEL,
+  library: "Saved notes",
+  assignments: "Study tasks",
+  exams: "Exam dates",
+};
 
 export default function StudyScreen() {
   const colors = useTheme();
@@ -34,6 +75,9 @@ export default function StudyScreen() {
   const allowed = (href: string) => (isExamPrep ? EXAM_TOOLS.has(href) : href !== "past-questions");
   const byHref = new Map<string, StudyTool>(STUDY_TOOLS.map((t) => [t.href, t]));
   const open = (href: string) => router.push(`/study/${href}` as Href);
+  const quick = isExamPrep ? QUICK_EXAM : QUICK_ENROLLED;
+  const sections = isExamPrep ? EXAM_SECTIONS : SECTIONS;
+  const labels = isExamPrep ? EXAM_LABEL : LABEL;
 
   return (
     <Screen padded={false} tabClearance>
@@ -55,7 +99,7 @@ export default function StudyScreen() {
         </View>
 
         <View style={styles.quick}>
-          {QUICK.filter((q) => allowed(q.href)).map((q, i) => (
+          {quick.filter((q) => allowed(q.href)).map((q, i) => (
             <Pressable
               key={q.href}
               onPress={() => open(q.href)}
@@ -74,7 +118,7 @@ export default function StudyScreen() {
           ))}
         </View>
 
-        {SECTIONS.map((s) => {
+        {sections.map((s) => {
           const tools = s.tools.filter(allowed).map((h) => byHref.get(h)).filter(Boolean) as StudyTool[];
           if (!tools.length) return null;
           return (
@@ -89,7 +133,7 @@ export default function StudyScreen() {
                       <Ionicons name={t.icon} size={22} color={colors.fg} />
                     </View>
                     <AppText size={12} weight="600" numberOfLines={1} style={{ textAlign: "center" }}>
-                      {LABEL[t.href] ?? t.title}
+                      {labels[t.href] ?? t.title}
                     </AppText>
                   </Pressable>
                 ))}

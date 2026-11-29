@@ -1,9 +1,9 @@
 import { redirect } from "next/navigation";
+import { DepartmentListManager, SchoolDepartmentForm } from "@/components/school-department-form";
 import { Container, PageHeader } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
-import { SchoolDepartmentForm } from "@/components/school-department-form";
 
-export const metadata = { title: "Departments" };
+export const metadata = { title: "Faculties & departments" };
 export const instant = false;
 
 export default async function SchoolDepartmentsPage() {
@@ -22,12 +22,11 @@ export default async function SchoolDepartmentsPage() {
 
   if (!authority) redirect("/dashboard");
 
-  const institutionId = authority.institution_id;
-  const { data: departments } = await supabase
-    .from("departments")
-    .select("id, name, created_at")
-    .eq("institution_id", institutionId)
-    .order("name");
+  const institutionId = authority.institution_id as string;
+  const [{ data: faculties }, { data: departments }] = await Promise.all([
+    supabase.from("faculties").select("id, name").eq("institution_id", institutionId).order("name"),
+    supabase.from("departments").select("id, name, faculty_id").eq("institution_id", institutionId).order("name"),
+  ]);
 
   const inst = Array.isArray(authority.institutions)
     ? authority.institutions[0]
@@ -37,20 +36,11 @@ export default async function SchoolDepartmentsPage() {
     <Container>
       <div className="mx-auto max-w-2xl space-y-8 py-10">
         <PageHeader
-          title="Departments"
-          description={`Manage departments for ${(inst as { name?: string } | null)?.name || "your school"}.`}
+          title="Faculties & departments"
+          description={`Manage academic structure for ${(inst as { name?: string } | null)?.name || "your school"}.`}
         />
-        <SchoolDepartmentForm institutionId={institutionId} />
-        <ul className="divide-y divide-border rounded-xl border border-border">
-          {(departments ?? []).map((d) => (
-            <li key={d.id} className="px-4 py-3 text-sm font-medium">
-              {d.name}
-            </li>
-          ))}
-          {!departments?.length ? (
-            <li className="px-4 py-6 text-sm text-muted">No departments yet.</li>
-          ) : null}
-        </ul>
+        <SchoolDepartmentForm institutionId={institutionId} faculties={faculties ?? []} />
+        <DepartmentListManager faculties={faculties ?? []} departments={departments ?? []} />
       </div>
     </Container>
   );

@@ -314,7 +314,7 @@ export default function HousingScreen() {
               Housing
             </AppText>
             <AppText muted size={13} numberOfLines={1}>
-              {campus ? campus.campusName : "Campus not selected"}
+              {campus ? campus.campusName : isExamPrep ? "Target school not set" : "Campus not selected"}
             </AppText>
           </View>
           <View style={{ flexDirection: "row", gap: 6 }}>
@@ -392,7 +392,7 @@ export default function HousingScreen() {
         <View style={{ padding: 20 }}>
           <EmptyState
             title={isExamPrep ? "Choose a school" : "Choose your campus"}
-            description="Set your campus to browse rooms near you."
+            description={isExamPrep ? "Pick a target school in Exam goals to preview rooms nearby." : "Set your campus to browse rooms near you."}
           />
           <Pressable
             onPress={() => router.push(isExamPrep ? "/exam-goals" : "/onboarding")}

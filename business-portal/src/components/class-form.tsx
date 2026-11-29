@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button, Field, Input } from "@/components/ui";
 
-const LEVELS = ["100", "200", "300", "400", "500", "600"];
+const LEVELS = ["100", "200", "300", "400", "500", "600", "ND1", "ND2", "HND1", "HND2", "Postgraduate"];
 
 function joinCode() {
   return Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -104,7 +104,7 @@ export function ClassForm({
             <option value="">All levels</option>
             {LEVELS.map((l) => (
               <option key={l} value={l}>
-                {l} level
+                {l === "Postgraduate" ? "Postgraduate" : `${l} level`}
               </option>
             ))}
           </select>

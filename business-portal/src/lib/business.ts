@@ -62,3 +62,19 @@ export function bestRole(businesses: Pick<MyBusiness, "role">[]): TeamRole | nul
   for (const b of businesses) if (!best || RANK[b.role] > RANK[best]) best = b.role;
   return best;
 }
+
+/** Helpful operational links to show staff members when they open a manager/owner-only page. */
+export function staffFallbackLinks(businesses: Pick<MyBusiness, "business_type">[]) {
+  const types = new Set(businesses.map((b) => b.business_type));
+  const links: { href: string; label: string }[] = [];
+  if (types.has("housing_provider")) links.push({ href: "/listings/inspections", label: "Inspections" });
+  if (types.has("food_vendor")) links.push({ href: "/listings/orders", label: "Orders" });
+  if (types.has("campus_service") || types.has("marketplace_seller")) {
+    links.push({ href: "/listings/market-orders", label: "Paid orders" });
+  }
+  if (types.has("housing_provider") || types.has("campus_service") || types.has("marketplace_seller")) {
+    links.push({ href: "/listings/enquiries", label: "Enquiries" });
+  }
+  links.push({ href: "/inbox", label: "Messages" });
+  return links;
+}

@@ -9,7 +9,7 @@ import { createClient } from "@/lib/supabase/client";
 type Slot = { id?: string; title: string; weekday: number | null; on_date: string | null; start_time: string; duration_min: number; mode: "voice" | "video" };
 type Session = { id: string; title: string; mode: string; scheduled_at: string; ends_at: string; status: string; room_name?: string | null; join_url: string | null; notes: string | null };
 
-const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "");
+const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app").replace(/\/$/, "");
 const selectClass = "h-11 w-full rounded-2xl border border-border bg-bg px-3 text-sm";
 
 function liveHref(s: { room_name?: string | null; mode: string; join_url?: string | null }) {

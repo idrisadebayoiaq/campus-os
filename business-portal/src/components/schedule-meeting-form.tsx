@@ -16,7 +16,7 @@ export type ClassMeetingRow = {
   room_name: string;
 };
 
-const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "");
+const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app").replace(/\/$/, "");
 const selectClass = "h-11 w-full rounded-md border border-border bg-bg px-3 text-sm";
 
 export function ScheduleMeetingForm({
@@ -50,7 +50,7 @@ export function ScheduleMeetingForm({
       data: { user },
     } = await supabase.auth.getUser();
     if (!user) {
-      setLoading(false as never);
+      setLoading(null);
       setError("Sign in required");
       return;
     }

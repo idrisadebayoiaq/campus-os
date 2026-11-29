@@ -18,7 +18,7 @@ import { radii } from "@/src/theme/tokens";
  */
 
 /** Paystack sends the buyer here when a card payment succeeds. We catch it before it loads. */
-export const PAY_RETURN_URL = `${(process.env.EXPO_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "")}/pay-return`;
+export const PAY_RETURN_URL = `${(process.env.EXPO_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app").replace(/\/$/, "")}/pay-return`;
 
 export type PayOptions = {
   url: string;

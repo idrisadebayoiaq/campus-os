@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { MenuManager, type MenuItem } from "@/components/menu-manager";
+import { TeamOnly } from "@/components/team-only";
 import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
 import { canManage, myBusinesses } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
@@ -15,9 +16,20 @@ export default async function MenuPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const kitchens = (await myBusinesses(supabase, user.id)).filter(
-    (b) => b.business_type === "food_vendor" && canManage(b.role),
-  );
+  const allFood = (await myBusinesses(supabase, user.id)).filter((b) => b.business_type === "food_vendor");
+  if (allFood.length && !allFood.some((b) => canManage(b.role))) {
+    return (
+      <TeamOnly
+        need="manager"
+        what="Editing the menu"
+        links={[
+          { href: "/listings/orders", label: "Orders" },
+          { href: "/inbox", label: "Messages" },
+        ]}
+      />
+    );
+  }
+  const kitchens = allFood.filter((b) => canManage(b.role));
   const ready = kitchens.filter((b) => b.setup_complete);
   if (!kitchens.length) {
     return (

@@ -1,4 +1,5 @@
-// Gives a signed-in person a LiveKit token for a call they are part of.
+// Gives a signed-in person a LiveKit token for a call they are part of, or (with roomName)
+// for a class / room / meeting live session they may join (can_join_live_room).
 // The caller answers/starts a call through the start_call / answer_call RPCs first; this function
 // only hands out a token while the call is live and the person has joined it.
 // Secrets: LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET.
@@ -31,7 +32,33 @@ Deno.serve(async (req) => {
     const { data: { user }, error: userErr } = await userClient.auth.getUser();
     if (userErr || !user) return json({ error: "Unauthorized" }, 401);
 
-    const body = (await req.json().catch(() => null)) as { callId?: string } | null;
+    const body = (await req.json().catch(() => null)) as
+      | { callId?: string; roomName?: string; name?: string; canPublish?: boolean; audioOnly?: boolean }
+      | null;
+    const url = livekitUrl.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
+
+    // Class, room and 1:1 meeting live sessions (rooms named in the session row).
+    if (body?.roomName && !body.callId) {
+      const { data: access } = await userClient.rpc("can_join_live_room", { p_room: body.roomName });
+      const ok = access as { ok?: boolean; host?: boolean } | null;
+      if (!ok?.ok) return json({ error: "This live session is only for its class, meeting or room members." }, 403);
+      const { data: profile } = await userClient
+        .from("profiles")
+        .select("preferred_name, full_name")
+        .eq("id", user.id)
+        .maybeSingle();
+      const name = body.name || profile?.preferred_name || profile?.full_name || "Student";
+      const at = new AccessToken(apiKey, apiSecret, { identity: user.id, name, ttl: "3h" });
+      at.addGrant({ roomJoin: true, room: body.roomName, canPublish: body.canPublish !== false, canSubscribe: true, canPublishData: true });
+      return json({
+        token: await at.toJwt(),
+        url,
+        roomName: body.roomName,
+        audioOnly: Boolean(body.audioOnly),
+        host: Boolean(ok.host),
+      });
+    }
+
     if (!body?.callId) return json({ error: "callId required" }, 400);
 
     // RLS lets a person read only calls they are part of.
@@ -48,8 +75,6 @@ Deno.serve(async (req) => {
     const at = new AccessToken(apiKey, apiSecret, { identity: user.id, name: me?.name || "Student", ttl: "3h" });
     at.addGrant({ roomJoin: true, room: session.room_name, canPublish: true, canSubscribe: true, canPublishData: true });
 
-    // The app wants a websocket address.
-    const url = livekitUrl.replace(/^https:/, "wss:").replace(/^http:/, "ws:");
     return json({ token: await at.toJwt(), url, roomName: session.room_name, mediaType: call.media_type });
   } catch (e) {
     return json({ error: e instanceof Error ? e.message : String(e) }, 500);

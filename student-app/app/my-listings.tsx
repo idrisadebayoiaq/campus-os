@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
@@ -22,7 +23,9 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   removed: { label: "Hidden", tone: "neutral" },
 };
 
-export default function MyListingsScreen() {
+export default schoolOnly(MyListingsScreen);
+
+function MyListingsScreen() {
   const colors = useTheme();
   const { user } = useAuth();
   const { hidden } = usePayAuth();

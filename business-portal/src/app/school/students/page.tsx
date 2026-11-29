@@ -8,8 +8,12 @@ export const metadata = { title: "Students" };
 export const instant = false;
 
 const PAGE_SIZE = 50;
-const LEVELS = ["100", "200", "300", "400", "500", "600"];
+const LEVELS = ["100", "200", "300", "400", "500", "600", "ND1", "ND2", "HND1", "HND2", "Postgraduate"];
 const selectClass = "h-11 rounded-2xl border border-border bg-bg px-3 text-sm";
+
+function levelLabel(l: string) {
+  return l === "Postgraduate" ? "Postgraduate" : `${l} level`;
+}
 
 type StudentRow = {
   user_id: string;
@@ -103,7 +107,7 @@ export default async function SchoolStudentsPage({
             <option value="">All levels</option>
             {LEVELS.map((l) => (
               <option key={l} value={l}>
-                {l} level
+                {levelLabel(l)}
               </option>
             ))}
           </select>
@@ -142,7 +146,7 @@ export default async function SchoolStudentsPage({
                   <p className="text-xs text-muted">
                     {[
                       s.department,
-                      s.level ? `${s.level} level` : null,
+                      s.level ? levelLabel(s.level) : null,
                       s.matric_number,
                       s.email,
                       `joined ${new Date(s.joined_at).toLocaleDateString()}`,

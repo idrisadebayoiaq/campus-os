@@ -4,6 +4,7 @@ export type StudyToolKey =
   | "courses"
   | "timetable"
   | "classes"
+  | "announcements"
   | "assignments"
   | "exams"
   | "calendar"
@@ -33,6 +34,7 @@ export const STUDY_TOOLS: StudyTool[] = [
   { href: "courses", title: "Courses", body: "Track your modules and units", icon: "book-outline", offline: true },
   { href: "timetable", title: "Timetable", body: "Weekly class schedule", icon: "calendar-outline", offline: true },
   { href: "classes", title: "Classes", body: "Enrolled courses, live & join codes", icon: "school-outline", offline: false },
+  { href: "announcements", title: "Announcements", body: "Updates from your classes", icon: "megaphone-outline", offline: false },
   { href: "assignments", title: "Assignments", body: "Tasks and due dates", icon: "checkbox-outline", offline: true },
   { href: "exams", title: "Exams", body: "Exam dates and venues", icon: "alarm-outline", offline: true },
   { href: "calendar", title: "Calendar", body: "Academic calendar events", icon: "today-outline", offline: true },

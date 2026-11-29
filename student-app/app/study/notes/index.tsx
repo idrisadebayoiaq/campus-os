@@ -6,6 +6,7 @@ import { AppText, Button, Field, Input } from "@/src/components/ui";
 import { callAi, errorText, rpc, uploadPicked } from "@/src/lib/community";
 import { MediaError, pickDocuments, pickFromCamera, pickFromLibrary, type PickedFile } from "@/src/lib/chat-media";
 import { actionSheet, toast } from "@/src/lib/feedback";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 
 type NoteRow = {
@@ -26,6 +27,7 @@ const ICONS: Record<string, "document-text-outline" | "image-outline" | "reader-
 };
 
 export default function StudyNotes() {
+  const { isExamPrep } = useStudentKind();
   const [notes, setNotes] = useState<NoteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [usage, setUsage] = useState<{ used: number; limit: number } | null>(null);
@@ -140,7 +142,12 @@ export default function StudyNotes() {
         <Panel>
           <Segmented value={mode} onChange={setMode} options={[{ value: "text", label: "Paste text" }, { value: "file", label: "PDF or photo" }]} />
           <Field label="Title">
-            <Input value={title} onChangeText={setTitle} placeholder="e.g. MTH 101 Limits" maxLength={120} />
+            <Input
+              value={title}
+              onChangeText={setTitle}
+              placeholder={isExamPrep ? "e.g. JAMB Biology: Cell division" : "e.g. MTH 101 Limits"}
+              maxLength={120}
+            />
           </Field>
           {mode === "text" ? (
             <Field label="Notes">

@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { RoomForm } from "@/components/room-form";
+import { TeamOnly } from "@/components/team-only";
 import { Container, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { roomLimits, schoolLists, tutorContext } from "@/lib/rooms-server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -15,7 +17,13 @@ export default async function NewRoomPage() {
   if (!user) redirect("/login?next=/rooms/new");
 
   const ctx = await tutorContext(supabase, user.id);
-  if (!ctx) redirect("/dashboard");
+  if (!ctx) {
+    const tutorBiz = (await myBusinesses(supabase, user.id)).find((b) => b.business_type === "tutor");
+    if (tutorBiz && !canManage(tutorBiz.role)) {
+      return <TeamOnly need="manager" what="Creating rooms" links={[{ href: "/inbox", label: "Messages" }]} />;
+    }
+    redirect("/dashboard");
+  }
 
   const [lists, limits] = await Promise.all([schoolLists(supabase), roomLimits(supabase)]);
 

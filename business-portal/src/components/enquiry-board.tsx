@@ -26,12 +26,14 @@ export function EnquiryBoard({
   students,
   quickReplies,
   businessId,
+  businesses,
 }: {
   userId: string;
   enquiries: Enquiry[];
   students: Record<string, { name: string; verified: boolean }>;
   quickReplies: QuickReply[];
   businessId: string;
+  businesses?: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<"open" | "resolved">("open");
@@ -39,6 +41,9 @@ export function EnquiryBoard({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<Record<string, boolean>>({});
+  const [quickBiz, setQuickBiz] = useState(businessId);
+  const bizList = businesses?.length ? businesses : [{ id: businessId, name: "Business" }];
+  const bizName = (id: string) => bizList.find((b) => b.id === id)?.name;
 
   const shown = enquiries.filter((e) => e.status === tab);
   const groups = [...new Set(shown.map((e) => e.listing))];
@@ -95,7 +100,7 @@ export function EnquiryBoard({
   async function addQuick(form: FormData) {
     const supabase = createClient();
     const { error: err } = await supabase.from("business_quick_replies").insert({
-      business_id: businessId,
+      business_id: quickBiz,
       label: String(form.get("label")).trim(),
       body: String(form.get("body")).trim(),
     });
@@ -153,26 +158,29 @@ export function EnquiryBoard({
                     {sent[e.id] ? <p className="text-xs text-muted">Reply sent.</p> : null}
                     {tab === "open" ? (
                       <>
-                        {quickReplies.length ? (
-                          <div>
-                            <select
-                              value=""
-                              aria-label="Insert quick reply"
-                              onChange={(ev) => {
-                                const found = quickReplies.find((q) => q.id === ev.target.value);
-                                if (found) setDrafts((d) => ({ ...d, [e.id]: found.body }));
-                              }}
-                              className="h-9 rounded-full border border-border bg-bg px-3 text-xs"
-                            >
-                              <option value="">Insert quick reply…</option>
-                              {quickReplies.map((q) => (
-                                <option key={q.id} value={q.id}>
-                                  {q.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        ) : null}
+                        {(() => {
+                          const scopedReplies = quickReplies.filter((q) => q.business_id === e.business_id);
+                          return scopedReplies.length ? (
+                            <div>
+                              <select
+                                value=""
+                                aria-label="Insert quick reply"
+                                onChange={(ev) => {
+                                  const found = scopedReplies.find((q) => q.id === ev.target.value);
+                                  if (found) setDrafts((d) => ({ ...d, [e.id]: found.body }));
+                                }}
+                                className="h-9 rounded-full border border-border bg-bg px-3 text-xs"
+                              >
+                                <option value="">Insert quick reply…</option>
+                                {scopedReplies.map((q) => (
+                                  <option key={q.id} value={q.id}>
+                                    {q.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          ) : null;
+                        })()}
                         <div className="flex flex-wrap gap-2">
                           <Input
                             value={drafts[e.id] ?? ""}
@@ -206,6 +214,9 @@ export function EnquiryBoard({
         {quickReplies.map((q) => (
           <div key={q.id} className="flex items-start justify-between gap-3 text-sm">
             <p>
+              {bizList.length > 1 && bizName(q.business_id) ? (
+                <span className="mr-1.5 rounded-full bg-surface px-2 py-0.5 text-xs text-muted">{bizName(q.business_id)}</span>
+              ) : null}
               <span className="font-medium">{q.label}:</span> <span className="text-muted">{q.body}</span>
             </p>
             <button type="button" className="shrink-0 text-xs text-red-600" onClick={() => removeQuick(q.id)}>
@@ -214,7 +225,7 @@ export function EnquiryBoard({
           </div>
         ))}
         <form
-          className="grid gap-2 sm:grid-cols-[10rem_1fr_auto]"
+          className={`grid gap-2 ${bizList.length > 1 ? "sm:grid-cols-[10rem_10rem_1fr_auto]" : "sm:grid-cols-[10rem_1fr_auto]"}`}
           onSubmit={(ev) => {
             ev.preventDefault();
             const form = new FormData(ev.currentTarget);
@@ -222,6 +233,20 @@ export function EnquiryBoard({
             void addQuick(form);
           }}
         >
+          {bizList.length > 1 ? (
+            <select
+              value={quickBiz}
+              onChange={(e) => setQuickBiz(e.target.value)}
+              aria-label="Business"
+              className="h-11 rounded-2xl border border-border bg-bg px-3 text-sm"
+            >
+              {bizList.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <Input name="label" placeholder="Label" required maxLength={40} />
           <Input name="body" placeholder="Message" required maxLength={1000} />
           <Button type="submit">Save</Button>

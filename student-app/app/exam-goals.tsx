@@ -1,5 +1,6 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Ionicons } from "@expo/vector-icons";
-import { Redirect, router } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,6 +8,7 @@ import { DateTimeField, fromPickerString, toPickerString } from "@/src/component
 import { DropdownField, PickerSheet } from "@/src/components/picker-sheet";
 import { StudyShell } from "@/src/components/study";
 import { AppText, Button, Field, Input, SearchBar } from "@/src/components/ui";
+import { useAuth } from "@/src/lib/auth";
 import { EXAMS, EXAM_SUBJECTS, examLabel, isIsoDate } from "@/src/lib/exams";
 import { notify, toast } from "@/src/lib/feedback";
 import { useStudentKind } from "@/src/lib/student-kind";
@@ -37,6 +39,7 @@ function MultiSelectSheet({
   selected,
   searchable = false,
   onToggle,
+  onClear,
   onClose,
 }: {
   visible: boolean;
@@ -45,6 +48,7 @@ function MultiSelectSheet({
   selected: string[];
   searchable?: boolean;
   onToggle: (id: string) => void;
+  onClear?: () => void;
   onClose: () => void;
 }) {
   const colors = useTheme();
@@ -62,8 +66,15 @@ function MultiSelectSheet({
         <View style={[styles.grab, { backgroundColor: colors.border }]} />
         <View style={styles.titleRow}>
           <AppText size={18} weight="700" style={{ flex: 1 }}>
-            {title}
+            {title}{selected.length ? ` (${selected.length})` : ""}
           </AppText>
+          {onClear && selected.length > 0 ? (
+            <Pressable onPress={onClear} hitSlop={10} style={{ marginRight: 14 }}>
+              <AppText size={14} weight="600" style={{ color: colors.muted }}>
+                Clear
+              </AppText>
+            </Pressable>
+          ) : null}
           <Pressable onPress={onClose} hitSlop={10}>
             <AppText size={15} weight="700" style={{ color: colors.accent }}>
               Done
@@ -107,6 +118,9 @@ function MultiSelectSheet({
 
 export default function ExamGoalsScreen() {
   const colors = useTheme();
+  const { user } = useAuth();
+  const { setup } = useLocalSearchParams<{ setup?: string }>();
+  const isSetup = setup === "1";
   const { isExamPrep, goals, loading, refresh } = useStudentKind();
   const [exams, setExams] = useState<string[]>([]);
   const [subjects, setSubjects] = useState<string[]>([]);
@@ -198,16 +212,30 @@ export default function ExamGoalsScreen() {
       setError(err.message);
       return;
     }
+    if (user) await AsyncStorage.setItem(`campusos.prepSetupDone.${user.id}`, "1").catch(() => undefined);
     await refresh();
     toast.success("Exam goals saved");
-    if (router.canGoBack()) router.back();
+    if (!isSetup && router.canGoBack()) router.back();
     else router.replace("/(tabs)");
+  }
+
+  async function skipSetup() {
+    if (user) {
+      await AsyncStorage.setItem(`campusos.prepSetupDone.${user.id}`, "1").catch(() => undefined);
+      await supabase.from("onboarding_progress").upsert({
+        user_id: user.id,
+        current_step: "done",
+        is_complete: true,
+        updated_at: new Date().toISOString(),
+      });
+    }
+    router.replace("/(tabs)");
   }
 
   function admitted() {
     notify(
       "Switch to a school account?",
-      "Select your admitting school, department, and level. This can't be undone.",
+      "Select your admitting school, department, and level. Your study notes and progress stay intact.",
       [
         { text: "Not yet", style: "cancel" },
         {
@@ -219,7 +247,11 @@ export default function ExamGoalsScreen() {
   }
 
   return (
-    <StudyShell title="Exam goals">
+    <StudyShell
+      title={isSetup ? "Set exam goals" : "Exam goals"}
+      subtitle={isSetup ? "Subjects, exam date & target school" : undefined}
+      showBack={!isSetup}
+    >
       <DropdownField
         label="Exams"
         value={exams.length ? exams.map(examLabel).join(", ") : null}
@@ -229,7 +261,13 @@ export default function ExamGoalsScreen() {
 
       <DropdownField
         label="Subjects"
-        value={subjects.length ? (subjects.length <= 3 ? subjects.join(", ") : `${subjects.length} selected`) : null}
+        value={
+          subjects.length
+            ? subjects.length <= 3
+              ? subjects.join(", ")
+              : `${subjects.length} selected (${subjects.slice(0, 2).join(", ")}…)`
+            : null
+        }
         placeholder="Select subjects"
         onPress={() => setSubjectsOpen(true)}
       />
@@ -244,13 +282,29 @@ export default function ExamGoalsScreen() {
         clearable
       />
 
-      <DropdownField
-        label="Target school (optional)"
-        value={school?.name}
-        placeholder={schools.length ? "Choose a school" : "Loading schools…"}
-        disabled={schools.length === 0}
-        onPress={() => setSchoolOpen(true)}
-      />
+      <View style={{ gap: 6 }}>
+        <DropdownField
+          label="Target school (optional)"
+          value={school?.name}
+          placeholder={schools.length ? "Choose a school" : "Loading schools…"}
+          disabled={schools.length === 0}
+          onPress={() => setSchoolOpen(true)}
+        />
+        {school ? (
+          <Pressable
+            onPress={() => {
+              setSchoolId("");
+              setCampusId("");
+            }}
+            hitSlop={8}
+            style={{ alignSelf: "flex-end" }}
+          >
+            <AppText size={12} weight="600" style={{ color: colors.muted }}>
+              Clear target school
+            </AppText>
+          </Pressable>
+        ) : null}
+      </View>
 
       {school ? (
         <DropdownField
@@ -276,13 +330,17 @@ export default function ExamGoalsScreen() {
 
       <Button title="Save goals" onPress={() => void save()} loading={saving} />
 
-      <View style={{ backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, gap: 10, marginTop: 4 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Ionicons name="school-outline" size={18} color={colors.fg} />
-          <AppText weight="700">Got admitted?</AppText>
+      {isSetup ? (
+        <Button title="Skip for now" variant="ghost" onPress={() => void skipSetup()} />
+      ) : (
+        <View style={{ backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, gap: 10, marginTop: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Ionicons name="school-outline" size={18} color={colors.fg} />
+            <AppText weight="700">Got admitted?</AppText>
+          </View>
+          <Button title="Switch to school account" variant="secondary" onPress={admitted} />
         </View>
-        <Button title="Switch to school account" variant="secondary" onPress={admitted} />
-      </View>
+      )}
 
       <MultiSelectSheet
         visible={examsOpen}
@@ -300,6 +358,7 @@ export default function ExamGoalsScreen() {
         items={EXAM_SUBJECTS.map((s) => ({ id: s, label: s }))}
         selected={subjects}
         onToggle={(k) => toggle(subjects, setSubjects, k)}
+        onClear={() => setSubjects([])}
         onClose={() => setSubjectsOpen(false)}
       />
 

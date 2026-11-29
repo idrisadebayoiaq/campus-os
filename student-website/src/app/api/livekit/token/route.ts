@@ -18,15 +18,33 @@ export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
-export async function POST(request: Request) {
-  if (!isLiveKitConfigured()) {
-    return NextResponse.json(
-      { error: "LiveKit is not configured." },
-      { status: 503, headers: CORS_HEADERS },
-    );
+/** Without LiveKit keys on this deployment, the Supabase edge function (which has them) issues the token. */
+async function viaEdgeFunction(request: Request, authHeader: string | null) {
+  let bearer = authHeader && /^Bearer\s+.+/i.test(authHeader) ? authHeader : null;
+  if (!bearer) {
+    const { data } = await (await createClient()).auth.getSession();
+    if (data.session?.access_token) bearer = `Bearer ${data.session.access_token}`;
   }
+  if (!bearer) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers: CORS_HEADERS });
+  }
+  const res = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/livekit-token`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: bearer,
+      apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    },
+    body: await request.text(),
+  });
+  const body = await res.json().catch(() => ({ error: "Could not connect to live room." }));
+  return NextResponse.json(body, { status: res.status, headers: CORS_HEADERS });
+}
 
+export async function POST(request: Request) {
   const authHeader = request.headers.get("authorization");
+  if (!isLiveKitConfigured()) return viaEdgeFunction(request, authHeader);
+
   const hasBearer = Boolean(authHeader && /^Bearer\s+.+/i.test(authHeader));
   const supabase = hasBearer
     ? createSupabaseClient(

@@ -1,8 +1,13 @@
+import { Redirect } from "expo-router";
 import { CrudScreen } from "@/src/components/study";
 import { CACHE_KEYS } from "@/src/lib/offline";
+import { useStudentKind } from "@/src/lib/student-kind";
 import type { Course } from "@/src/lib/study";
 
 export default function CoursesScreen() {
+  const { isExamPrep, loading } = useStudentKind();
+  if (!loading && isExamPrep) return <Redirect href="/(tabs)/study" />;
+
   return (
     <CrudScreen<Course>
       title="Courses"

@@ -7,6 +7,7 @@ import { AppText, Avatar, Screen, TAB_BAR_CLEARANCE } from "@/src/components/ui"
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { daysUntil, examLabel } from "@/src/lib/exams";
+import { notify } from "@/src/lib/feedback";
 import { usePremium } from "@/src/lib/premium-state";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
@@ -24,17 +25,19 @@ type Tool = {
 const TOOLS: Tool[] = [
   { key: "ai", title: "AI tutor", icon: "sparkles-outline", href: "/study/ai", premium: true },
   { key: "pq", title: "Past questions", icon: "document-text-outline", href: "/study/past-questions", premium: true },
-  { key: "cards", title: "Flashcards", icon: "albums-outline", href: "/study/flashcards" },
   { key: "cbt", title: "CBT practice", icon: "clipboard-outline", href: "/study/cbt" },
+  { key: "ai-notes", title: "AI notes", icon: "reader-outline", href: "/study/notes" },
+  { key: "cards", title: "Flashcards", icon: "albums-outline", href: "/study/flashcards" },
   { key: "plan", title: "Study plan", icon: "list-outline", href: "/study/planner" },
+  { key: "tasks", title: "Tasks", icon: "checkbox-outline", href: "/study/assignments" },
+  { key: "exams", title: "Exam dates", icon: "alarm-outline", href: "/study/exams" },
   { key: "focus", title: "Focus timer", icon: "timer-outline", href: "/study/focus" },
-  { key: "notes", title: "Notes", icon: "library-outline", href: "/study/library" },
-  { key: "groups", title: "Study groups", icon: "people-outline", href: "/study/groups" },
-  { key: "tutors", title: "Tutors", icon: "school-outline", href: "/study/tutors" },
+  { key: "notes", title: "Saved notes", icon: "library-outline", href: "/study/library" },
+  { key: "rooms", title: "Prep rooms", icon: "people-outline", href: "/(tabs)/community" },
   { key: "insights", title: "Insights", icon: "analytics-outline", href: "/study/insights" },
-  { key: "market", title: "Market", icon: "storefront-outline", href: "/(tabs)/marketplace" },
-  { key: "chat", title: "Chat", icon: "chatbubbles-outline", href: "/(tabs)/inbox" },
 ];
+
+type NextPlan = { title: string; starts_at: string };
 
 /** Home screen for students who are preparing for JAMB, WAEC, NECO or a similar exam. */
 export function ExamHome() {
@@ -47,21 +50,36 @@ export function ExamHome() {
   const [wallet, setWallet] = useState<number | null>(null);
   const [unread, setUnread] = useState(0);
   const [openTasks, setOpenTasks] = useState(0);
+  const [cbtAvg, setCbtAvg] = useState<number | null>(null);
+  const [cbtCount, setCbtCount] = useState(0);
+  const [nextPlan, setNextPlan] = useState<NextPlan | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [p, w, n, t] = await Promise.all([
+    const nowIso = new Date().toISOString();
+    const [p, w, n, t, cbtRes, planRes] = await Promise.all([
       supabase.from("profiles").select("preferred_name, first_name, full_name, avatar_url").eq("id", user.id).maybeSingle(),
       supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
       supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).in("app_audience", ["student", "all"]).eq("is_read", false),
       supabase.from("academic_tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_done", false),
+      supabase.from("cbt_attempts").select("total, correct").eq("user_id", user.id).order("created_at", { ascending: false }).limit(20),
+      supabase.from("study_plan_blocks").select("title, starts_at").eq("user_id", user.id).gt("ends_at", nowIso).order("starts_at", { ascending: true }).limit(1).maybeSingle(),
     ]);
     setName(p.data?.preferred_name || p.data?.first_name || p.data?.full_name || user.email?.split("@")[0] || "Student");
     setAvatarUrl(p.data?.avatar_url ?? null);
     setWallet(Number(w.data?.balance ?? 0));
     setUnread(n.count ?? 0);
     setOpenTasks(t.count ?? 0);
+    const attempts = (cbtRes.data as { total: number | null; correct: number | null }[] | null) ?? [];
+    const scored = attempts.filter((a) => a.total && a.correct != null);
+    setCbtCount(scored.length);
+    setCbtAvg(
+      scored.length
+        ? Math.round((scored.reduce((s, a) => s + Number(a.correct) / Number(a.total), 0) / scored.length) * 100)
+        : null,
+    );
+    setNextPlan((planRes.data as NextPlan | null) ?? null);
     setRefreshing(false);
   }, [user]);
 
@@ -72,12 +90,26 @@ export function ExamHome() {
   useFocusEffect(
     useCallback(() => {
       void refreshKind();
-    }, [refreshKind]),
+      void load();
+      void premium.refresh();
+    }, [refreshKind, load, premium.refresh]),
   );
 
   const days = daysUntil(goals.date);
   const examNames = goals.exams.map(examLabel).join(" · ");
+  const targetLine = [goals.school, goals.course].filter(Boolean).join(" · ");
   const needsSetup = goals.subjects.length === 0 || !goals.date;
+
+  function confirmAdmitted() {
+    notify(
+      "Got admitted?",
+      "Switch to a school account to unlock courses, timetable, classes, and campus services.",
+      [
+        { text: "Not yet", style: "cancel" },
+        { text: "Continue", onPress: () => router.push({ pathname: "/onboarding", params: { mode: "admitted" } }) },
+      ],
+    );
+  }
 
   return (
     <Screen padded={false} tabClearance>
@@ -107,7 +139,7 @@ export function ExamHome() {
                 </AppText>
               </View>
               <AppText muted size={12} numberOfLines={1}>
-                Exam prep
+                {targetLine || "Exam prep"}
               </AppText>
             </View>
           </Pressable>
@@ -153,14 +185,12 @@ export function ExamHome() {
           </View>
           {days != null ? (
             days >= 0 ? (
-              <>
-                <AppText size={44} weight="700" style={{ color: colors.onAccent }}>
-                  {days}
-                  <AppText size={16} weight="600" style={{ color: colors.onAccent }}>
-                    {days === 1 ? " day to go" : " days to go"}
-                  </AppText>
+              <AppText size={44} weight="700" style={{ color: colors.onAccent }}>
+                {days}
+                <AppText size={16} weight="600" style={{ color: colors.onAccent }}>
+                  {days === 1 ? " day to go" : " days to go"}
                 </AppText>
-              </>
+              </AppText>
             ) : (
               <>
                 <AppText size={22} weight="700" style={{ color: colors.onAccent }}>
@@ -172,13 +202,11 @@ export function ExamHome() {
               </>
             )
           ) : (
-            <>
-              <AppText size={22} weight="700" style={{ color: colors.onAccent }}>
-                Set exam date
-              </AppText>
-            </>
+            <AppText size={22} weight="700" style={{ color: colors.onAccent }}>
+              Set exam date
+            </AppText>
           )}
-          <AppText size={12} weight="600" style={{ color: colors.onAccent, opacity: 0.9, marginTop: "auto" }}>
+          <AppText size={12} weight="600" style={{ color: colors.onAccent, opacity: 0.9, marginTop: "auto" }} numberOfLines={1}>
             {goals.subjects.length
               ? `${goals.subjects.length} subject${goals.subjects.length === 1 ? "" : "s"}`
               : "No subjects yet"}
@@ -199,7 +227,7 @@ export function ExamHome() {
                 Set exam goals
               </AppText>
               <AppText muted size={12}>
-                Pick subjects & date
+                Pick subjects & exam date
               </AppText>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
@@ -227,20 +255,51 @@ export function ExamHome() {
           </Pressable>
         ) : null}
 
-        <Pressable onPress={() => router.push("/wallet")} style={[styles.slim, { backgroundColor: colors.surface, minHeight: 56 }]}>
-          <View style={[styles.slimIcon, { backgroundColor: colors.soft }]}>
-            <Ionicons name="wallet-outline" size={18} color={colors.fg} />
-          </View>
-          <View style={{ flex: 1, gap: 1 }}>
-            <AppText muted size={11} weight="600">
-              WALLET BALANCE
-            </AppText>
-            <AppText weight="700" size={18}>
-              {wallet == null ? "—" : formatNaira(wallet)}
-            </AppText>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </Pressable>
+        <View style={styles.glanceRow}>
+          <Pressable onPress={() => router.push("/wallet")} style={[styles.glanceCard, { backgroundColor: colors.surface }]}>
+            <View style={[styles.slimIcon, { backgroundColor: colors.soft }]}>
+              <Ionicons name="wallet-outline" size={18} color={colors.fg} />
+            </View>
+            <View style={{ flex: 1, gap: 1 }}>
+              <AppText muted size={11} weight="600">
+                WALLET
+              </AppText>
+              <AppText weight="700" size={16} numberOfLines={1}>
+                {wallet == null ? "—" : formatNaira(wallet)}
+              </AppText>
+            </View>
+          </Pressable>
+          <Pressable onPress={() => router.push("/study/cbt")} style={[styles.glanceCard, { backgroundColor: colors.surface }]}>
+            <View style={[styles.slimIcon, { backgroundColor: colors.accentSoft }]}>
+              <Ionicons name="clipboard-outline" size={18} color={colors.accent} />
+            </View>
+            <View style={{ flex: 1, gap: 1 }}>
+              <AppText muted size={11} weight="600">
+                CBT AVG
+              </AppText>
+              <AppText weight="700" size={16} numberOfLines={1}>
+                {cbtAvg != null ? `${cbtAvg}% (${cbtCount})` : "Take test"}
+              </AppText>
+            </View>
+          </Pressable>
+        </View>
+
+        {nextPlan ? (
+          <Pressable onPress={() => router.push("/study/planner")} style={[styles.slim, { backgroundColor: colors.surface }]}>
+            <View style={[styles.slimIcon, { backgroundColor: colors.accentSoft }]}>
+              <Ionicons name="time-outline" size={18} color={colors.accent} />
+            </View>
+            <View style={{ flex: 1, gap: 1 }}>
+              <AppText muted size={11} weight="600">
+                NEXT STUDY SESSION
+              </AppText>
+              <AppText weight="700" size={14} numberOfLines={1}>
+                {nextPlan.title} · {new Date(nextPlan.starts_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+              </AppText>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
+        ) : null}
 
         <AppText weight="700" size={16} style={{ paddingHorizontal: 20, marginTop: 4 }}>
           Study tools
@@ -271,7 +330,7 @@ export function ExamHome() {
         </View>
 
         <Pressable
-          onPress={() => router.push("/exam-goals")}
+          onPress={confirmAdmitted}
           style={[styles.slim, { backgroundColor: colors.surface }]}
         >
           <View style={[styles.slimIcon, { backgroundColor: colors.soft }]}>
@@ -330,6 +389,16 @@ const styles = StyleSheet.create({
     minHeight: 64,
   },
   slimIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  glanceRow: { flexDirection: "row", gap: 10, paddingHorizontal: 20 },
+  glanceCard: {
+    flex: 1,
+    borderRadius: radii.md,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
   grid: { paddingHorizontal: 16, flexDirection: "row", flexWrap: "wrap" },
   tile: { width: "25%", alignItems: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 4 },
   tileIcon: { width: 52, height: 52, borderRadius: 16, alignItems: "center", justifyContent: "center" },

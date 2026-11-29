@@ -1,8 +1,10 @@
+import { Redirect } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { AppText, Card, Field, Input } from "@/src/components/ui";
 import { CrudScreen } from "@/src/components/study";
 import { CACHE_KEYS } from "@/src/lib/offline";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { calcCgpa, GRADE_POINTS_5, targetNeeded, type GradeEntry } from "@/src/lib/study";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -85,6 +87,9 @@ function Summary({ items }: { items: GradeEntry[] }) {
 }
 
 export default function CgpaScreen() {
+  const { isExamPrep, loading } = useStudentKind();
+  if (!loading && isExamPrep) return <Redirect href="/(tabs)/study" />;
+
   return (
     <CrudScreen<GradeEntry>
       title="CGPA"

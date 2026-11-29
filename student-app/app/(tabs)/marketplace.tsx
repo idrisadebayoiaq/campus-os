@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -74,7 +75,9 @@ type BizSort = "recommended" | "name";
 type ConditionFilter = "all" | "new" | "like_new" | "good" | "fair";
 type ListingSort = "featured" | "price_asc" | "price_desc";
 
-export default function MarketHubScreen() {
+export default schoolOnly(MarketHubScreen, { redirect: "/(tabs)/housing" });
+
+function MarketHubScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const params = useLocalSearchParams<{ mode?: string; chip?: string }>();
@@ -128,9 +131,15 @@ export default function MarketHubScreen() {
   useEffect(() => {
     if (params.mode === "business" && params.chip) {
       setMode("business");
-      setBizChip(params.chip as BusinessChip);
+      const next = (isExamPrep && params.chip === "food" ? "all" : params.chip) as BusinessChip;
+      setBizChip(next);
     }
-  }, [params.mode, params.chip]);
+  }, [params.mode, params.chip, isExamPrep]);
+
+  useEffect(() => {
+    if (isExamPrep && bizChip === "food") setBizChip("all");
+    if (isExamPrep && bizTrust === "open") setBizTrust("all");
+  }, [isExamPrep, bizChip, bizTrust]);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -317,12 +326,20 @@ export default function MarketHubScreen() {
                 label="Filter"
                 title="Filter businesses"
                 value={bizTrust}
-                options={[
-                  { value: "all", label: "All businesses" },
-                  { value: "approved", label: "School-approved" },
-                  { value: "verified", label: "Verified" },
-                  { value: "open", label: "Open now" },
-                ]}
+                options={
+                  isExamPrep
+                    ? [
+                        { value: "all", label: "All businesses" },
+                        { value: "approved", label: "School-approved" },
+                        { value: "verified", label: "Verified" },
+                      ]
+                    : [
+                        { value: "all", label: "All businesses" },
+                        { value: "approved", label: "School-approved" },
+                        { value: "verified", label: "Verified" },
+                        { value: "open", label: "Open now" },
+                      ]
+                }
                 onChange={setBizTrust}
               />
               <Select
@@ -386,7 +403,7 @@ export default function MarketHubScreen() {
         <View style={{ padding: 20, gap: 14 }}>
           <EmptyState
             title={isExamPrep ? "Choose a school" : "Choose your campus"}
-            description="Set your campus to browse listings near you."
+            description={isExamPrep ? "Pick a target school in Exam goals to browse listings nearby." : "Set your campus to browse listings near you."}
           />
           <Pressable
             onPress={() => router.push(isExamPrep ? "/exam-goals" : "/onboarding")}

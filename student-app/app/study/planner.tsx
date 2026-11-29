@@ -5,6 +5,7 @@ import { CrudScreen } from "@/src/components/study";
 import { AppText } from "@/src/components/ui";
 import { CACHE_KEYS } from "@/src/lib/offline";
 import { cancelLocal, scheduleLocal } from "@/src/lib/push";
+import { useStudentKind } from "@/src/lib/student-kind";
 import type { LocalMeta } from "@/src/lib/study";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -86,15 +87,22 @@ const styles = StyleSheet.create({
 });
 
 export default function PlannerScreen() {
+  const { isExamPrep } = useStudentKind();
   return (
     <CrudScreen<PlanBlock>
       title="Study plan"
+      subtitle={isExamPrep ? "Plan revision blocks before exam day" : "Plan revision blocks"}
       table="study_plan_blocks"
       cacheKey={CACHE_KEYS.planner}
       orderBy={{ column: "starts_at", ascending: true }}
       icon="calendar-outline"
       fields={[
-        { key: "title", label: "What will you study?", placeholder: "Revise chapter 4", required: true },
+        {
+          key: "title",
+          label: "What will you study?",
+          placeholder: isExamPrep ? "JAMB Mathematics — Algebra" : "Revise chapter 4",
+          required: true,
+        },
         { key: "starts_at", label: "Starts", type: "datetime", required: true },
         { key: "ends_at", label: "Ends", type: "datetime", required: true },
         {

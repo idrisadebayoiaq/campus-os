@@ -1,11 +1,12 @@
 import * as ImagePicker from "expo-image-picker";
+import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Notice, PageShell, Section, Segmented } from "@/src/components/page";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
-import { getStudentCampus } from "@/src/lib/campus";
+import { forgetStudentCampus, getStudentCampus } from "@/src/lib/campus";
 import { notify } from "@/src/lib/feedback";
 import {
   isStudentVerified,
@@ -14,6 +15,7 @@ import {
   verifyWithSchoolEmail,
   type IdentityPhoto,
 } from "@/src/lib/verification";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -21,11 +23,14 @@ import { radii } from "@/src/theme/tokens";
 export default function VerifyScreen() {
   const { user } = useAuth();
   const colors = useTheme();
+  const { isExamPrep } = useStudentKind();
   const [loading, setLoading] = useState(true);
   const [verified, setVerified] = useState(false);
   const [pending, setPending] = useState(false);
+  const [rejectedNote, setRejectedNote] = useState<string | null>(null);
   const [schoolEmail, setSchoolEmail] = useState("");
   const [institutionId, setInstitutionId] = useState<string | null>(null);
+  const [schoolName, setSchoolName] = useState<string | null>(null);
   const [busy, setBusy] = useState<"email" | "id" | "identity" | null>(null);
   const [idKind, setIdKind] = useState<"nin" | "document">("nin");
   const [nin, setNin] = useState("");
@@ -34,21 +39,25 @@ export default function VerifyScreen() {
 
   const refresh = useCallback(async () => {
     if (!user) return;
-    const [ok, pend, campus, sp] = await Promise.all([
+    forgetStudentCampus();
+    const [ok, latest, campus, sp] = await Promise.all([
       isStudentVerified(supabase, user.id),
       supabase
         .from("student_verifications")
-        .select("id")
+        .select("status, review_note")
         .eq("user_id", user.id)
-        .eq("status", "pending")
+        .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle(),
       getStudentCampus(supabase, user.id),
       supabase.from("student_profiles").select("school_email").eq("user_id", user.id).maybeSingle(),
     ]);
     setVerified(ok);
-    setPending(Boolean(pend.data?.id));
+    const st = latest.data?.status;
+    setPending(!ok && st === "pending");
+    setRejectedNote(!ok && st === "rejected" ? latest.data?.review_note || "Try again with a clearer ID photo." : null);
     setInstitutionId(campus?.institutionId || null);
+    setSchoolName(campus?.institutionName || null);
     if (sp.data?.school_email) setSchoolEmail(sp.data.school_email);
     setLoading(false);
   }, [user]);
@@ -144,14 +153,30 @@ export default function VerifyScreen() {
   }
 
   const state = verified ? "verified" : pending ? "pending" : "none";
-  const banner = {
-    verified: { icon: "shield-checkmark" as const, color: colors.success, title: "You're verified", body: "Messaging, food orders and selling are unlocked." },
+  const banner = isExamPrep
+    ? {
+        verified: { icon: "shield-checkmark" as const, color: colors.success, title: "You're verified", body: "Messaging housing agents and viewings are unlocked." },
+        pending: { icon: "time" as const, color: colors.warn, title: "ID under review", body: "We'll notify you when it's approved." },
+        none: { icon: "shield-outline" as const, color: colors.accent, title: "Verify your identity", body: "Unlocks messaging housing agents and booking viewings." },
+      }[state]
+    : {
+    verified: {
+      icon: "shield-checkmark" as const,
+      color: colors.success,
+      title: "You're verified",
+      body: schoolName ? `${schoolName} · messaging, food orders and selling unlocked.` : "Messaging, food orders and selling are unlocked.",
+    },
     pending: { icon: "time" as const, color: colors.warn, title: "ID under review", body: "We'll notify you when it's approved." },
-    none: { icon: "shield-outline" as const, color: colors.accent, title: "Verify you're a student", body: "Unlocks messaging sellers, food orders and selling." },
+    none: {
+      icon: "shield-outline" as const,
+      color: colors.accent,
+      title: "Verify you're a student",
+      body: schoolName ? `${schoolName} · unlocks messaging, food orders and selling.` : "Unlocks messaging sellers, food orders and selling.",
+    },
   }[state];
 
   return (
-    <PageShell title="Student ID" loading={loading} onRefresh={() => void refresh()}>
+    <PageShell title={isExamPrep ? "Verify identity" : "Student ID"} loading={loading} onRefresh={() => void refresh()}>
       <View style={[styles.banner, { backgroundColor: colors.heroBg }]}>
         <View style={[styles.icon, { backgroundColor: banner.color + "33" }]}>
           <Ionicons name={banner.icon} size={28} color={banner.color} />
@@ -166,20 +191,33 @@ export default function VerifyScreen() {
         </View>
       </View>
 
+      {!verified && !institutionId && !isExamPrep ? (
+        <View style={{ gap: 8 }}>
+          <Notice tone="warn">
+            Choose your school first so we can verify you against the right campus.
+          </Notice>
+          <Button title="Pick school" variant="secondary" compact onPress={() => router.push("/campus")} />
+        </View>
+      ) : null}
+
+      {rejectedNote ? <Notice tone="danger">Previous ID not approved: {rejectedNote}</Notice> : null}
+
       {!verified ? (
         <>
-          <Section title="School email" hint="Instant">
-            <View style={[styles.card, { backgroundColor: colors.surface }]}>
-              <Input
-                value={schoolEmail}
-                onChangeText={setSchoolEmail}
-                autoCapitalize="none"
-                keyboardType="email-address"
-                placeholder="you@school.edu.ng"
-              />
-              <Button title="Verify email" onPress={() => void onSchoolEmail()} loading={busy === "email"} disabled={!schoolEmail.trim() || busy !== null} />
-            </View>
-          </Section>
+          {!isExamPrep ? (
+            <Section title="School email" hint="Instant">
+              <View style={[styles.card, { backgroundColor: colors.surface }]}>
+                <Input
+                  value={schoolEmail}
+                  onChangeText={setSchoolEmail}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  placeholder="you@school.edu.ng"
+                />
+                <Button title="Verify email" onPress={() => void onSchoolEmail()} loading={busy === "email"} disabled={!schoolEmail.trim() || busy !== null} />
+              </View>
+            </Section>
+          ) : null}
 
           <Section title="NIN or passport" hint="Instant · selfie">
             <View style={[styles.card, { backgroundColor: colors.surface }]}>
@@ -233,14 +271,16 @@ export default function VerifyScreen() {
             </View>
           </Section>
 
-          <Section title="Student ID card" hint={pending ? "Pending review" : "Reviewed by your school"}>
-            <View style={[styles.card, { backgroundColor: colors.surface }]}>
-              <View style={styles.row}>
-                <Button title="Take photo" onPress={() => void onId(true)} loading={busy === "id"} disabled={busy !== null} style={{ flex: 1 }} compact />
-                <Button title="Upload" variant="secondary" onPress={() => void onId(false)} disabled={busy !== null} style={{ flex: 1 }} compact />
+          {!isExamPrep ? (
+            <Section title="Student ID card" hint={pending ? "Pending review" : "Reviewed by your school"}>
+              <View style={[styles.card, { backgroundColor: colors.surface }]}>
+                <View style={styles.row}>
+                  <Button title="Take photo" onPress={() => void onId(true)} loading={busy === "id"} disabled={busy !== null} style={{ flex: 1 }} compact />
+                  <Button title="Upload" variant="secondary" onPress={() => void onId(false)} disabled={busy !== null} style={{ flex: 1 }} compact />
+                </View>
               </View>
-            </View>
-          </Section>
+            </Section>
+          ) : null}
         </>
       ) : null}
     </PageShell>

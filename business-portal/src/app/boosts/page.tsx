@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BoostManager, type BoostRow, type Plan, type Target } from "@/components/boost-manager";
+import { TeamOnly } from "@/components/team-only";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
-import { canManage, myBusinesses } from "@/lib/business";
+import { canManage, myBusinesses, staffFallbackLinks } from "@/lib/business";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Featured listings" };
@@ -15,7 +16,11 @@ export default async function BoostsPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const businesses = (await myBusinesses(supabase, user.id)).filter((b) => b.setup_complete && canManage(b.role));
+  const allBusinesses = await myBusinesses(supabase, user.id);
+  if (allBusinesses.length && !allBusinesses.some((b) => canManage(b.role))) {
+    return <TeamOnly need="manager" what="Featured listings" links={staffFallbackLinks(allBusinesses)} />;
+  }
+  const businesses = allBusinesses.filter((b) => b.setup_complete && canManage(b.role));
   if (!businesses.length) {
     return (
       <Container>

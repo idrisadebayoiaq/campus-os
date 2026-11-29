@@ -16,6 +16,7 @@ import { Segmented } from "@/src/components/page";
 import { LocationPicker } from "@/src/components/location-picker";
 import { DropdownField, PickerSheet, Select, type PickerItem } from "@/src/components/picker-sheet";
 import { useAuth } from "@/src/lib/auth";
+import { forgetSocialContext } from "@/src/lib/community";
 import { toast } from "@/src/lib/feedback";
 import {
   currentPosition,
@@ -135,25 +136,36 @@ export default function OnboardingScreen() {
     };
   }, []);
 
-  // Prefill from existing profile data when revisiting from Profile.
+  // Prefill from existing profile data (and target school/course when switching after admission).
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     async function prefill() {
       const { data } = await supabase
         .from("student_profiles")
-        .select("academic_level, department_name")
+        .select("academic_level, department_name, target_campus_id, target_course")
         .eq("user_id", user!.id)
         .maybeSingle();
       if (cancelled || !data) return;
       setAcademicLevel((v) => v || String(data.academic_level || ""));
-      setDepartment((v) => v || String(data.department_name || ""));
+      setDepartment((v) => v || String(data.department_name || (admittedMode ? data.target_course || "" : "")));
+      if (admittedMode && data.target_campus_id) {
+        const { data: c } = await supabase
+          .from("campuses")
+          .select("id, institution_id")
+          .eq("id", data.target_campus_id)
+          .maybeSingle();
+        if (!cancelled && c) {
+          setInstitutionId((v) => v || String(c.institution_id));
+          setCampusId((v) => v || String(c.id));
+        }
+      }
     }
     void prefill();
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, admittedMode]);
 
   useEffect(() => {
     setDepartments([]);
@@ -331,6 +343,7 @@ export default function OnboardingScreen() {
         p_level: level,
       });
       if (admitError) throw new Error(admitError.message);
+      forgetSocialContext();
       const added = Number((result as { classes_added?: number } | null)?.classes_added ?? 0);
 
       const { data: existing } = await supabase

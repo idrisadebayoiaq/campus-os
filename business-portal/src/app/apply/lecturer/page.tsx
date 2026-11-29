@@ -34,9 +34,15 @@ export default async function LecturerApplyPage() {
       .limit(5),
   ]);
 
-  // Already sent and waiting: show the pending page instead of the form.
-  const waiting = lecturer?.status === "pending" || apps?.[0]?.status === "pending" || apps?.[0]?.status === "under_review";
-  if (waiting && lecturer?.status !== "approved") redirect("/dashboard");
+  const latestApp = apps?.[0];
+  const latestStatus = latestApp?.status;
+  // Redirect to dashboard only while waiting on an active pending/under_review submission.
+  const waiting =
+    lecturer?.status !== "approved" &&
+    (latestStatus === "pending" ||
+      latestStatus === "under_review" ||
+      (!latestStatus && lecturer?.status === "pending"));
+  if (waiting) redirect("/dashboard");
 
   const help = supportMailto("Lecturer request: my school isn't on CampusOS", [
     "School name:",
@@ -47,6 +53,12 @@ export default async function LecturerApplyPage() {
 
   const displayName =
     profile?.preferred_name || profile?.full_name || profile?.first_name || "";
+
+  const canApply =
+    !lecturer ||
+    lecturer.status === "rejected" ||
+    latestStatus === "needs_changes" ||
+    latestStatus === "rejected";
 
   return (
     <Container>
@@ -61,8 +73,17 @@ export default async function LecturerApplyPage() {
           <a href={help} className="font-medium text-fg underline underline-offset-2">
             {SUPPORT_EMAIL}
           </a>{" "}
-          with your school email and your personal email, and we'll register your school.
+          with your school email and your personal email, and we&apos;ll register your school.
         </p>
+
+        {latestStatus === "needs_changes" ? (
+          <div className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-4 text-sm">
+            <p className="font-medium">Changes requested</p>
+            <p className="mt-1 text-muted">
+              {latestApp?.review_note || "Your school asked you to update your details and submit again."}
+            </p>
+          </div>
+        ) : null}
 
         {lecturer ? (
           <div className="rounded-xl border border-border bg-surface px-4 py-4 text-sm">
@@ -72,11 +93,6 @@ export default async function LecturerApplyPage() {
               <div className="mt-3">
                 <ButtonLink href="/classes">Go to classes</ButtonLink>
               </div>
-            ) : null}
-            {lecturer.status === "pending" ? (
-              <p className="mt-2 text-muted">
-                School authority will review your application. You cannot manage classes until approved.
-              </p>
             ) : null}
           </div>
         ) : null}
@@ -93,7 +109,7 @@ export default async function LecturerApplyPage() {
                   <li key={app.id} className="px-4 py-3 text-sm">
                     <p className="font-medium">
                       {(inst as { name?: string } | null)?.name || "School"} ·{" "}
-                      <span className="capitalize">{app.status}</span>
+                      <span className="capitalize">{app.status.replaceAll("_", " ")}</span>
                     </p>
                     <p className="text-muted">{app.school_email}</p>
                     {app.review_note ? (
@@ -106,7 +122,7 @@ export default async function LecturerApplyPage() {
           </section>
         ) : null}
 
-        {!lecturer || lecturer.status === "rejected" || lecturer.status === "pending" ? (
+        {canApply ? (
           <LecturerApplicationForm
             defaultPersonalEmail={user.email}
             defaultFullName={displayName}

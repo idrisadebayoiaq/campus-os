@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { PrintButton } from "@/components/print-button";
 import { RoomRefundButton } from "@/components/room-refund-button";
 import { RouteSelect } from "@/components/room-tab-select";
+import { TeamOnly } from "@/components/team-only";
 import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
+import { canManage, myBusinesses } from "@/lib/business";
 import { naira } from "@/lib/rooms";
 import { tutorContext } from "@/lib/rooms-server";
 import { createClient } from "@/lib/supabase/server";
@@ -35,7 +37,13 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/earnings");
   const ctx = await tutorContext(supabase, user.id);
-  if (!ctx) redirect("/dashboard");
+  if (!ctx) {
+    const tutorBiz = (await myBusinesses(supabase, user.id)).find((b) => b.business_type === "tutor");
+    if (tutorBiz && !canManage(tutorBiz.role)) {
+      return <TeamOnly need="manager" what="Earnings" links={[{ href: "/inbox", label: "Messages" }]} />;
+    }
+    redirect("/dashboard");
+  }
   const bid = ctx.business.id;
 
   const months = Array.from({ length: 6 }, (_, i) => monthStart(i));

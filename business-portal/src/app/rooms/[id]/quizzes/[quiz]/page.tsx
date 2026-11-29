@@ -15,6 +15,9 @@ export default async function EditQuizPage({ params }: { params: Promise<{ id: s
   } = await supabase.auth.getUser();
   if (!user) redirect(`/login?next=/rooms/${id}/quizzes/${quiz}`);
 
+  const { data: canManage } = await supabase.rpc("can_manage_room", { p_room: id });
+  if (!canManage) notFound();
+
   const { data: q } = await supabase.from("room_quizzes").select("*").eq("id", quiz).eq("room_id", id).maybeSingle();
   if (!q) notFound();
   const { data: questions } = await supabase

@@ -94,23 +94,33 @@ const EXAM_STUDY_TAB = {
   idle: "book-outline" as const,
 };
 
+const EXAM_HOUSING_TAB = {
+  name: "housing",
+  label: "Housing",
+  href: "/(tabs)/housing",
+  active: "business" as const,
+  idle: "business-outline" as const,
+};
+
 const EXAM_MORE_MENU = [
   { title: "Profile", href: "/(tabs)/profile", icon: "person-outline" as const },
   { title: "Settings", href: "/settings", icon: "settings-outline" as const },
   { title: "Exam goals", href: "/exam-goals", icon: "flag-outline" as const },
   { title: "AI tutor", href: "/study/ai", icon: "sparkles-outline" as const },
-  { title: "Housing", href: "/(tabs)/housing", icon: "business-outline" as const },
-  { title: "My study notes", href: "/study/notes", icon: "document-text-outline" as const },
-  { title: "Past Questions", href: "/study/past-questions", icon: "document-text-outline" as const },
+  { title: "My viewings", href: "/viewings", icon: "calendar-outline" as const },
+  { title: "CBT practice", href: "/study/cbt", icon: "timer-outline" as const },
+  { title: "Past questions", href: "/study/past-questions", icon: "document-text-outline" as const },
+  { title: "My study notes", href: "/study/notes", icon: "reader-outline" as const },
+  { title: "Study lock", href: "/study-lock", icon: "lock-closed-outline" as const },
 ];
 
 export function FloatingTabBar({ state }: TabBarProps) {
   const colors = useTheme();
   const { isExamPrep } = useStudentKind();
-  // Exam candidates get the Study hub in place of the AI tab (the AI tutor stays in the menu and on Home).
-  // Housing now lives inside the Market tab.
+  // Exam candidates get the Study hub in place of the AI tab (the AI tutor stays in the menu and on Home),
+  // and Housing near their target school in place of the Market (they can't buy or sell before admission).
   const primaryTabs = isExamPrep
-    ? PRIMARY_TABS.map((t) => (t.name === "ai" ? EXAM_STUDY_TAB : t))
+    ? PRIMARY_TABS.map((t) => (t.name === "ai" ? EXAM_STUDY_TAB : t.name === "marketplace" ? EXAM_HOUSING_TAB : t))
     : PRIMARY_TABS;
   const primaryNames = new Set(primaryTabs.map((t) => t.name));
   const moreMenu = isExamPrep ? EXAM_MORE_MENU : MORE_MENU;

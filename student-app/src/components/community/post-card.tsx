@@ -22,7 +22,7 @@ import { actionSheet, notify, toast } from "@/src/lib/feedback";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
-export const WEB_URL = (process.env.EXPO_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "");
+export const WEB_URL = (process.env.EXPO_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app").replace(/\/$/, "");
 
 const SCREEN_W = Dimensions.get("window").width;
 const CONTENT_W = SCREEN_W - 40 - 52;

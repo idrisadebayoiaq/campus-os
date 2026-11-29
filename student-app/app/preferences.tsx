@@ -7,6 +7,7 @@ import { DropdownField } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify, toast } from "@/src/lib/feedback";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -57,6 +58,9 @@ const NOTIF_ROWS: { key: NotifKey; label: string; icon: keyof typeof Ionicons.gl
   { key: "marketing_email", label: "Offers by email", icon: "mail-outline" },
 ];
 
+const SCHOOL_ONLY_INTERESTS = ["food", "marketplace"];
+const SCHOOL_ONLY_ALERTS: NotifKey[] = ["lecture_alerts", "campus_announcements"];
+
 async function saveRow(table: "student_preferences" | "notification_preferences", userId: string, payload: Record<string, unknown>) {
   const row = { user_id: userId, ...payload, updated_at: new Date().toISOString() };
   const { data, error } = await supabase.from(table).update(row).eq("user_id", userId).select("user_id");
@@ -69,6 +73,9 @@ export default function PreferencesScreen() {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { isExamPrep } = useStudentKind();
+  const interestOptions = isExamPrep ? INTERESTS.filter((o) => !SCHOOL_ONLY_INTERESTS.includes(o.value)) : INTERESTS;
+  const alertRows = isExamPrep ? NOTIF_ROWS.filter((r) => !SCHOOL_ONLY_ALERTS.includes(r.key)) : NOTIF_ROWS;
   const [loading, setLoading] = useState(true);
   const [interests, setInterests] = useState<string[]>([]);
   const [interestsOpen, setInterestsOpen] = useState(false);
@@ -144,7 +151,7 @@ export default function PreferencesScreen() {
             chevron={false}
             right={<Switch value={notifs.channel_push} onValueChange={(v) => void flip("channel_push", v)} trackColor={{ true: colors.accent, false: colors.border }} />}
           />
-          {NOTIF_ROWS.map((r) => (
+          {alertRows.map((r) => (
             <ListRow
               key={r.key}
               icon={r.icon}
@@ -161,7 +168,7 @@ export default function PreferencesScreen() {
       </Section>
 
       <Section title="Main goal">
-        <Input value={goal} onChangeText={setGoal} placeholder="e.g. 4.0 CGPA this session" maxLength={120} />
+        <Input value={goal} onChangeText={setGoal} placeholder={isExamPrep ? "e.g. 280+ in JAMB" : "e.g. 4.0 CGPA this session"} maxLength={120} />
       </Section>
 
       <Section title="Interests">
@@ -190,7 +197,7 @@ export default function PreferencesScreen() {
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingBottom: 12 }}>
-            {INTERESTS.map((o) => {
+            {interestOptions.map((o) => {
               const on = interests.includes(o.value);
               return (
                 <Pressable

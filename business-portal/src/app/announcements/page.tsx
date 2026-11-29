@@ -14,7 +14,7 @@ export default async function AnnouncementsPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login?next=/announcements");
 
-  const [{ data: ownedClasses }, { data: staffRows }, { data: authority }] = await Promise.all([
+  const [{ data: ownedClasses }, { data: staffRows }, { data: authority }, { data: lecturer }] = await Promise.all([
     supabase.from("class_offerings").select("id, course_code, course_title").eq("lecturer_user_id", user.id),
     supabase
       .from("class_staff")
@@ -28,6 +28,12 @@ export default async function AnnouncementsPage() {
       .eq("user_id", user.id)
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("lecturer_profiles")
+      .select("institution_id, status, institutions(name)")
+      .eq("user_id", user.id)
+      .eq("status", "approved")
+      .maybeSingle(),
   ]);
 
   const staffIds = (staffRows ?? []).map((r) => r.class_id as string);
@@ -39,7 +45,9 @@ export default async function AnnouncementsPage() {
   const classIds = Array.from(new Set(classes.map((c) => c.id)));
   const byClass = new Map(classes.map((c) => [c.id, c]));
 
-  const [{ data: announcements }, { data: schoolRows }] = await Promise.all([
+  const schoolInstId = (authority?.institution_id ?? lecturer?.institution_id) as string | undefined;
+
+  const [{ data: announcements }, { data: schoolRows }, { data: faculties }, { data: departments }] = await Promise.all([
     classIds.length
       ? supabase
           .from("class_announcements")
@@ -51,18 +59,36 @@ export default async function AnnouncementsPage() {
     authority
       ? supabase
           .from("school_announcements")
-          .select("id, title, body, audience, created_at")
+          .select("id, title, body, audience, scope, created_at")
           .eq("institution_id", authority.institution_id)
           .order("created_at", { ascending: false })
           .limit(30)
-      : Promise.resolve({ data: [] as { id: string; title: string; body: string; audience: string; created_at: string }[] }),
+      : lecturer
+        ? supabase
+            .from("school_announcements")
+            .select("id, title, body, audience, scope, created_at")
+            .eq("institution_id", lecturer.institution_id)
+            .in("audience", ["all", "lecturers"])
+            .order("created_at", { ascending: false })
+            .limit(30)
+        : Promise.resolve({ data: [] as { id: string; title: string; body: string; audience: string; scope: string; created_at: string }[] }),
+    authority && schoolInstId
+      ? supabase.from("faculties").select("id, name").eq("institution_id", schoolInstId).order("name")
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
+    authority && schoolInstId
+      ? supabase.from("departments").select("id, name").eq("institution_id", schoolInstId).order("name")
+      : Promise.resolve({ data: [] as { id: string; name: string }[] }),
   ]);
 
   const inst = authority
     ? Array.isArray(authority.institutions)
       ? authority.institutions[0]
       : authority.institutions
-    : null;
+    : lecturer
+      ? Array.isArray(lecturer.institutions)
+        ? lecturer.institutions[0]
+        : lecturer.institutions
+      : null;
 
   return (
     <Container>
@@ -74,26 +100,53 @@ export default async function AnnouncementsPage() {
             <h2 className="text-lg font-medium">
               School announcements · {(inst as { name?: string } | null)?.name || "Your school"}
             </h2>
-            <SchoolAnnouncementForm institutionId={authority.institution_id} />
+            <SchoolAnnouncementForm
+              institutionId={authority.institution_id}
+              faculties={faculties ?? []}
+              departments={departments ?? []}
+            />
             {(schoolRows ?? []).length ? (
               <ul className="space-y-3">
                 {(schoolRows ?? []).map((r) => (
                   <li key={r.id} className="rounded-xl border border-border px-4 py-3">
-                    <p className="text-xs uppercase tracking-wide text-muted">{r.audience}</p>
-                    <p className="font-medium">{r.title}</p>
+                    <p className="text-xs uppercase tracking-wide text-muted">
+                      {[r.audience, r.scope !== "school" ? r.scope : null, new Date(r.created_at).toLocaleDateString()]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    <p className="mt-1 font-medium">{r.title}</p>
                     <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{r.body}</p>
                   </li>
                 ))}
               </ul>
             ) : null}
           </section>
+        ) : lecturer && schoolRows?.length ? (
+          <section className="space-y-4">
+            <h2 className="text-lg font-medium">
+              From {(inst as { name?: string } | null)?.name || "your school"}
+            </h2>
+            <ul className="space-y-3">
+              {schoolRows.map((r) => (
+                <li key={r.id} className="rounded-xl border border-border px-4 py-3">
+                  <p className="text-xs uppercase tracking-wide text-muted">
+                    {[r.audience === "lecturers" ? "Lecturers" : "School-wide", new Date(r.created_at).toLocaleDateString()]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                  <p className="mt-1 font-medium">{r.title}</p>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{r.body}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
 
         {classIds.length || !authority ? (
           <section className="space-y-4">
-            {authority ? <h2 className="text-lg font-medium">Class announcements</h2> : null}
+            {authority || (lecturer && schoolRows?.length) ? <h2 className="text-lg font-medium">Class announcements</h2> : null}
             {!announcements?.length ? (
-              <EmptyState title="No announcements yet" description="Publish announcements from any class page." />
+              <EmptyState title="No class announcements yet" description="Publish announcements from any class page." />
             ) : (
               <ul className="space-y-3">
                 {announcements.map((a) => {

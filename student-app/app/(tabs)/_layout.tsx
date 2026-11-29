@@ -11,36 +11,59 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 export default function TabsLayout() {
   const { session, user, loading } = useAuth();
   const colors = useTheme();
-  const { isExamPrep, loading: kindLoading } = useStudentKind();
+  const { isExamPrep, goals, loading: kindLoading } = useStudentKind();
   const [needsCampus, setNeedsCampus] = useState<boolean | null>(null);
+  const [needsPrepSetup, setNeedsPrepSetup] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!user) {
       setNeedsCampus(null);
+      setNeedsPrepSetup(null);
       return;
     }
     let cancelled = false;
     const key = `campusos.hasCampus.${user.id}`;
+    const prepKey = `campusos.prepSetupDone.${user.id}`;
     async function check() {
       // Once a campus is set it stays set, so later launches skip the wait.
-      const known = await AsyncStorage.getItem(key).catch(() => null);
+      const [known, prepDone] = await Promise.all([
+        AsyncStorage.getItem(key).catch(() => null),
+        AsyncStorage.getItem(prepKey).catch(() => null),
+      ]);
       if (cancelled) return;
       if (known === "1") {
         setNeedsCampus(false);
-        return;
+      } else {
+        try {
+          const { data, error } = await supabase
+            .from("campus_memberships")
+            .select("id")
+            .eq("user_id", user!.id)
+            .limit(1);
+          if (cancelled) return;
+          const has = (data?.length ?? 0) > 0;
+          if (has) void AsyncStorage.setItem(key, "1").catch(() => undefined);
+          setNeedsCampus(!error && !has);
+        } catch {
+          if (!cancelled) setNeedsCampus(false);
+        }
       }
-      try {
-        const { data, error } = await supabase
-          .from("campus_memberships")
-          .select("id")
-          .eq("user_id", user!.id)
-          .limit(1);
-        if (cancelled) return;
-        const has = (data?.length ?? 0) > 0;
-        if (has) void AsyncStorage.setItem(key, "1").catch(() => undefined);
-        setNeedsCampus(!error && !has);
-      } catch {
-        if (!cancelled) setNeedsCampus(false);
+      if (prepDone === "1") {
+        if (!cancelled) setNeedsPrepSetup(false);
+      } else {
+        try {
+          const { data } = await supabase
+            .from("onboarding_progress")
+            .select("is_complete")
+            .eq("user_id", user!.id)
+            .maybeSingle();
+          if (cancelled) return;
+          const done = Boolean(data?.is_complete);
+          if (done) void AsyncStorage.setItem(prepKey, "1").catch(() => undefined);
+          setNeedsPrepSetup(!done);
+        } catch {
+          if (!cancelled) setNeedsPrepSetup(false);
+        }
       }
     }
     void check();
@@ -49,7 +72,7 @@ export default function TabsLayout() {
     };
   }, [user]);
 
-  if (loading || (session && (needsCampus === null || kindLoading))) {
+  if (loading || (session && (needsCampus === null || needsPrepSetup === null || kindLoading))) {
     return (
       <View
         style={{
@@ -68,7 +91,11 @@ export default function TabsLayout() {
     return <Redirect href="/(auth)/login" />;
   }
 
-  // Exam candidates are not in a school yet, so they skip campus setup.
+  // Exam candidates are not in a school yet, so they skip campus setup and finish exam goals once.
+  if (isExamPrep && needsPrepSetup && goals.subjects.length === 0 && !goals.date && !goals.school) {
+    return <Redirect href="/exam-goals?setup=1" />;
+  }
+
   if (needsCampus && !isExamPrep) {
     return <Redirect href="/onboarding" />;
   }

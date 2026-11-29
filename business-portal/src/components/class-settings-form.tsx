@@ -5,7 +5,7 @@ import { FormEvent, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button, Field } from "@/components/ui";
 
-const LEVELS = ["100", "200", "300", "400", "500", "600"];
+const LEVELS = ["100", "200", "300", "400", "500", "600", "ND1", "ND2", "HND1", "HND2", "Postgraduate"];
 const selectClass = "h-11 w-full rounded-2xl border border-border bg-bg px-3 text-sm";
 
 export function ClassSettingsForm({
@@ -71,7 +71,7 @@ export function ClassSettingsForm({
             <option value="">All levels</option>
             {LEVELS.map((l) => (
               <option key={l} value={l}>
-                {l} level
+                {l === "Postgraduate" ? "Postgraduate" : `${l} level`}
               </option>
             ))}
           </select>

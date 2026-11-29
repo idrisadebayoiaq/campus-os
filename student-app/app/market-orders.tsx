@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
@@ -75,7 +76,9 @@ function statusLine(o: Order, buying: boolean) {
   }
 }
 
-export default function MarketOrdersScreen() {
+export default schoolOnly(MarketOrdersScreen);
+
+function MarketOrdersScreen() {
   const { user } = useAuth();
   const cached = recall<{ orders: Order[]; codes: Record<string, string> }>(user ? `market-orders:${user.id}` : null);
   const [orders, setOrders] = useState<Order[]>(cached?.orders ?? []);

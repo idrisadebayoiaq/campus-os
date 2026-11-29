@@ -6,7 +6,7 @@ import { Button } from "@/components/ui";
 import { messageOf, rpc, statusLabel, type RoomRow } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/client";
 
-const WEB = process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app";
+const WEB = process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app";
 
 export function RoomStatusBar({ room, planOk }: { room: RoomRow; planOk: boolean }) {
   const router = useRouter();

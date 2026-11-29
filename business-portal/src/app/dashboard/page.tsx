@@ -189,9 +189,25 @@ export default async function DashboardPage() {
   );
 
   const pendingPersonas = pendingBusinessPersonas(access);
-  const applyHref = pendingPersonas[0]
-    ? `/apply/${TYPE_KEY[pendingPersonas[0]]}`
-    : "/apply";
+  const editableApp = (applications ?? []).find((a) => a.status === "needs_changes" || a.status === "draft");
+  const submittedApp = (applications ?? []).find((a) => a.status === "submitted" || a.status === "under_review");
+  const applyHref = editableApp
+    ? `/applications/${editableApp.id}`
+    : submittedApp
+      ? `/applications/${submittedApp.id}`
+      : pendingPersonas[0]
+        ? `/apply/${TYPE_KEY[pendingPersonas[0]]}`
+        : "/apply";
+  const applyLabel =
+    editableApp?.status === "needs_changes"
+      ? "Update your application"
+      : editableApp
+        ? "Continue your application"
+        : submittedApp
+          ? "View application status"
+          : pendingPersonas[0]
+            ? "Continue your application"
+            : "Get started";
 
   return (
     <Container className="space-y-8 py-8">
@@ -217,7 +233,7 @@ export default async function DashboardPage() {
               href={applyHref}
               className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent"
             >
-              {pendingPersonas[0] ? "Continue your application" : "Get started"}
+              {applyLabel}
             </a>
           ) : (
             quickLinks.slice(0, 3).map((item) => (
