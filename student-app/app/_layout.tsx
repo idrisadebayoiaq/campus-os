@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BrandSplash } from "@/src/components/brand-splash";
 import { AuthProvider, useAuth } from "@/src/lib/auth";
+import { useIncomingCalls } from "@/src/lib/calls";
 import { FeedbackProvider } from "@/src/lib/feedback";
 import { PayAuthProvider } from "@/src/lib/pay-auth";
 import { PaySheetProvider } from "@/src/lib/pay-sheet";
@@ -85,6 +86,7 @@ function RootNavigator() {
   const colors = useTheme();
   const { resolved } = useThemeControls();
   usePushNotifications();
+  useIncomingCalls();
   useBackToHome();
 
   return (
@@ -144,6 +146,8 @@ function RootNavigator() {
         <Stack.Screen name="meetings" options={{ headerShown: false }} />
         <Stack.Screen name="live/[room]" options={{ headerShown: false }} />
         <Stack.Screen name="preferences" options={{ headerShown: false }} />
+        <Stack.Screen name="call/[id]" options={{ headerShown: false, gestureEnabled: false, animation: "fade" }} />
+        <Stack.Screen name="calls" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/ai-profile" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/ai-avatar" options={{ headerShown: false }} />

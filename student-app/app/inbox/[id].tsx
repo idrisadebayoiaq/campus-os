@@ -52,6 +52,7 @@ import {
 } from "@/src/lib/chat-media";
 import { AiAvatar } from "@/src/lib/ai-avatars";
 import { useAuth } from "@/src/lib/auth";
+import { liveCallIn, placeCall, type LiveCall } from "@/src/lib/calls";
 import { callAi } from "@/src/lib/community";
 import { actionSheet, notify } from "@/src/lib/feedback";
 import { setOpenConversation } from "@/src/lib/push";
@@ -193,6 +194,9 @@ export default function ChatThreadScreen() {
   const [searchQ, setSearchQ] = useState("");
   const [sendPolicy, setSendPolicy] = useState<"all" | "admins">("all");
   const [iAmAdmin, setIAmAdmin] = useState(false);
+  const [canCall, setCanCall] = useState(false);
+  const [liveCall, setLiveCall] = useState<LiveCall | null>(null);
+  const [joiningCall, setJoiningCall] = useState(false);
   const welcomed = useRef(false);
   const { allowPath } = useStudyLock();
   const [listing, setListing] = useState<{ title: string; price: number | null; image: string | null; href: string } | null>(null);
@@ -201,6 +205,33 @@ export default function ChatThreadScreen() {
   const isSupport = kind === "support";
   const isGroup = kind === "group" || kind === "class" || kind === "room";
   const canWrite = sendPolicy === "all" || iAmAdmin;
+
+  // A call going on in this chat shows a "join" bar; check in while the chat is open.
+  useEffect(() => {
+    if (!id || !canCall) {
+      setLiveCall(null);
+      return;
+    }
+    let stop = false;
+    const check = () => {
+      void liveCallIn(id).then((c) => {
+        if (!stop) setLiveCall(c);
+      });
+    };
+    check();
+    const t = setInterval(check, 6000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+  }, [id, canCall]);
+
+  async function startCallHere(media: "voice" | "video") {
+    if (!id || joiningCall) return;
+    setJoiningCall(true);
+    await placeCall(id, media);
+    setJoiningCall(false);
+  }
   const [catchUp, setCatchUp] = useState<{
     loading: boolean;
     result: { summary: string; points?: string[]; for_you?: string[] } | null;
@@ -290,6 +321,8 @@ export default function ChatThreadScreen() {
     if (conv) {
       if (conv.kind === "ai") allowPath(`/inbox/${id}`);
       setKind(conv.kind);
+      // Personal, group, class and room chats can be called; business and support chats can't.
+      setCanCall(["direct", "group", "class", "room"].includes(conv.kind) && !conv.business_id);
     }
     setMessages(msgs);
     setLoading(false);
@@ -1001,6 +1034,16 @@ export default function ChatThreadScreen() {
             ) : null}
           </View>
         </Pressable>
+        {canCall && canWrite ? (
+          <>
+            <Pressable onPress={() => void startCallHere("video")} style={styles.iconBtn} accessibilityLabel="Video call">
+              <Ionicons name="videocam-outline" size={22} color={colors.fg} />
+            </Pressable>
+            <Pressable onPress={() => void startCallHere("voice")} style={styles.iconBtn} accessibilityLabel="Voice call">
+              <Ionicons name="call-outline" size={20} color={colors.fg} />
+            </Pressable>
+          </>
+        ) : null}
         <Pressable
           onPress={() => {
             setSearchOpen((v) => !v);
@@ -1015,6 +1058,25 @@ export default function ChatThreadScreen() {
           <Ionicons name="ellipsis-vertical" size={18} color={colors.fg} />
         </Pressable>
       </View>
+
+      {liveCall ? (
+        <Pressable
+          onPress={() => void startCallHere(liveCall.media_type)}
+          style={[styles.rateBar, { backgroundColor: colors.success, justifyContent: "space-between" }]}
+          accessibilityLabel="Join the call"
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1 }}>
+            <Ionicons name={liveCall.media_type === "video" ? "videocam" : "call"} size={16} color="#fff" />
+            <AppText size={13} weight="700" style={{ color: "#fff" }} numberOfLines={1}>
+              {liveCall.media_type === "video" ? "Video" : "Voice"} call in progress
+              {liveCall.in_call > 0 ? ` · ${liveCall.in_call} in call` : ""}
+            </AppText>
+          </View>
+          <AppText size={13} weight="700" style={{ color: "#fff" }}>
+            Tap to join
+          </AppText>
+        </Pressable>
+      ) : null}
 
       {searchOpen ? (
         <View style={[styles.rateBar, { backgroundColor: colors.surface, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth }]}>

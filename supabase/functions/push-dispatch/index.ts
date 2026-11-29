@@ -29,7 +29,7 @@ const CHANNELS: Record<string, { id: string; sound: string }> = {
   chat: { id: "campusos_chat_s2", sound: "campusos_message" },
   rooms: { id: "campusos_rooms_s2", sound: "campusos_message" },
   mentions: { id: "campusos_chat_s2", sound: "campusos_message" },
-  call: { id: "campusos_call_s2", sound: "campusos_call" },
+  call: { id: "campusos_call_s3", sound: "campusos_call_long" },
   money: { id: "campusos_money_s2", sound: "campusos_money" },
   school: { id: "campusos_school_s2", sound: "campusos_other" },
 };

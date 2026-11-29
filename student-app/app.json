@@ -37,6 +37,7 @@
         "android.permission.VIBRATE",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.BLUETOOTH_CONNECT",
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION"
       ]
@@ -47,6 +48,14 @@
     },
     "plugins": [
       "expo-router",
+      "@livekit/react-native-expo-plugin",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "CampusOS uses the camera for video calls, your profile picture, ID verification and chat photos.",
+          "microphonePermission": "CampusOS uses the microphone for voice and video calls."
+        }
+      ],
       [
         "expo-build-properties",
         {
@@ -75,7 +84,7 @@
             "./assets/sounds/campusos_other.mp3",
             "./assets/sounds/campusos_message.mp3",
             "./assets/sounds/campusos_money.mp3",
-            "./assets/sounds/campusos_call.mp3"
+            "./assets/sounds/campusos_call_long.mp3"
           ]
         }
       ],

@@ -234,6 +234,13 @@ export default function InboxScreen() {
           Chat
         </AppText>
         <Pressable
+          onPress={() => router.push("/calls" as never)}
+          style={[styles.fabSmall, { backgroundColor: colors.surface, marginRight: 8 }]}
+          accessibilityLabel="Calls"
+        >
+          <Ionicons name="call-outline" size={19} color={colors.fg} />
+        </Pressable>
+        <Pressable
           onPress={() => setComposeOpen(true)}
           style={[styles.fabSmall, { backgroundColor: colors.inverseBg }]}
           accessibilityLabel="New chat"
