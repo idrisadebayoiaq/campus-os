@@ -1,13 +1,15 @@
-// Identity checks for students, powered by Didit (https://didit.me).
+// Identity checks for students, powered by ID Analyzer (https://developer.idanalyzer.com).
 //
 // POST multipart/form-data with the student's session (Authorization: Bearer <JWT>):
-//   kind=nin       nin=<11 digits>             selfie=<image>   NIN looked up at NIMC and face-matched
-//   kind=document  front=<image> [back=<image>] selfie=<image>   passport / ID card / driver's licence scan,
-//                                                                 then the selfie is matched to its photo
+//   kind=nin       nin=<11 digits>  front=<photo of NIN slip or card>  selfie=<photo>
+//   kind=document  front=<photo>    [back=<photo>]                     selfie=<photo>
+//                  (international passport, national ID card, driver's licence, voter's card)
+// One /scan call reads the document (OCR, forgery checks) and face-matches the selfie to the photo on it.
 // Replies { status: "approved" | "declined" | "review", reason?, sandbox }.
+// Reviews are finished in the ID Analyzer portal and reported back to idanalyzer-webhook.
 //
-// Secret: DIDIT_API_KEY (Supabase › Edge Functions › Secrets), or public.internal_secrets 'didit_api_key'.
-// sk_test_ keys are Didit's sandbox: nothing real is checked and results are simulated.
+// Secrets: ID_ANALYZER_API_KEY and ID_ANALYZER_PROFILE (env), or public.internal_secrets
+// 'id_analyzer_api_key' and 'id_analyzer_profile'.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -18,9 +20,8 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const DIDIT = "https://verification.didit.me/v3";
+const API = "https://api2.idanalyzer.com";
 const DAILY_TRIES = 5;
-const FACE_THRESHOLD = Number(Deno.env.get("DIDIT_FACE_THRESHOLD") || 45);
 
 function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -30,22 +31,17 @@ function json(data: unknown, status = 200) {
 }
 
 type Status = "approved" | "declined" | "review";
-type Verdict = {
-  status: Status;
-  reason?: string;
-  documentType?: string;
-  idLast4?: string;
-  holderName?: string;
-  requestId?: string;
+type Warning = { code?: string; decision?: string; description?: string };
+type Scan = {
+  transactionId?: string;
+  decision?: string;
+  warning?: Warning[];
+  data?: Record<string, unknown>;
+  scores?: { faceCompare?: number };
 };
-type Warning = { risk?: string; short_description?: string };
-type Profile = { first_name?: string | null; last_name?: string | null; full_name?: string | null; date_of_birth?: string | null };
+type Profile = { first_name?: string | null; last_name?: string | null; full_name?: string | null };
 
-class DiditError extends Error {
-  constructor(public code: number, message: string) {
-    super(message);
-  }
-}
+const clean = (v?: string | null) => v?.trim().replace(/^["']|["']$/g, "") || "";
 
 const words = (s?: string | null) =>
   (s ?? "")
@@ -55,146 +51,56 @@ const words = (s?: string | null) =>
     .split(/[^a-z]+/)
     .filter((w) => w.length > 1);
 
-/** True when the name on the ID shares at least one name with the student's profile. */
+/** True when the name on the document shares at least one name with the student's profile. */
 function namesOverlap(idName: string | undefined, p: Profile) {
   const mine = new Set([...words(p.full_name), ...words(p.first_name), ...words(p.last_name)]);
   if (!mine.size || !idName) return true;
   return words(idName).some((w) => mine.has(w));
 }
 
-function firstWarning(list: unknown): string | undefined {
-  const w = (Array.isArray(list) ? list : [])[0] as Warning | undefined;
-  return w?.short_description || w?.risk;
+/** ID Analyzer returns extracted fields as lists: [{ value, ... }]. */
+function field(data: Record<string, unknown>, key: string): string | undefined {
+  const v = data[key];
+  if (Array.isArray(v)) {
+    const first = v[0] as { value?: unknown } | undefined;
+    return first?.value ? String(first.value) : undefined;
+  }
+  if (typeof v === "string" && v) return v;
+  return undefined;
 }
 
-function mapStatus(s: unknown): Status {
-  if (s === "Approved") return "approved";
-  if (s === "Declined") return "declined";
-  return "review";
+function reasonFrom(warnings: Warning[] | undefined) {
+  const list = warnings ?? [];
+  const w = list.find((x) => x.decision === "reject") ?? list.find((x) => x.decision === "review");
+  return w?.description || undefined;
 }
 
-async function didit(key: string, path: string, form: FormData) {
-  const res = await fetch(`${DIDIT}${path}`, {
+async function b64(f: File) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+class ProviderError extends Error {
+  constructor(
+    public code: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function scan(key: string, body: Record<string, unknown>): Promise<{ status: number; body: Scan & { error?: { code?: string; message?: string } } }> {
+  const res = await fetch(`${API}/scan`, {
     method: "POST",
-    headers: { "x-api-key": key },
-    body: form,
-    signal: AbortSignal.timeout(45_000),
+    headers: { "X-API-KEY": key, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(60_000),
   });
-  const body = await res.json().catch(() => ({}));
-  if (res.status === 403) throw new DiditError(503, "ID checks aren't set up yet. Try again later.");
-  if (res.status === 402) throw new DiditError(503, "ID checks are paused right now. Try again later.");
-  if (res.status === 429) throw new DiditError(429, "Too many ID checks right now. Try again in a few minutes.");
-  if (res.status >= 500) throw new DiditError(502, "The ID service is down. Try again shortly.");
-  return { status: res.status, body: body as Record<string, unknown> };
+  const parsed = await res.json().catch(() => ({}));
+  return { status: res.status, body: parsed };
 }
-
-async function checkNin(key: string, uid: string, nin: string, selfie: File, p: Profile): Promise<Verdict> {
-  const form = new FormData();
-  form.set("issuing_state", "NGA");
-  form.set("services", "nga_national_id_facial");
-  form.set("national_id", nin);
-  form.set("selfie", selfie, selfie.name || "selfie.jpg");
-  if (p.first_name) form.set("first_name", p.first_name);
-  if (p.last_name) form.set("last_name", p.last_name);
-  if (p.date_of_birth) form.set("date_of_birth", p.date_of_birth);
-  form.set("vendor_data", uid);
-
-  const { status, body } = await didit(key, "/database-validation/", form);
-  if (status === 400) {
-    return { status: "declined", reason: "Check the NIN and try again.", idLast4: nin.slice(-4) };
-  }
-  const dv = (body.database_validation ?? {}) as Record<string, unknown>;
-  const warnings = (dv.warnings ?? body.warnings) as Warning[] | undefined;
-  const risks = (warnings ?? []).map((w) => w.risk);
-  const source = (dv.source_data ?? {}) as Record<string, unknown>;
-  const holderName = [source.first_name, source.middle_name, source.last_name].filter(Boolean).join(" ") || undefined;
-  const base = { idLast4: nin.slice(-4), documentType: "NIN", holderName, requestId: String(body.request_id ?? "") };
-
-  if (risks.includes("BIOMETRIC_NO_MATCH")) {
-    return { ...base, status: "declined", reason: "Your selfie doesn't match the photo NIMC has for this NIN." };
-  }
-  if (risks.includes("DOCUMENT_NOT_FOUND")) {
-    return { ...base, status: "declined", reason: "That NIN wasn't found. Check the number and try again." };
-  }
-  const verdict = mapStatus(dv.status);
-  if (verdict === "approved") {
-    const v = (dv.validations ?? {}) as Record<string, string>;
-    if (v.full_name === "no_match") {
-      return { ...base, status: "review", reason: "The name on your NIN doesn't match your profile name." };
-    }
-  }
-  return { ...base, status: verdict, reason: verdict === "approved" ? undefined : firstWarning(warnings) };
-}
-
-function base64ToBlob(data: string) {
-  const raw = data.replace(/^data:[^,]+,/, "");
-  const bin = atob(raw);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type: "image/jpeg" });
-}
-
-async function portraitBlob(portrait: string) {
-  if (/^https?:\/\//.test(portrait)) {
-    const res = await fetch(portrait, { signal: AbortSignal.timeout(15_000) });
-    return res.ok ? await res.blob() : null;
-  }
-  return base64ToBlob(portrait);
-}
-
-async function checkDocument(
-  key: string,
-  uid: string,
-  front: File,
-  back: File | null,
-  selfie: File,
-  p: Profile,
-  sandbox: boolean,
-): Promise<Verdict> {
-  const form = new FormData();
-  form.set("front_image", front, front.name || "front.jpg");
-  if (back) form.set("back_image", back, back.name || "back.jpg");
-  form.set("save_api_request", "false");
-  form.set("vendor_data", uid);
-
-  const { status, body } = await didit(key, "/id-verification/", form);
-  if (status === 400) {
-    return { status: "declined", reason: "We couldn't read that document. Take a clear photo with all four corners showing." };
-  }
-  const iv = (body.id_verification ?? {}) as Record<string, unknown>;
-  const docNo = String(iv.document_number ?? iv.personal_number ?? "");
-  const base = {
-    documentType: String(iv.document_type ?? "") || undefined,
-    idLast4: docNo ? docNo.slice(-4) : undefined,
-    holderName: String(iv.full_name ?? "") || undefined,
-    requestId: String(body.request_id ?? ""),
-  };
-  const verdict = mapStatus(iv.status);
-  if (verdict !== "approved") return { ...base, status: verdict, reason: firstWarning(iv.warnings) };
-
-  // The cropped portrait when Didit returns one, otherwise the whole front photo (it shows the same face).
-  const portrait = typeof iv.portrait_image === "string" && iv.portrait_image ? await portraitBlob(iv.portrait_image) : null;
-
-  const fm = new FormData();
-  fm.set("user_image", selfie, selfie.name || "selfie.jpg");
-  fm.set("ref_image", portrait ?? front, portrait ? "portrait.jpg" : front.name || "front.jpg");
-  fm.set("face_match_score_decline_threshold", String(FACE_THRESHOLD));
-  fm.set("rotate_image", "true");
-  fm.set("save_api_request", "false");
-  fm.set("vendor_data", uid);
-  const match = await didit(key, "/face-match/", fm);
-  const face = (match.body.face_match ?? {}) as Record<string, unknown>;
-  if (face.status !== "Approved") {
-    return { ...base, status: "declined", reason: "Your selfie doesn't match the photo on the document." };
-  }
-  // Sandbox always reads the document as "Sandbox User", so only compare names on live checks.
-  if (!sandbox && !namesOverlap(base.holderName, p)) {
-    return { ...base, status: "review", reason: "The name on the document doesn't match your profile name." };
-  }
-  return { ...base, status: "approved" };
-}
-
-const clean = (v?: string | null) => v?.trim().replace(/^["']|["']$/g, "") || "";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -215,13 +121,16 @@ Deno.serve(async (req) => {
 
   const admin = createClient(url, service, { auth: { persistSession: false } });
 
-  let key = clean(Deno.env.get("DIDIT_API_KEY"));
-  if (!key) {
-    const { data } = await admin.from("internal_secrets").select("value").eq("key", "didit_api_key").maybeSingle();
-    key = clean((data as { value?: string } | null)?.value);
+  let key = clean(Deno.env.get("ID_ANALYZER_API_KEY"));
+  let profileId = clean(Deno.env.get("ID_ANALYZER_PROFILE"));
+  if (!key || !profileId) {
+    const { data } = await admin.from("internal_secrets").select("key, value").in("key", ["id_analyzer_api_key", "id_analyzer_profile"]);
+    for (const row of (data ?? []) as { key: string; value: string }[]) {
+      if (row.key === "id_analyzer_api_key" && !key) key = clean(row.value);
+      if (row.key === "id_analyzer_profile" && !profileId) profileId = clean(row.value);
+    }
   }
-  if (!key) return json({ error: "ID checks aren't set up yet. Try again later." }, 503);
-  const sandbox = key.startsWith("sk_test_");
+  if (!key || !profileId) return json({ error: "ID checks aren't set up yet. Try again later." }, 503);
 
   let form: FormData;
   try {
@@ -234,11 +143,20 @@ Deno.serve(async (req) => {
     const v = form.get(name);
     return v instanceof File && v.size > 0 ? v : null;
   };
-  const selfie = file("selfie");
   if (kind !== "nin" && kind !== "document") return json({ error: "Choose NIN or document." }, 400);
+  const selfie = file("selfie");
+  const front = file("front");
+  const back = file("back");
   if (!selfie) return json({ error: "Take a selfie first." }, 400);
-  for (const f of [selfie, file("front"), file("back")]) {
+  if (!front) return json({ error: "Take a photo of your document first." }, 400);
+  for (const f of [selfie, front, back]) {
     if (f && f.size > 5 * 1024 * 1024) return json({ error: "That photo is too large. Try again with a smaller one." }, 413);
+  }
+
+  let nin = "";
+  if (kind === "nin") {
+    nin = String(form.get("nin") ?? "").replace(/\D/g, "");
+    if (nin.length !== 11) return json({ error: "Your NIN has 11 digits." }, 400);
   }
 
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
@@ -251,28 +169,58 @@ Deno.serve(async (req) => {
     return json({ error: "You've used today's ID checks. Try again tomorrow or upload your student ID instead." }, 429);
   }
 
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("first_name, last_name, full_name, date_of_birth")
-    .eq("id", user.id)
-    .maybeSingle();
+  const { data: profile } = await admin.from("profiles").select("first_name, last_name, full_name").eq("id", user.id).maybeSingle();
   const p = (profile ?? {}) as Profile;
 
-  let verdict: Verdict;
+  const body: Record<string, unknown> = {
+    profile: profileId,
+    document: await b64(front),
+    face: await b64(selfie),
+    restrictType: kind === "nin" ? "I" : "IPD",
+    customData: user.id,
+  };
+  if (back) body.documentBack = await b64(back);
+  if (nin) body.verifyDocumentNumber = nin;
+
+  let verdict: { status: Status; reason?: string; idLast4?: string; holderName?: string; requestId?: string; documentType?: string };
   try {
-    if (kind === "nin") {
-      const nin = String(form.get("nin") ?? "").replace(/\D/g, "");
-      if (nin.length !== 11) return json({ error: "Your NIN has 11 digits." }, 400);
-      verdict = await checkNin(key, user.id, nin, selfie, p);
+    const { status, body: res } = await scan(key, body);
+    if (status === 401 || status === 403) throw new ProviderError(503, "ID checks aren't set up yet. Try again later.");
+    if (status === 402 || status === 429) throw new ProviderError(503, "ID checks are paused right now. Try again later.");
+    if (status === 400 || status === 415) {
+      const msg = res.error?.message ?? "";
+      if (/corrupt|format|not supported/i.test(msg)) {
+        return json({ error: "We couldn't read that photo. Use a clear JPG or PNG with all four corners showing." }, 400);
+      }
+      throw new ProviderError(400, "We couldn't read that photo. Retake it and try again.");
+    }
+    if (status >= 500 || !res.decision) throw new ProviderError(502, "The ID service is down. Try again shortly.");
+
+    const data = res.data ?? {};
+    const docNo = field(data, "documentNumber") ?? field(data, "personalNumber") ?? "";
+    const holderName = field(data, "fullName") ?? field(data, "fullname");
+    const warnings = res.warning ?? [];
+    const base = {
+      requestId: res.transactionId ? String(res.transactionId) : undefined,
+      idLast4: docNo ? docNo.slice(-4) : undefined,
+      holderName,
+      documentType: kind === "nin" ? "NIN" : field(data, "documentType") || "ID document",
+    };
+    if (res.decision === "accept") {
+      verdict = { ...base, status: "approved" };
+    } else if (res.decision === "reject") {
+      verdict = { ...base, status: "declined", reason: reasonFrom(warnings) || "We couldn't verify that document. Try clearer photos." };
     } else {
-      const front = file("front");
-      if (!front) return json({ error: "Take a photo of the front of your document." }, 400);
-      verdict = await checkDocument(key, user.id, front, file("back"), selfie, p, sandbox);
+      verdict = { ...base, status: "review", reason: reasonFrom(warnings) };
+    }
+    // Name on the document must roughly match the student's profile; otherwise a person reviews it.
+    if (verdict.status === "approved" && !namesOverlap(holderName, p)) {
+      verdict = { ...base, status: "review", reason: "The name on the document doesn't match your profile name." };
     }
   } catch (e) {
-    if (e instanceof DiditError) return json({ error: e.message }, e.code);
+    if (e instanceof ProviderError) return json({ error: e.message }, e.code);
     const timeout = e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError");
-    console.error("didit_failed", e instanceof Error ? e.message : String(e));
+    console.error("idanalyzer_failed", e instanceof Error ? e.message : String(e));
     return json({ error: timeout ? "The ID check took too long. Try again." : "Couldn't reach the ID service. Try again." }, 502);
   }
 
@@ -280,7 +228,7 @@ Deno.serve(async (req) => {
     p_user: user.id,
     p_kind: kind,
     p_status: verdict.status,
-    p_sandbox: sandbox,
+    p_sandbox: false,
     p_request_id: verdict.requestId || null,
     p_document_type: verdict.documentType || null,
     p_id_last4: verdict.idLast4 || null,
@@ -292,5 +240,5 @@ Deno.serve(async (req) => {
     return json({ error: "Your check finished but we couldn't save it. Try again." }, 500);
   }
 
-  return json({ status: verdict.status, reason: verdict.reason, sandbox });
+  return json({ status: verdict.status, reason: verdict.reason, sandbox: false });
 });

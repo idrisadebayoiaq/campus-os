@@ -112,24 +112,22 @@ function photoPart(p: IdentityPhoto, name: string) {
 }
 
 /**
- * Instant identity check (Didit): NIN + selfie, or a passport / ID card photo + selfie.
- * Approved checks verify the student straight away.
+ * Instant identity check (ID Analyzer): a NIN slip/card or a passport / ID card photo, plus a selfie.
+ * Approved checks verify the student straight away; unclear ones go to review.
  */
 export async function verifyIdentity(
   supabase: SupabaseClient,
   input:
-    | { kind: "nin"; nin: string; selfie: IdentityPhoto }
+    | { kind: "nin"; nin: string; front: IdentityPhoto; selfie: IdentityPhoto }
     | { kind: "document"; front: IdentityPhoto; back?: IdentityPhoto | null; selfie: IdentityPhoto },
 ): Promise<IdentityResult> {
   const { data: s } = await supabase.auth.getSession();
   const form = new FormData();
   form.append("kind", input.kind);
   form.append("selfie", photoPart(input.selfie, "selfie"));
+  form.append("front", photoPart(input.front, "front"));
   if (input.kind === "nin") form.append("nin", input.nin.replace(/\D/g, ""));
-  else {
-    form.append("front", photoPart(input.front, "front"));
-    if (input.back) form.append("back", photoPart(input.back, "back"));
-  }
+  else if (input.back) form.append("back", photoPart(input.back, "back"));
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 90_000);
   try {

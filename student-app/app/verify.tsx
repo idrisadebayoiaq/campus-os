@@ -90,8 +90,8 @@ export default function VerifyScreen() {
       notify("Check your NIN", "Your NIN has 11 digits.", undefined, { tone: "warn" });
       return;
     }
-    if (idKind === "document" && !front) {
-      notify("Add your document", "Take a photo of the front first.", undefined, { tone: "warn" });
+    if (!front) {
+      notify("Add your document", idKind === "nin" ? "Take a photo of your NIN slip or card first." : "Take a photo of the front first.", undefined, { tone: "warn" });
       return;
     }
     const selfie = await takePhoto(true);
@@ -99,8 +99,8 @@ export default function VerifyScreen() {
     setBusy("identity");
     const res =
       idKind === "nin"
-        ? await verifyIdentity(supabase, { kind: "nin", nin, selfie })
-        : await verifyIdentity(supabase, { kind: "document", front: front!, back, selfie });
+        ? await verifyIdentity(supabase, { kind: "nin", nin, front, selfie })
+        : await verifyIdentity(supabase, { kind: "document", front, back, selfie });
     setBusy(null);
     if (!res.ok) {
       notify("Couldn't check your ID", res.error, undefined, { tone: "danger" });
@@ -192,43 +192,48 @@ export default function VerifyScreen() {
                 onChange={setIdKind}
               />
               {idKind === "nin" ? (
-                <Input
-                  value={nin}
-                  onChangeText={(v) => setNin(v.replace(/\D/g, "").slice(0, 11))}
-                  keyboardType="number-pad"
-                  maxLength={11}
-                  placeholder="11-digit NIN"
-                />
-              ) : (
                 <>
+                  <Input
+                    value={nin}
+                    onChangeText={(v) => setNin(v.replace(/\D/g, "").slice(0, 11))}
+                    keyboardType="number-pad"
+                    maxLength={11}
+                    placeholder="11-digit NIN"
+                  />
                   <AppText muted size={13}>
-                    International passport, national ID card, driver&apos;s licence or voter&apos;s card. Show all four corners.
+                    Photo of your NIN slip or NIMC card. The number must match what you typed.
                   </AppText>
-                  <View style={styles.row}>
-                    <Button
-                      title={front ? "Front ✓" : "Photo of front"}
-                      variant={front ? "secondary" : "primary"}
-                      onPress={() => void takePhoto(false).then((p) => p && setFront(p))}
-                      disabled={busy !== null}
-                      style={{ flex: 1 }}
-                      compact
-                    />
-                    <Button
-                      title={back ? "Back ✓" : "Back (cards)"}
-                      variant="secondary"
-                      onPress={() => void takePhoto(false).then((p) => p && setBack(p))}
-                      disabled={busy !== null}
-                      style={{ flex: 1 }}
-                      compact
-                    />
-                  </View>
                 </>
+              ) : (
+                <AppText muted size={13}>
+                  International passport, national ID card, driver&apos;s licence or voter&apos;s card. Show all four corners.
+                </AppText>
               )}
+              <View style={styles.row}>
+                <Button
+                  title={front ? "Front ✓" : "Photo of front"}
+                  variant={front ? "secondary" : "primary"}
+                  onPress={() => void takePhoto(false).then((p) => p && setFront(p))}
+                  disabled={busy !== null}
+                  style={{ flex: 1 }}
+                  compact
+                />
+                {idKind === "document" ? (
+                  <Button
+                    title={back ? "Back ✓" : "Back (cards)"}
+                    variant="secondary"
+                    onPress={() => void takePhoto(false).then((p) => p && setBack(p))}
+                    disabled={busy !== null}
+                    style={{ flex: 1 }}
+                    compact
+                  />
+                ) : null}
+              </View>
               <Button
                 title="Take selfie and verify"
                 onPress={() => void onIdentity()}
                 loading={busy === "identity"}
-                disabled={busy !== null || (idKind === "nin" ? nin.length !== 11 : !front)}
+                disabled={busy !== null || !front || (idKind === "nin" && nin.length !== 11)}
               />
             </View>
           </Section>
