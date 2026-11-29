@@ -2,7 +2,7 @@
   "expo": {
     "name": "CampusOS",
     "slug": "campusos-student",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "campusos",
@@ -20,7 +20,7 @@
     "android": {
       "package": "com.campusos.app",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 20,
+      "versionCode": 21,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#AB9FF2",
