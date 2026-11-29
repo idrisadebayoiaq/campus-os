@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -87,7 +88,9 @@ type Snapshot = {
   meta: BizMeta | null;
 };
 
-export default function BusinessDetailScreen() {
+export default schoolOnly(BusinessDetailScreen, { redirect: "/(tabs)/housing" });
+
+function BusinessDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const colors = useTheme();

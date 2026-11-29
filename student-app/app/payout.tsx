@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -22,7 +23,9 @@ type Summary = {
   wallet_cap: number;
 };
 
-export default function PayoutScreen() {
+export default schoolOnly(PayoutScreen, { redirect: "/(tabs)" });
+
+function PayoutScreen() {
   const { user } = useAuth();
   const { confirm } = usePayAuth();
   const params = useLocalSearchParams<{ to?: string }>();

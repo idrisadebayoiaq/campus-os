@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -149,7 +150,9 @@ function minutesLeft(closesAt: string) {
   return Math.max(0, Math.ceil((new Date(closesAt).getTime() - Date.now()) / 60000));
 }
 
-export default function ClassScreen() {
+export default schoolOnly(ClassScreen, { redirect: "/(tabs)/study" });
+
+function ClassScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const classId = String(id || "");
   const { user } = useAuth();

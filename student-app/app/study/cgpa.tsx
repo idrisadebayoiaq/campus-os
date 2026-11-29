@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { Redirect } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
@@ -86,7 +87,9 @@ function Summary({ items }: { items: GradeEntry[] }) {
   );
 }
 
-export default function CgpaScreen() {
+export default schoolOnly(CgpaScreen, { redirect: "/(tabs)/study" });
+
+function CgpaScreen() {
   const { isExamPrep, loading } = useStudentKind();
   if (!loading && isExamPrep) return <Redirect href="/(tabs)/study" />;
 

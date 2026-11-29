@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
@@ -28,7 +29,9 @@ const FILTERS = [
   { value: "ended", label: "Past" },
 ];
 
-export default function MeetingsScreen() {
+export default schoolOnly(MeetingsScreen, { redirect: "/(tabs)" });
+
+function MeetingsScreen() {
   const { user } = useAuth();
   const [rows, setRows] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);

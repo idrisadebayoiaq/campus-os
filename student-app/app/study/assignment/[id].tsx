@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -51,7 +52,9 @@ function randomId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export default function ClassAssignmentScreen() {
+export default schoolOnly(ClassAssignmentScreen, { redirect: "/(tabs)/study" });
+
+function ClassAssignmentScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const assignmentId = String(id || "");
   const { user } = useAuth();

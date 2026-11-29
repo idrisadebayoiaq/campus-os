@@ -8,6 +8,7 @@ import { Select } from "@/src/components/picker-sheet";
 import { TxList } from "@/src/components/tx-rows";
 import { DebitCard, PayoutCard, WALLET_CARD_HEIGHT, type LinkedCard } from "@/src/components/wallet-cards";
 import { useAuth } from "@/src/lib/auth";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { formatNaira } from "@/src/lib/campus";
 import { notify } from "@/src/lib/feedback";
 import { callPaystack } from "@/src/lib/payments";
@@ -54,6 +55,7 @@ type Snapshot = {
 
 export default function WalletScreen() {
   const { user } = useAuth();
+  const { isExamPrep } = useStudentKind();
   const colors = useTheme();
   const { width } = useWindowDimensions();
   const snapKey = user ? `wallet:${user.id}` : null;
@@ -196,7 +198,7 @@ export default function WalletScreen() {
   }
 
   const canTopUp = info.enabled && !frozen;
-  const showSeller = !!seller?.is_seller;
+  const showSeller = !!seller?.is_seller && !isExamPrep;
   const snap = cardWidth + CARD_GAP;
 
   if (!gate.open) {
@@ -263,7 +265,7 @@ export default function WalletScreen() {
         <Action icon="add-circle-outline" label="Add money" active={showTopUp} onPress={() => setShowTopUp((v) => !v)} />
         <Action icon="paper-plane-outline" label="Send" onPress={() => router.push(account?.account_number ? "/transfer" : "/wallet-account")} />
         <Action icon="receipt-outline" label="History" onPress={() => router.push("/transactions")} />
-        <Action icon="bag-handle-outline" label="Purchases" onPress={() => router.push("/market-orders")} />
+        {!isExamPrep ? <Action icon="bag-handle-outline" label="Purchases" onPress={() => router.push("/market-orders")} /> : null}
         <Action icon="diamond-outline" label="Premium" onPress={() => router.push("/premium")} />
       </View>
 
@@ -322,10 +324,10 @@ export default function WalletScreen() {
 
       <Section title="More">
         <Group>
-          <ListRow icon="bag-handle-outline" title="Purchases & sales" onPress={() => router.push("/market-orders")} />
+          {!isExamPrep ? <ListRow icon="bag-handle-outline" title="Purchases & sales" onPress={() => router.push("/market-orders")} /> : null}
           <ListRow icon="keypad-outline" title="My account number" onPress={() => router.push("/wallet-account")} />
           <ListRow icon="receipt-outline" title="Payment requests" onPress={() => router.push("/payments")} />
-          <ListRow icon="cash-outline" title="Earnings & bank account" onPress={() => router.push("/earnings")} />
+          {!isExamPrep ? <ListRow icon="cash-outline" title="Earnings & bank account" onPress={() => router.push("/earnings")} /> : null}
           <ListRow icon="lock-closed-outline" title="Passcode, PIN & fingerprint" onPress={() => router.push("/payment-security")} />
         </Group>
       </Section>

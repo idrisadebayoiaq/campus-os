@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -33,7 +34,9 @@ function repLabel(role: string) {
   return role === "assistant_rep" ? "Assistant class rep" : "Class rep";
 }
 
-export default function RolesScreen() {
+export default schoolOnly(RolesScreen, { redirect: "/(tabs)" });
+
+function RolesScreen() {
   const { user } = useAuth();
   const [offices, setOffices] = useState<Office[]>([]);
   const [reps, setReps] = useState<RepRole[]>([]);

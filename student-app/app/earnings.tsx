@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
@@ -26,7 +27,9 @@ const KIND: Record<string, string> = {
   adjust: "Adjustment",
 };
 
-export default function EarningsScreen() {
+export default schoolOnly(EarningsScreen, { redirect: "/(tabs)" });
+
+function EarningsScreen() {
   const { user } = useAuth();
   const { confirm: confirmPay } = usePayAuth();
   const [balance, setBalance] = useState(0);

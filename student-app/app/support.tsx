@@ -5,6 +5,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Group, ListRow, PageShell, Pill, Section, type Tone } from "@/src/components/page";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { STUDENT_TOPICS, TICKET_STATUS_LABEL, loadMyTickets, type SupportTicketRow } from "@/src/lib/support";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -31,6 +32,7 @@ const TONE: Record<SupportTicketRow["status"], Tone> = {
 
 export default function SupportScreen() {
   const { user } = useAuth();
+  const { isExamPrep } = useStudentKind();
   const colors = useTheme();
   const [tickets, setTickets] = useState<SupportTicketRow[]>([]);
 
@@ -109,7 +111,7 @@ export default function SupportScreen() {
 
       <Section title="More">
         <Group>
-          <ListRow icon="book-outline" title="Campus guides" onPress={() => router.push("/explore/guides")} />
+          {!isExamPrep ? <ListRow icon="book-outline" title="Campus guides" onPress={() => router.push("/explore/guides")} /> : null}
           <ListRow icon="mail-outline" title="Email us" value={SUPPORT_EMAIL} onPress={() => void Linking.openURL(`mailto:${SUPPORT_EMAIL}`)} />
         </Group>
       </Section>

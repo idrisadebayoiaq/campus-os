@@ -1,3 +1,4 @@
+import { schoolOnly } from "@/src/components/school-only";
 import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
@@ -18,7 +19,9 @@ type Guide = {
   slug?: string | null;
 };
 
-export default function GuidesScreen() {
+export default schoolOnly(GuidesScreen, { redirect: "/(tabs)" });
+
+function GuidesScreen() {
   const { user } = useAuth();
   const colors = useTheme();
   const [items, setItems] = useState<Guide[]>([]);

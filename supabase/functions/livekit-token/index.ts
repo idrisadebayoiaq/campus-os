@@ -20,12 +20,22 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
   try {
-    const apiKey = Deno.env.get("LIVEKIT_API_KEY");
-    const apiSecret = Deno.env.get("LIVEKIT_API_SECRET");
-    const livekitUrl = Deno.env.get("LIVEKIT_URL");
+    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+    // Credentials stored in internal_secrets (service role only) win over the function's env vars.
+    const stored: Record<string, string> = {};
+    {
+      const svc = createClient(supabaseUrl, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: secretRows } = await svc
+        .from("internal_secrets")
+        .select("key, value")
+        .in("key", ["livekit_api_key", "livekit_api_secret", "livekit_url"]);
+      for (const r of secretRows ?? []) stored[r.key] = r.value;
+    }
+    const apiKey = stored.livekit_api_key || Deno.env.get("LIVEKIT_API_KEY");
+    const apiSecret = stored.livekit_api_secret || Deno.env.get("LIVEKIT_API_SECRET");
+    const livekitUrl = stored.livekit_url || Deno.env.get("LIVEKIT_URL");
     if (!apiKey || !apiSecret || !livekitUrl) return json({ error: "Calls are not set up yet" }, 503);
 
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const userClient = createClient(supabaseUrl, Deno.env.get("SUPABASE_ANON_KEY")!, {
       global: { headers: { Authorization: req.headers.get("Authorization") || "" } },
     });
