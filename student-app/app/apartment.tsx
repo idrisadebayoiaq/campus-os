@@ -120,6 +120,8 @@ export default function ApartmentScreen() {
 
     let photos: string[] = [];
     if (unit) {
+      const { data: exact } = await supabase.rpc("property_private_address", { p_property: unit.property_id });
+      if (exact && unit.property) unit.property = { ...unit.property, address_public: exact as string };
       const { data: media } = await supabase
         .from("listing_media")
         .select("url, kind, is_cover, sort_order, unit_id, property_id")
@@ -214,8 +216,8 @@ export default function ApartmentScreen() {
         ) : !home ? (
           <View style={{ padding: 16, gap: 14 }}>
             <EmptyState
-              title="No active house yet"
-              description="Once your agent hands over your keys, your house shows up here with its rent dates and receipts."
+              title="No active home"
+              description="Active tenancies and rent dates appear here."
             />
             <Button title="Find a house" onPress={() => router.navigate("/(tabs)/housing")} />
           </View>
@@ -255,7 +257,7 @@ export default function ApartmentScreen() {
                 </View>
               </View>
               <AppText size={12} muted>
-                We remind you a month, a week, 3 days and 24 hours before rent is due.
+                Automatic reminders before due dates.
               </AppText>
             </View>
 

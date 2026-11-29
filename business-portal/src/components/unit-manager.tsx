@@ -40,6 +40,8 @@ const PERIODS = [
   { value: "session", label: "per session" },
   { value: "year", label: "per year" },
   { value: "semester", label: "per semester" },
+  { value: "term", label: "per term" },
+  { value: "quarter", label: "per quarter" },
   { value: "month", label: "per month" },
 ];
 
@@ -138,6 +140,9 @@ export function UnitManager({
       title: String(form.get("title")),
       unit_type: String(form.get("unit_type")),
       rent_base: money(form.get("rent_base")),
+      rent_period: String(form.get("rent_period") || "session"),
+      capacity: Math.max(1, Number(form.get("capacity") || 1) || 1),
+      furnished: form.get("furnished") === "on",
       fee_agent: money(form.get("fee_agent")),
       fee_agreement: money(form.get("fee_agreement")),
       fee_caution: money(form.get("fee_caution")),
@@ -154,20 +159,32 @@ export function UnitManager({
 
   return (
     <div className="space-y-6">
-      <Button type="button" variant="secondary" onClick={toggleProperty}>
-        {isPublished ? "Unpublish property" : "Publish property"}
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Button type="button" variant="secondary" onClick={toggleProperty}>
+          {isPublished ? "Unpublish property" : "Publish property"}
+        </Button>
 
-      {units.length > 1 ? (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-muted">Set every unit:</span>
-          {STATES.map((s) => (
-            <Button key={s.value} type="button" variant="secondary" className="!h-9 !px-3.5 text-xs" onClick={() => setAllStatus(s.value)}>
-              {s.label}
-            </Button>
-          ))}
-        </div>
-      ) : null}
+        {units.length > 1 ? (
+          <select
+            defaultValue=""
+            aria-label="Set every unit status"
+            onChange={(e) => {
+              const v = e.target.value;
+              if (!v) return;
+              e.target.value = "";
+              void setAllStatus(v);
+            }}
+            className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+          >
+            <option value="">Set all units…</option>
+            {STATES.map((s) => (
+              <option key={s.value} value={s.value}>
+                Set all: {s.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </div>
 
       <div className="divide-y divide-border rounded-md border border-border">
         {units.map((unit) => (
@@ -178,29 +195,28 @@ export function UnitManager({
                 <p className="text-muted">
                   ₦{Number(unit.rent_base).toLocaleString()}
                   {unit.rent_period ? ` per ${unit.rent_period}` : ""} · {unit.status}
-                  {unit.is_published ? "" : " · hidden from students"}
+                  {unit.is_published ? "" : " · hidden"}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {STATES.map((s) => (
-                  <button
-                    key={s.value}
-                    type="button"
-                    title={s.hint}
-                    onClick={() => setUnitStatus(unit.id, s.value)}
-                    className={`h-9 rounded-full px-3.5 text-xs font-medium transition ${
-                      unit.status === s.value ? "bg-accent text-on-accent" : "border border-border hover:bg-surface"
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={unit.status}
+                  aria-label={`Status for ${unit.title}`}
+                  onChange={(e) => void setUnitStatus(unit.id, e.target.value)}
+                  className="h-9 rounded-full border border-border bg-bg px-3 text-xs font-medium"
+                >
+                  {STATES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   onClick={() => setEditing(editing === unit.id ? null : unit.id)}
                   className="h-9 rounded-full border border-border px-3.5 text-xs font-medium hover:bg-surface"
                 >
-                  {editing === unit.id ? "Close" : "Edit price & details"}
+                  {editing === unit.id ? "Close" : "Edit"}
                 </button>
               </div>
             </div>
@@ -273,20 +289,38 @@ export function UnitManager({
       <form onSubmit={addUnit} className="space-y-3 rounded-md border border-border p-4">
         <h3 className="font-medium">Add unit</h3>
         <Field label="Title"><Input name="title" required /></Field>
-        <select name="unit_type" className={selectClass} defaultValue="room">
-          {TYPES.map((t) => (
-            <option key={t.value} value={t.value}>
-              {t.label}
-            </option>
-          ))}
-        </select>
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input name="rent_base" type="number" placeholder="Rent" required />
-          <Input name="fee_agent" type="number" placeholder="Agent" defaultValue={0} />
-          <Input name="fee_agreement" type="number" placeholder="Agreement" defaultValue={0} />
-          <Input name="fee_caution" type="number" placeholder="Caution" defaultValue={0} />
-          <Input name="fee_service" type="number" placeholder="Service" defaultValue={0} />
+          <Field label="Type">
+            <select name="unit_type" className={selectClass} defaultValue="room">
+              {TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Rent period">
+            <select name="rent_period" className={selectClass} defaultValue="session">
+              {PERIODS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Field>
         </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Input name="rent_base" type="number" min={0} placeholder="Rent (₦)" required />
+          <Input name="capacity" type="number" min={1} placeholder="Capacity" defaultValue={1} />
+          <Input name="fee_agent" type="number" min={0} placeholder="Agent (₦)" defaultValue={0} />
+          <Input name="fee_agreement" type="number" min={0} placeholder="Agreement (₦)" defaultValue={0} />
+          <Input name="fee_caution" type="number" min={0} placeholder="Caution (₦)" defaultValue={0} />
+          <Input name="fee_service" type="number" min={0} placeholder="Service (₦)" defaultValue={0} />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="furnished" />
+          Furnished
+        </label>
         <Button type="submit">Add unit</Button>
       </form>
       {status ? <p className="text-sm text-muted">{status}</p> : null}

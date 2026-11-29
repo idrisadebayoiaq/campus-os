@@ -1,8 +1,10 @@
 import { router } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
-import { AppText, Button, Card, EmptyState, Field, Input } from "@/src/components/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Pressable, View } from "react-native";
+import { Empty } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { Row, StudyShell, SyncBanner } from "@/src/components/study";
+import { AppText, Button, Card, Field, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify, toast } from "@/src/lib/feedback";
 import { supabase } from "@/src/lib/supabase";
@@ -17,18 +19,27 @@ type ClassRow = {
 
 type Assignment = {
   id: string;
+  class_id: string;
   title: string;
   description: string | null;
   due_at: string | null;
+  max_score: number | null;
+};
+
+type SubStatus = {
+  assignment_id: string;
+  submitted_at: string;
+  score: number | null;
+  graded_at: string | null;
 };
 
 type LiveSession = {
   id: string;
+  class_id: string;
   title: string;
   mode: string;
   scheduled_at: string;
   status: string;
-  join_url: string | null;
   room_name: string;
 };
 
@@ -40,7 +51,9 @@ export default function StudyClassesScreen() {
   const [error, setError] = useState<string | null>(null);
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [subs, setSubs] = useState<Record<string, SubStatus>>({});
   const [live, setLive] = useState<LiveSession[]>([]);
+  const [classFilter, setClassFilter] = useState("all");
   const [joinCode, setJoinCode] = useState("");
   const [joining, setJoining] = useState(false);
 
@@ -62,9 +75,7 @@ export default function StudyClassesScreen() {
       const rows: ClassRow[] = [];
       const ids: string[] = [];
       for (const e of enrollments || []) {
-        const c = Array.isArray(e.class_offerings)
-          ? e.class_offerings[0]
-          : e.class_offerings;
+        const c = Array.isArray(e.class_offerings) ? e.class_offerings[0] : e.class_offerings;
         if (!c?.id) continue;
         ids.push(c.id);
         rows.push({
@@ -76,28 +87,45 @@ export default function StudyClassesScreen() {
       setClasses(rows);
 
       if (ids.length) {
-        const [{ data: asg, error: asgErr }, { data: lives, error: liveErr }] =
-          await Promise.all([
-            supabase
-              .from("class_assignments")
-              .select("id, title, description, due_at")
-              .in("class_id", ids)
-              .order("due_at", { ascending: true })
-              .limit(30),
-            supabase
-              .from("class_live_sessions")
-              .select("id, title, mode, scheduled_at, status, join_url, room_name")
-              .in("class_id", ids)
-              .in("status", ["scheduled", "live"])
-              .order("scheduled_at", { ascending: true })
-              .limit(20),
-          ]);
+        const [{ data: asg, error: asgErr }, { data: lives, error: liveErr }] = await Promise.all([
+          supabase
+            .from("class_assignments")
+            .select("id, class_id, title, description, due_at, max_score")
+            .in("class_id", ids)
+            .order("due_at", { ascending: true })
+            .limit(40),
+          supabase
+            .from("class_live_sessions")
+            .select("id, class_id, title, mode, scheduled_at, status, room_name")
+            .in("class_id", ids)
+            .in("status", ["scheduled", "live"])
+            .order("scheduled_at", { ascending: true })
+            .limit(20),
+        ]);
         if (asgErr) throw asgErr;
         if (liveErr) throw liveErr;
-        setAssignments((asg as Assignment[]) || []);
+        const asgList = (asg as Assignment[]) || [];
+        setAssignments(asgList);
         setLive((lives as LiveSession[]) || []);
+
+        if (asgList.length) {
+          const { data: mySubs } = await supabase
+            .from("class_assignment_submissions")
+            .select("assignment_id, submitted_at, score, graded_at")
+            .eq("student_user_id", user.id)
+            .in(
+              "assignment_id",
+              asgList.map((a) => a.id),
+            );
+          const map: Record<string, SubStatus> = {};
+          for (const s of (mySubs as SubStatus[]) || []) map[s.assignment_id] = s;
+          setSubs(map);
+        } else {
+          setSubs({});
+        }
       } else {
         setAssignments([]);
+        setSubs({});
         setLive([]);
       }
     } catch (e) {
@@ -136,7 +164,7 @@ export default function StudyClassesScreen() {
     setJoining(false);
     setJoinCode("");
     if (enr?.status === "invited") {
-      notify("Request sent", "This class needs your lecturer's approval. We will tell you when they let you in.");
+      notify("Request sent", "Waiting for lecturer approval.");
       return;
     }
     toast.success("Joined class");
@@ -145,14 +173,32 @@ export default function StudyClassesScreen() {
   }
 
   function openLive(s: LiveSession) {
-    const webBase =
-      process.env.EXPO_PUBLIC_STUDENT_WEB_URL ||
-      "https://campusos-app.vercel.app";
-    const url =
-      s.join_url ||
-      `${webBase.replace(/\/$/, "")}/live/${encodeURIComponent(s.room_name)}?mode=${s.mode === "voice" ? "voice" : "video"}`;
-    void Linking.openURL(url);
+    router.push({
+      pathname: "/live/[room]",
+      params: {
+        room: s.room_name,
+        mode: s.mode === "voice" ? "voice" : "video",
+        title: s.title,
+      },
+    });
   }
+
+  const classById = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
+  const filterOptions = useMemo(
+    () => [
+      { value: "all", label: "All classes" },
+      ...classes.map((c) => ({ value: c.id, label: c.course_code, sub: c.course_title })),
+    ],
+    [classes],
+  );
+  const shownLive = useMemo(
+    () => (classFilter === "all" ? live : live.filter((s) => s.class_id === classFilter)),
+    [live, classFilter],
+  );
+  const shownAssignments = useMemo(
+    () => (classFilter === "all" ? assignments : assignments.filter((a) => a.class_id === classFilter)),
+    [assignments, classFilter],
+  );
 
   return (
     <StudyShell
@@ -169,36 +215,37 @@ export default function StudyClassesScreen() {
           backgroundColor: colors.heroBg,
           borderRadius: radii.xl,
           padding: 20,
-          gap: 8,
+          gap: 6,
         }}
       >
         <AppText size={13} style={{ color: colors.heroMuted }}>
-          Registered schools
+          {classes.length} enrolled
         </AppText>
-        <AppText size={18} weight="700" style={{ color: colors.heroFg }}>
-          Auto-enroll into department classes
-        </AppText>
-        <AppText size={13} style={{ color: colors.heroMuted }}>
-          Unregistered schools still work for all other CampusOS study tools.
+        <AppText size={19} weight="700" style={{ color: colors.heroFg }}>
+          Department & course classes
         </AppText>
         <Pressable onPress={() => router.push("/meetings")} style={{ marginTop: 4 }}>
-          <AppText size={14} weight="600" style={{ color: colors.heroFg }}>
-            Upcoming 1:1 meetings →
+          <AppText size={14} weight="600" style={{ color: colors.accent }}>
+            1:1 meetings →
           </AppText>
         </Pressable>
       </View>
 
-      <Card style={{ gap: 12 }}>
+      <Card style={{ gap: 10 }}>
         <AppText weight="700">Join with code</AppText>
-        <Field label="Class code">
-          <Input
-            value={joinCode}
-            onChangeText={setJoinCode}
-            autoCapitalize="characters"
-            placeholder="ABC123"
-          />
-        </Field>
-        <Button title="Join class" onPress={onJoin} loading={joining} />
+        <View style={{ flexDirection: "row", gap: 10, alignItems: "flex-end" }}>
+          <View style={{ flex: 1 }}>
+            <Field label="Class code">
+              <Input
+                value={joinCode}
+                onChangeText={setJoinCode}
+                autoCapitalize="characters"
+                placeholder="ABC123"
+              />
+            </Field>
+          </View>
+          <Button title="Join" compact onPress={onJoin} loading={joining} />
+        </View>
       </Card>
 
       {loading ? null : (
@@ -207,15 +254,13 @@ export default function StudyClassesScreen() {
             Enrolled
           </AppText>
           {classes.length === 0 ? (
-            <EmptyState
-              title="No classes yet"
-              description="Ask your lecturer for a join code, or wait for school auto-enrolment."
-            />
+            <Empty icon="school-outline" title="No classes yet" body="Enter a class code to join." />
           ) : (
             <View style={{ gap: 10 }}>
               {classes.map((c) => (
                 <Row
                   key={c.id}
+                  icon="school-outline"
                   info={{
                     title: c.course_code,
                     subtitle: c.course_title,
@@ -226,59 +271,81 @@ export default function StudyClassesScreen() {
             </View>
           )}
 
+          {classes.length > 1 ? (
+            <Select compact label="Class" value={classFilter} options={filterOptions} onChange={setClassFilter} />
+          ) : null}
+
           <AppText weight="700" size={17}>
             Live classes
           </AppText>
-          {live.length === 0 ? (
+          {shownLive.length === 0 ? (
             <Card>
               <AppText muted size={13}>
-                No upcoming live sessions.
+                No live sessions scheduled.
               </AppText>
             </Card>
           ) : (
             <View style={{ gap: 10 }}>
-              {live.map((s) => (
-                <Row
-                  key={s.id}
-                  info={{
-                    title: s.title,
-                    subtitle: `${s.mode} · ${new Date(s.scheduled_at).toLocaleString()}`,
-                    meta: s.status,
-                    onPress: () => openLive(s),
-                  }}
-                />
-              ))}
+              {shownLive.map((s) => {
+                const cls = classById.get(s.class_id);
+                return (
+                  <Row
+                    key={s.id}
+                    icon={s.mode === "voice" ? "call-outline" : "videocam-outline"}
+                    info={{
+                      title: s.title,
+                      subtitle: [cls?.course_code, new Date(s.scheduled_at).toLocaleString()].filter(Boolean).join(" · "),
+                      badge: s.status === "live" ? "Live" : "Soon",
+                      badgeTone: s.status === "live" ? "success" : "neutral",
+                      onPress: () => openLive(s),
+                    }}
+                  />
+                );
+              })}
             </View>
           )}
 
           <AppText weight="700" size={17}>
             Assignments
           </AppText>
-          {assignments.length === 0 ? (
+          {shownAssignments.length === 0 ? (
             <Card>
               <AppText muted size={13}>
-                No class assignments yet. Lecturers publish from portal tools.
+                No class assignments yet.
               </AppText>
             </Card>
           ) : (
             <View style={{ gap: 10 }}>
-              {assignments.map((a) => (
-                <Row
-                  key={a.id}
-                  info={{
-                    title: a.title,
-                    subtitle: a.description ?? undefined,
-                    meta: a.due_at
-                      ? `Due ${new Date(a.due_at).toLocaleString()}`
-                      : undefined,
-                  }}
-                />
-              ))}
+              {shownAssignments.map((a) => {
+                const sub = subs[a.id];
+                const cls = classById.get(a.class_id);
+                const badge = sub?.graded_at
+                  ? `${sub.score ?? 0}/${a.max_score ?? 100}`
+                  : sub
+                    ? "Submitted"
+                    : a.due_at
+                      ? new Date(a.due_at).toLocaleDateString()
+                      : "Open";
+                const badgeTone = sub ? "success" : "neutral";
+                return (
+                  <Row
+                    key={a.id}
+                    icon="document-text-outline"
+                    info={{
+                      title: a.title,
+                      subtitle: [cls?.course_code, a.description].filter(Boolean).join(" · ") || undefined,
+                      badge,
+                      badgeTone,
+                      onPress: () => router.push({ pathname: "/study/assignment/[id]", params: { id: a.id } }),
+                    }}
+                  />
+                );
+              })}
             </View>
           )}
 
           <Button
-            title="Open study assignments"
+            title="Personal tasks"
             variant="secondary"
             onPress={() => router.push("/study/assignments")}
           />

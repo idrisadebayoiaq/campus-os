@@ -34,6 +34,36 @@ export function LiveRefresh({ channel }: { channel: string }) {
   return null;
 }
 
+export function SupportQueueFilter({
+  view,
+  q,
+  options,
+}: {
+  view: string;
+  q?: string;
+  options: { key: string; label: string; count?: number }[];
+}) {
+  const router = useRouter();
+  return (
+    <select
+      aria-label="Filter tickets"
+      value={view}
+      onChange={(e) => {
+        const next = e.target.value;
+        router.push(`/support-desk?view=${next}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+      }}
+      className="h-10 rounded-full border border-border bg-bg px-4 text-sm font-medium outline-none focus:border-accent"
+    >
+      {options.map((o) => (
+        <option key={o.key} value={o.key}>
+          {o.label}
+          {o.count ? ` (${o.count})` : ""}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 type Agent = { user_id: string; name: string; email: string };
 
 export function TicketControls({

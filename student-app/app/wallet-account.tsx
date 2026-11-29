@@ -3,7 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Animated, Share, StyleSheet, Vibration, View } from "react-native";
-import { KeyValue, Notice, PageShell, Panel } from "@/src/components/page";
+import { KeyValue, PageShell, Panel } from "@/src/components/page";
 import { AppText, Button } from "@/src/components/ui";
 import { notify, toast } from "@/src/lib/feedback";
 import { supabase } from "@/src/lib/supabase";
@@ -82,7 +82,6 @@ export default function WalletAccountScreen() {
   return (
     <PageShell
       title="Account number"
-      subtitle="Your OS Wallet account for sending and receiving money"
       loading={loading}
       footer={
         acc?.account_number && !rolling ? (
@@ -98,18 +97,15 @@ export default function WalletAccountScreen() {
       }
     >
       {acc && !acc.verified ? (
-        <>
-          <View style={[styles.hero, { backgroundColor: colors.heroBg }]}>
-            <Ionicons name="shield-checkmark-outline" size={40} color={colors.heroFg} />
-            <AppText size={20} weight="700" style={{ color: colors.heroFg, textAlign: "center" }}>
-              For verified students
-            </AppText>
-            <AppText size={14} style={{ color: colors.heroMuted, textAlign: "center" }}>
-              Account numbers keep transfers safe. Verify your student ID, then come back to generate yours.
-            </AppText>
-          </View>
-          <Notice>Verification usually takes a short while. We'll notify you once it's approved.</Notice>
-        </>
+        <View style={[styles.hero, { backgroundColor: colors.heroBg }]}>
+          <Ionicons name="shield-checkmark-outline" size={40} color={colors.heroFg} />
+          <AppText size={20} weight="700" style={{ color: colors.heroFg, textAlign: "center" }}>
+            Verify student ID first
+          </AppText>
+          <AppText size={14} style={{ color: colors.heroMuted, textAlign: "center" }}>
+            Required to generate an OS Wallet account number.
+          </AppText>
+        </View>
       ) : null}
 
       {acc?.verified ? (
@@ -165,7 +161,7 @@ export default function WalletAccountScreen() {
             <KeyValue label="Daily limit" value={`${formatNaira(acc.daily_max)} (${formatNaira(Math.max(0, acc.daily_max - acc.sent_today))} left today)`} />
           </Panel>
           <AppText size={12} muted>
-            Anyone on CampusOS can send money to this number. Money arrives instantly and can be spent on anything in the app. OS Wallet money can't be sent to other banks.
+            For CampusOS transfers only.
           </AppText>
         </>
       ) : null}

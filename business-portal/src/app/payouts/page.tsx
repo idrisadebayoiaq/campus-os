@@ -100,7 +100,7 @@ export default async function PayoutsPage() {
   return (
     <Container>
       <div className="space-y-8 py-8 sm:py-12">
-        <PageHeader title="Payouts" description="Your CampusOS balance, the bank account your money is sent to, and a record of what you have earned." />
+        <PageHeader title="Payouts" description="Balance, payout bank account, and earnings." />
 
         {owned.map((b) => (
           <section key={b.id} className="space-y-6 rounded-3xl border border-border p-5 sm:p-7">

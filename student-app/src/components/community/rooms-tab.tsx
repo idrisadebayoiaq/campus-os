@@ -2,10 +2,12 @@ import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
-import { Pill, ScrollChips } from "@/src/components/page";
+import { Pill } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Input, SearchBar } from "@/src/components/ui";
 import {
   ROOM_CATEGORIES,
+  ROOM_PRICES,
   ROOM_SECTIONS,
   categoryLabel,
   errorText,
@@ -17,9 +19,10 @@ import {
 import { useAuth } from "@/src/lib/auth";
 import { toast } from "@/src/lib/feedback";
 import { recall, remember } from "@/src/lib/screen-cache";
-type UpcomingClass = { id: string; room_id: string; room_title: string; title: string; scheduled_at: string; status: string };
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
+
+type UpcomingClass = { id: string; room_id: string; room_title: string; title: string; scheduled_at: string; status: string };
 
 const PAGE = 20;
 
@@ -80,7 +83,7 @@ export function RoomCardView({ room }: { room: RoomCard }) {
           <AppText weight="700" size={14}>
             {room.billing === "free" ? "Free" : `${naira(room.price)}/month`}
           </AppText>
-          {room.joined ? <Pill label="Joined" tone="success" /> : room.full ? <Pill label="Full · waitlist" tone="warn" /> : null}
+          {room.joined ? <Pill label="Joined" tone="success" /> : room.full ? <Pill label="Waitlist" tone="warn" /> : null}
         </View>
       </View>
     </Pressable>
@@ -93,8 +96,8 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
   const [q, setQ] = useState("");
   const [section, setSection] = useState("all");
   const [category, setCategory] = useState("all");
-  // Remembered per section and category (memory only); searches are never saved.
-  const snapKey = user && !q.trim() ? `rooms:${user.id}:${section}:${category}` : null;
+  const [price, setPrice] = useState("any");
+  const snapKey = user && !q.trim() ? `rooms:${user.id}:${section}:${category}:${price}` : null;
   const snap = recall<RoomsSnapshot>(snapKey);
   const [rooms, setRooms] = useState<RoomCard[]>(snap?.rooms ?? []);
   const [loading, setLoading] = useState(!snap);
@@ -117,7 +120,7 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
         const data = await rpc<RoomCard[]>("discover_rooms", {
           p_search: q.trim() || null,
           p_category: category,
-          p_price: "any",
+          p_price: price,
           p_section: section,
           p_limit: PAGE,
           p_offset: offset,
@@ -137,11 +140,10 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [q, section, category, rooms.length, snapKey],
+    [q, section, category, price, rooms.length, snapKey],
   );
 
   useEffect(() => {
-    // Switching back to a filter already seen draws it at once, then refreshes quietly.
     const saved = recall<RoomsSnapshot>(snapKey);
     if (saved) {
       setRooms(saved.rooms);
@@ -151,7 +153,7 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
     const t = setTimeout(() => void load(true), q ? 350 : 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, section, category]);
+  }, [q, section, category, price]);
 
   useEffect(() => {
     if (section !== "mine") return;
@@ -181,18 +183,36 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ gap: 14, paddingBottom: bottomPad }}
-      refreshControl={<RefreshControl refreshing={refreshing} tintColor={colors.fg} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          tintColor={colors.fg}
+          onRefresh={() => {
+            setRefreshing(true);
+            void load(true);
+          }}
+        />
+      }
     >
-      <SearchBar value={q} onChangeText={setQ} placeholder="Search rooms, subjects or tutors" />
-      <ScrollChips options={ROOM_SECTIONS} value={section} onChange={setSection} />
-      <ScrollChips options={ROOM_CATEGORIES} value={category} onChange={setCategory} />
+      <SearchBar value={q} onChangeText={setQ} placeholder="Search rooms or subjects" />
+
+      <View style={styles.filters}>
+        <Select compact label="Show" value={section} options={ROOM_SECTIONS} onChange={setSection} />
+        <Select compact label="Category" value={category} options={ROOM_CATEGORIES} onChange={setCategory} />
+        <Select compact label="Price" value={price} options={ROOM_PRICES} onChange={setPrice} />
+      </View>
+
       {section === "mine" && upcoming.length ? (
         <View style={{ gap: 8 }}>
           <AppText weight="700" size={17}>
             Upcoming classes
           </AppText>
           {upcoming.slice(0, 5).map((s) => (
-            <Pressable key={s.id} onPress={() => router.push(`/rooms/${s.room_id}` as never)} style={[styles.codeBox, { backgroundColor: colors.surface, gap: 2 }]}>
+            <Pressable
+              key={s.id}
+              onPress={() => router.push(`/rooms/${s.room_id}` as never)}
+              style={[styles.codeBox, { backgroundColor: colors.surface, gap: 2 }]}
+            >
               <AppText weight="700" size={14} numberOfLines={1}>
                 {s.title}
               </AppText>
@@ -210,10 +230,7 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
         <View style={styles.empty}>
           <Ionicons name="school-outline" size={40} color={colors.muted} />
           <AppText weight="700" size={17}>
-            {section === "mine" ? "You haven't joined a room yet" : "No rooms found"}
-          </AppText>
-          <AppText muted size={13} style={{ textAlign: "center" }}>
-            {section === "mine" ? "Rooms you join show up here." : "Try another search or filter. New rooms open all the time."}
+            {section === "mine" ? "No rooms joined yet" : "No rooms found"}
           </AppText>
         </View>
       ) : (
@@ -241,6 +258,7 @@ export function RoomsTab({ bottomPad = 120 }: { bottomPad?: number }) {
 }
 
 const styles = StyleSheet.create({
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   card: { flexDirection: "row", gap: 12, padding: 12, borderRadius: radii.md },
   cover: { width: 92, height: 92, borderRadius: radii.sm, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   badge: { position: "absolute", top: 6, left: 6, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },

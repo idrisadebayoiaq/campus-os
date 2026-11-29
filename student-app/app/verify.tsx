@@ -168,7 +168,7 @@ export default function VerifyScreen() {
 
       {!verified ? (
         <>
-          <Section title="School email" hint="Fastest. Verified instantly.">
+          <Section title="School email" hint="Instant">
             <View style={[styles.card, { backgroundColor: colors.surface }]}>
               <Input
                 value={schoolEmail}
@@ -181,7 +181,7 @@ export default function VerifyScreen() {
             </View>
           </Section>
 
-          <Section title="NIN or passport" hint="Instant. Needs a quick selfie.">
+          <Section title="NIN or passport" hint="Instant · selfie">
             <View style={[styles.card, { backgroundColor: colors.surface }]}>
               <Segmented
                 options={[
@@ -192,21 +192,16 @@ export default function VerifyScreen() {
                 onChange={setIdKind}
               />
               {idKind === "nin" ? (
-                <>
-                  <Input
-                    value={nin}
-                    onChangeText={(v) => setNin(v.replace(/\D/g, "").slice(0, 11))}
-                    keyboardType="number-pad"
-                    maxLength={11}
-                    placeholder="11-digit NIN"
-                  />
-                  <AppText muted size={13}>
-                    Photo of your NIN slip or NIMC card. The number must match what you typed.
-                  </AppText>
-                </>
+                <Input
+                  value={nin}
+                  onChangeText={(v) => setNin(v.replace(/\D/g, "").slice(0, 11))}
+                  keyboardType="number-pad"
+                  maxLength={11}
+                  placeholder="11-digit NIN"
+                />
               ) : (
-                <AppText muted size={13}>
-                  International passport, national ID card, driver&apos;s licence or voter&apos;s card. Show all four corners.
+                <AppText muted size={12}>
+                  Passport, national ID, licence or voter&apos;s card.
                 </AppText>
               )}
               <View style={styles.row}>
@@ -238,7 +233,7 @@ export default function VerifyScreen() {
             </View>
           </Section>
 
-          <Section title="Student ID card" hint={pending ? "Send a clearer photo if needed." : "Checked by your school."}>
+          <Section title="Student ID card" hint={pending ? "Pending review" : "Reviewed by your school"}>
             <View style={[styles.card, { backgroundColor: colors.surface }]}>
               <View style={styles.row}>
                 <Button title="Take photo" onPress={() => void onId(true)} loading={busy === "id"} disabled={busy !== null} style={{ flex: 1 }} compact />
@@ -246,8 +241,6 @@ export default function VerifyScreen() {
               </View>
             </View>
           </Section>
-
-          <Notice icon="people-outline">Added to a class by a lecturer? You&apos;re verified automatically.</Notice>
         </>
       ) : null}
     </PageShell>

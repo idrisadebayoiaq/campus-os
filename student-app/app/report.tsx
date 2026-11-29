@@ -4,14 +4,22 @@ import { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Chip } from "@/src/components/ui";
+import { Select } from "@/src/components/picker-sheet";
+import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 import { notify } from "@/src/lib/feedback";
 
-const REASONS = ["Scam or fraud", "Not as described", "Rude or unsafe", "Wrong price", "Fake photos", "Other"];
+const REASONS = [
+  "Scam or fraud",
+  "Not as described",
+  "Rude or unsafe",
+  "Wrong price",
+  "Fake photos",
+  "Other",
+].map((r) => ({ value: r, label: r }));
 
 export default function ReportScreen() {
   const { type, id, title } = useLocalSearchParams<{ type: string; id: string; title?: string }>();
@@ -61,7 +69,7 @@ export default function ReportScreen() {
       notify("Couldn't send report", error.message);
       return;
     }
-    notify("Report sent", "Thanks. Our team will look into it. Your identity stays private.", [{ text: "OK", onPress: () => router.back() }]);
+    notify("Report sent", "Our team will review this.", [{ text: "OK", onPress: () => router.back() }]);
   }
 
   return (
@@ -81,22 +89,21 @@ export default function ReportScreen() {
             About: <AppText weight="700">{title}</AppText>
           </AppText>
         ) : null}
+        <Select
+          label="Reason"
+          value={reason}
+          options={REASONS}
+          placeholder="Select reason"
+          onChange={setReason}
+        />
         <View style={{ gap: 8 }}>
-          <AppText weight="700">What went wrong?</AppText>
-          <View style={styles.wrap}>
-            {REASONS.map((r) => (
-              <Chip key={r} label={r} active={reason === r} onPress={() => setReason(r)} />
-            ))}
-          </View>
-        </View>
-        <View style={{ gap: 8 }}>
-          <AppText weight="700">Tell us more</AppText>
+          <AppText weight="700">Details</AppText>
           <TextInput
             value={details}
             onChangeText={setDetails}
             multiline
             maxLength={800}
-            placeholder="What happened? Include dates, amounts, anything that helps."
+            placeholder="What happened?"
             placeholderTextColor={colors.muted}
             style={[styles.area, { color: colors.fg, borderColor: colors.border, backgroundColor: colors.surface }]}
           />
@@ -120,7 +127,7 @@ export default function ReportScreen() {
           </View>
         </View>
         <AppText size={12} muted>
-          Reports are private. The business may be asked to respond, but never sees who reported.
+          Your identity stays private.
         </AppText>
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14), backgroundColor: colors.bg, borderTopColor: colors.border }]}>

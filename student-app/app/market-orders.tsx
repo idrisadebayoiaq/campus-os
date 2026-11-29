@@ -202,8 +202,7 @@ export default function MarketOrdersScreen() {
       {!mine.length ? (
         <Empty
           icon={tab === "buying" ? "bag-handle-outline" : "pricetag-outline"}
-          title={tab === "buying" ? "Nothing bought yet" : "No sales yet"}
-          body={tab === "buying" ? "Sellers are paid only after you confirm." : undefined}
+          title={tab === "buying" ? "No purchases yet" : "No sales yet"}
         />
       ) : (
         mine.map((o) => (
@@ -316,7 +315,7 @@ function OrderCard({
             {code}
           </AppText>
           <AppText size={11} style={{ color: colors.heroMuted }}>
-            Give this to the seller only when you have the item. It completes the order.
+            Share only when you receive the item.
           </AppText>
         </View>
       ) : null}

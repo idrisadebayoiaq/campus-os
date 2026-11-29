@@ -34,37 +34,37 @@ const TYPE_KEY: Record<string, string> = {
 const HEADLINE: Record<Persona, { title: string; body: string }> = {
   housing: {
     title: "Manage your rooms",
-    body: "Add properties, upload photos and videos, and answer inspection requests.",
+    body: "Properties, photos and inspection requests.",
   },
   restaurant: {
     title: "Run your restaurant",
-    body: "Keep your menu up to date and handle pickup orders from students.",
+    body: "Menu and student pickup orders.",
   },
   service: {
     title: "Manage your services",
-    body: "Post services and respond to students on your campus.",
+    body: "Post services and reply to students.",
   },
   seller: {
     title: "Manage your shop",
-    body: "List goods for students on your campus and respond to buyers.",
+    body: "List items and handle buyer orders.",
   },
   tutor: {
     title: "Run your rooms",
-    body: "Open rooms for your students, teach live, share files, set quizzes and get paid straight to your balance.",
+    body: "Classes, live sessions, quizzes and earnings.",
   },
   lecturer: {
     title: "Teach on CampusOS",
-    body: "Run your classes and send announcements to your students.",
+    body: "Classes and student announcements.",
   },
   school: {
     title: "School administration",
-    body: "Verify students, manage departments and approve lecturers.",
+    body: "Student IDs, departments and lecturers.",
   },
   admin: { title: "Admin", body: "Platform administration." },
-  support: { title: "Support desk", body: "Answer support requests from students and businesses." },
+  support: { title: "Support desk", body: "Support tickets from students and businesses." },
   applicant: {
     title: "Welcome to CampusOS",
-    body: "Tell us what you do on campus and we'll set up the right tools for you.",
+    body: "Select your campus role to get started.",
   },
 };
 
@@ -96,17 +96,17 @@ export default async function DashboardPage() {
   const headline = waitingLecturer
     ? {
         title: "Apply as a lecturer",
-        body: "Send your application with your personal email and your school email. Your school authority reviews it, and your class tools unlock once you're approved.",
+        body: "Submit your personal and school emails for school approval.",
       }
     : waitingSchool
     ? {
-        title: "Request access for your school",
-        body: "Tell us which school you manage and email support from your official school email. CampusOS confirms it and unlocks your school tools.",
+        title: "Request school access",
+        body: "Submit your school details for CampusOS verification.",
       }
     : waitingStaff
       ? {
-          title: "Your account is ready",
-          body: "An admin gives you access to your tools, like the Support desk or Admin. Ask your admin to add your email. You can also apply as a business any time.",
+          title: "Account ready",
+          body: "Ask an admin to assign your Support or Admin role.",
         }
       : HEADLINE[primary];
   const quickLinks = dashboardLinks(personas, access.teamRole);
@@ -368,7 +368,7 @@ export default async function DashboardPage() {
           <div>
             <p className="font-medium">Need help?</p>
             <p className="mt-1 text-sm text-muted">
-              Get an instant answer from the CampusOS Assistant, or chat with the support team.
+              Instant assistant answers or support chat.
             </p>
           </div>
         </div>

@@ -176,19 +176,20 @@ export function OrderBoard({
   return (
     <div className="space-y-4">
       {kitchens.length > 1 ? (
-        <div className="flex flex-wrap gap-2">
-          {[{ id: "all", name: "All restaurants" }, ...kitchens].map((k) => (
-            <button
-              key={k.id}
-              type="button"
-              onClick={() => setKitchen(k.id)}
-              className={`inline-flex h-8 items-center rounded-full px-3 text-xs transition ${
-                kitchen === k.id ? "bg-fg text-bg" : "border border-border text-muted hover:bg-surface"
-              }`}
-            >
-              {k.name}
-            </button>
-          ))}
+        <div>
+          <select
+            value={kitchen}
+            onChange={(e) => setKitchen(e.target.value)}
+            aria-label="Filter by restaurant"
+            className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+          >
+            <option value="all">All restaurants</option>
+            {kitchens.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.name}
+              </option>
+            ))}
+          </select>
         </div>
       ) : null}
       <div className="flex flex-wrap gap-2">
@@ -295,25 +296,27 @@ export function OrderBoard({
                 {order.status === "placed" ? (
                   rejecting === order.id ? (
                     <div className="space-y-2 rounded-md border border-border p-3">
-                      <p className="font-medium">Why are you rejecting this order?</p>
-                      <div className="flex flex-wrap gap-2">
+                      <select
+                        value={REASONS.includes(reason) ? reason : reason ? "__other" : ""}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setReason(v === "__other" ? "" : v);
+                        }}
+                        aria-label="Reason for rejecting"
+                        className="h-10 w-full rounded-2xl border border-border bg-bg px-3 text-sm"
+                      >
+                        <option value="">Choose a reason…</option>
                         {REASONS.map((r) => (
-                          <button
-                            key={r}
-                            type="button"
-                            onClick={() => setReason(r)}
-                            className={`rounded-full px-3 py-1 text-xs ${
-                              reason === r ? "bg-accent text-on-accent" : "border border-border hover:bg-surface"
-                            }`}
-                          >
+                          <option key={r} value={r}>
                             {r}
-                          </button>
+                          </option>
                         ))}
-                      </div>
+                        <option value="__other">Other reason</option>
+                      </select>
                       <input
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
-                        placeholder="Or type a reason (the student will see it)"
+                        placeholder="Optional note for student"
                         className="h-10 w-full rounded-2xl border border-border bg-bg px-3 text-sm outline-none focus:border-accent"
                       />
                       <div className="flex gap-2">
@@ -379,10 +382,7 @@ export function OrderBoard({
                       </p>
                     ) : null}
                     <p className="text-sm text-muted">
-                      {order.fulfilment === "delivery"
-                        ? "Ask the student for the 4-digit code on their receipt when you hand over the order."
-                        : "Ask the student for the 4-digit code on their receipt."}{" "}
-                      They can also confirm in their app.
+                      Ask the student for their 4-digit receipt code on handover.
                     </p>
                     <div className="flex flex-wrap items-center gap-2">
                       <input

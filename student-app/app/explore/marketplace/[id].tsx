@@ -1,34 +1,24 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  View,
-} from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { MediaGallery, type GalleryItem } from "@/src/components/media-gallery";
 import { AppText, EmptyState, Screen } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
-import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
-import { startBusinessChat, startDirectChat } from "@/src/lib/messaging";
+import { notify } from "@/src/lib/feedback";
 import { distanceKm, formatDistance, loadSavedLocation } from "@/src/lib/location";
+import { startBusinessChat, startDirectChat } from "@/src/lib/messaging";
+import { usePayAuth } from "@/src/lib/pay-auth";
+import { loadPremiumIds } from "@/src/lib/premium";
 import { forget, recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
-import { walletBalance } from "@/src/lib/wallet";
-import { loadPremiumIds } from "@/src/lib/premium";
 import { levelLabel, loadBizMeta, metaLine, trackEvent, type BizMeta } from "@/src/lib/trust";
-import {
-  isStudentVerified,
-  verificationGateMessage,
-} from "@/src/lib/verification";
+import { isStudentVerified, verificationGateMessage } from "@/src/lib/verification";
+import { walletBalance } from "@/src/lib/wallet";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
-import { MediaGallery, type GalleryItem } from "@/src/components/media-gallery";
-import { notify } from "@/src/lib/feedback";
 
 type Listing = {
   id: string;
@@ -39,6 +29,8 @@ type Listing = {
   condition: string | null;
   price: number | null;
   image_url: string | null;
+  status: string | null;
+  expires_at: string | null;
   seller_user_id: string | null;
   business_id: string | null;
   pickup_point_id: string | null;
@@ -83,7 +75,7 @@ export default function MarketplaceDetailScreen() {
       const { data, error } = await supabase
         .from("marketplace_listings")
         .select(
-          "id, title, description, kind, category, condition, price, image_url, seller_user_id, business_id, pickup_point_id",
+          "id, title, description, kind, category, condition, price, image_url, status, expires_at, seller_user_id, business_id, pickup_point_id",
         )
         .eq("id", id)
         .maybeSingle();
@@ -96,7 +88,6 @@ export default function MarketplaceDetailScreen() {
       }
       const row = data as Listing;
       setItem(row);
-      // The page can draw now; media, pickup point and seller details fill in as they arrive.
       setLoading(false);
       const next: Snapshot = { item: row, media: [], sellerName: "Seller", pickup: null, bizMeta: null, sellerPremium: false };
 
@@ -122,7 +113,7 @@ export default function MarketplaceDetailScreen() {
           const home = await loadSavedLocation(supabase, user.id);
           if (home) {
             const km = distanceKm(home, { lat: Number(pp.lat), lng: Number(pp.lng) });
-            walk = ` · ${formatDistance(km)} from you, about ${Math.max(1, Math.round(km * 12))} min walk`;
+            walk = ` · ${formatDistance(km)} (${Math.max(1, Math.round(km * 12))} min walk)`;
           }
         }
         next.pickup = pp?.name ? `${pp.name}${walk}` : null;
@@ -136,11 +127,7 @@ export default function MarketplaceDetailScreen() {
       };
       const loadSeller = async () => {
         if (data.business_id) {
-          const { data: biz } = await supabase
-            .from("business_profiles")
-            .select("display_name")
-            .eq("id", data.business_id)
-            .maybeSingle();
+          const { data: biz } = await supabase.from("business_profiles").select("display_name").eq("id", data.business_id).maybeSingle();
           if (biz?.display_name) {
             next.sellerName = biz.display_name;
             if (!cancelled) setSellerName(biz.display_name);
@@ -149,11 +136,7 @@ export default function MarketplaceDetailScreen() {
           const sellerId = data.seller_user_id as string;
           const [premium, { data: prof }] = await Promise.all([
             loadPremiumIds(supabase, [sellerId]),
-            supabase
-              .from("profiles")
-              .select("preferred_name, first_name, full_name")
-              .eq("id", sellerId)
-              .maybeSingle(),
+            supabase.from("profiles").select("preferred_name, first_name, full_name").eq("id", sellerId).maybeSingle(),
           ]);
           next.sellerPremium = premium.has(sellerId);
           next.sellerName = prof?.preferred_name || prof?.first_name || prof?.full_name || "Seller";
@@ -173,9 +156,16 @@ export default function MarketplaceDetailScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  const expired = Boolean(item?.expires_at && new Date(item.expires_at) <= new Date());
+  const unavailable = item ? item.status !== "active" || expired : false;
+
   async function onBuy() {
     if (!user || !item) {
       router.push("/(auth)/login");
+      return;
+    }
+    if (unavailable) {
+      setStatus(expired ? "This listing expired." : "This item is no longer available.");
       return;
     }
     const verified = await isStudentVerified(supabase, user.id);
@@ -186,12 +176,12 @@ export default function MarketplaceDetailScreen() {
     }
     const bal = await walletBalance(user.id);
     notify(
-      "Buy with your wallet?",
-      `${formatNaira(item.price)} will be taken from your wallet and held safely by CampusOS. The seller is paid only after you receive the item and give them your handover code.\n\nBalance now: ${formatNaira(bal)}\nBalance after: ${bal >= Number(item.price) ? formatNaira(bal - Number(item.price)) : "Not enough, add money first"}`,
+      "Buy with wallet?",
+      `Hold ${formatNaira(item.price)} in CampusOS escrow until handover.\nBalance: ${formatNaira(bal)} → ${bal >= Number(item.price) ? formatNaira(bal - Number(item.price)) : "Top up needed"}`,
       [
         { text: "Cancel", style: "cancel" },
         {
-          text: "Pay and hold",
+          text: "Pay & hold",
           onPress: async () => {
             if (!(await confirm(`Pay ${formatNaira(item.price)} from your wallet`))) return;
             setBusy(true);
@@ -200,9 +190,9 @@ export default function MarketplaceDetailScreen() {
             setBusy(false);
             if (error) {
               if (error.message.includes("Not enough wallet")) {
-                notify("Not enough in your wallet", "Add money to your wallet, then try again.", [
+                notify("Not enough in wallet", "Add funds to continue.", [
                   { text: "Later", style: "cancel" },
-                  { text: "Add money", onPress: () => router.push("/wallet") },
+                  { text: "Top up", onPress: () => router.push("/wallet") },
                 ]);
               } else {
                 setStatus(error.message);
@@ -232,18 +222,6 @@ export default function MarketplaceDetailScreen() {
         router.push("/verify");
         return;
       }
-      // Best-effort enquiry row for marketplace tracking
-      const { data: enquiry } = await supabase
-        .from("listing_enquiries")
-        .insert({
-          marketplace_listing_id: item.id,
-          business_id: item.business_id,
-          student_id: user.id,
-          subject: item.title,
-          message: `Hi — interested in ${item.title}.`,
-        })
-        .select("id")
-        .maybeSingle();
       trackEvent(supabase, user.id, "start_chat", "marketplace_listing", item.id);
 
       let conversationId: string;
@@ -251,9 +229,9 @@ export default function MarketplaceDetailScreen() {
         conversationId = await startBusinessChat(supabase, {
           studentId: user.id,
           businessId: item.business_id,
+          listingId: item.id,
           subject: item.title,
           message: `Hi — interested in ${item.title}. Is it still available?`,
-          listingEnquiryId: enquiry?.id ?? null,
         });
       } else if (item.seller_user_id) {
         conversationId = await startDirectChat(supabase, {
@@ -290,36 +268,20 @@ export default function MarketplaceDetailScreen() {
     );
   }
 
+  const unavailableLabel = item.status === "sold" ? "Sold" : expired ? "Expired" : item.status === "removed" ? "Unavailable" : null;
+
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
       <ScrollView contentContainerStyle={{ paddingBottom: 120 }}>
         <View style={styles.hero}>
           {media.length ? (
-            <MediaGallery
-              items={media}
-              height={300}
-              index={mediaIndex}
-              onIndexChange={setMediaIndex}
-              placeholderColor={colors.heroBg}
-            />
+            <MediaGallery items={media} height={300} index={mediaIndex} onIndexChange={setMediaIndex} placeholderColor={colors.heroBg} />
           ) : (
-            <View
-              style={[
-                styles.heroImg,
-                {
-                  backgroundColor: colors.heroBg,
-                  alignItems: "center",
-                  justifyContent: "center",
-                },
-              ]}
-            >
+            <View style={[styles.heroImg, { backgroundColor: colors.heroBg, alignItems: "center", justifyContent: "center" }]}>
               <Ionicons name="image-outline" size={40} color={colors.heroMuted} />
             </View>
           )}
-          <Pressable
-            onPress={() => router.back()}
-            style={[styles.back, { top: insets.top + 8 }]}
-          >
+          <Pressable onPress={() => router.back()} style={[styles.back, { top: insets.top + 8 }]}>
             <Ionicons name="arrow-back" size={18} color="#111" />
           </Pressable>
         </View>
@@ -332,10 +294,17 @@ export default function MarketplaceDetailScreen() {
             {item.title}
           </AppText>
           <View style={styles.chips}>
+            {unavailableLabel ? (
+              <View style={[styles.chip, { backgroundColor: colors.danger }]}>
+                <AppText size={12} weight="700" style={{ color: "#fff" }}>
+                  {unavailableLabel}
+                </AppText>
+              </View>
+            ) : null}
             {item.condition ? (
               <View style={[styles.chip, { backgroundColor: colors.surface }]}>
                 <AppText size={12} weight="600">
-                  {item.condition}
+                  {item.condition.replaceAll("_", " ")}
                 </AppText>
               </View>
             ) : null}
@@ -357,6 +326,7 @@ export default function MarketplaceDetailScreen() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <AppText muted size={13}>
               {sellerName}
+              {sellerPremium ? " · Verified" : ""}
               {bizMeta && levelLabel(bizMeta.level) ? ` · ${levelLabel(bizMeta.level)}` : ""}
               {bizMeta?.endorsed ? " · School-approved" : ""}
             </AppText>
@@ -370,7 +340,7 @@ export default function MarketplaceDetailScreen() {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Ionicons name="location-outline" size={15} color={colors.fg} />
               <AppText size={13} weight="600">
-                Pickup point: {pickup}
+                Pickup: {pickup}
               </AppText>
             </View>
           ) : null}
@@ -390,7 +360,7 @@ export default function MarketplaceDetailScreen() {
             style={{ marginTop: 12 }}
           >
             <AppText size={13} muted>
-              Report this listing
+              Report listing
             </AppText>
           </Pressable>
         </View>
@@ -399,31 +369,29 @@ export default function MarketplaceDetailScreen() {
       <View
         style={[
           styles.footer,
-          {
-            paddingBottom: Math.max(insets.bottom, 14),
-            backgroundColor: colors.bg,
-            borderTopColor: colors.border,
-          },
+          { paddingBottom: Math.max(insets.bottom, 14), backgroundColor: colors.bg, borderTopColor: colors.border },
         ]}
       >
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Pressable
-            onPress={() => void onMessage()}
-            disabled={busy}
-            style={[
-              styles.msgBtn,
-              {
-                flex: 1,
-                backgroundColor: Number(item.price) > 0 ? colors.surface : colors.inverseBg,
-                opacity: busy ? 0.6 : 1,
-              },
-            ]}
-          >
-            <AppText weight="700" style={{ color: Number(item.price) > 0 ? colors.fg : colors.inverseFg }}>
-              {busy ? "…" : "Message seller"}
-            </AppText>
-          </Pressable>
-          {Number(item.price) > 0 && item.seller_user_id !== user?.id ? (
+          {item.seller_user_id !== user?.id ? (
+            <Pressable
+              onPress={() => void onMessage()}
+              disabled={busy}
+              style={[
+                styles.msgBtn,
+                {
+                  flex: 1,
+                  backgroundColor: Number(item.price) > 0 && !unavailable ? colors.surface : colors.inverseBg,
+                  opacity: busy ? 0.6 : 1,
+                },
+              ]}
+            >
+              <AppText weight="700" style={{ color: Number(item.price) > 0 && !unavailable ? colors.fg : colors.inverseFg }}>
+                {busy ? "…" : "Message seller"}
+              </AppText>
+            </Pressable>
+          ) : null}
+          {Number(item.price) > 0 && item.seller_user_id !== user?.id && !unavailable ? (
             <Pressable
               onPress={() => void onBuy()}
               disabled={busy}
@@ -457,11 +425,7 @@ const styles = StyleSheet.create({
   },
   body: { padding: 20, gap: 8 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-  },
+  chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radii.pill },
   footer: {
     position: "absolute",
     left: 0,
@@ -471,10 +435,5 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  msgBtn: {
-    height: 52,
-    borderRadius: radii.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  msgBtn: { height: 52, borderRadius: radii.md, alignItems: "center", justifyContent: "center" },
 });

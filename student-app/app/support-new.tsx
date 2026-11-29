@@ -10,7 +10,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AppText, Button, Chip, Field, Input } from "@/src/components/ui";
+import { Select } from "@/src/components/picker-sheet";
+import { AppText, Button, Field, Input } from "@/src/components/ui";
 import { supabase } from "@/src/lib/supabase";
 import { STUDENT_TOPICS, openTicket } from "@/src/lib/support";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -31,11 +32,11 @@ export default function NewTicketScreen() {
   async function submit() {
     setError(null);
     if (!category) {
-      setError("Choose what it's about.");
+      setError("Select a topic.");
       return;
     }
     if (message.trim().length < 5) {
-      setError("Tell us a bit more so the team can help.");
+      setError("Add a few more details.");
       return;
     }
     setBusy(true);
@@ -64,7 +65,7 @@ export default function NewTicketScreen() {
           <Ionicons name="chevron-back" size={20} color={colors.fg} />
         </Pressable>
         <AppText size={18} weight="700">
-          Chat with support
+          New support ticket
         </AppText>
         <View style={{ width: 40 }} />
       </View>
@@ -77,37 +78,24 @@ export default function NewTicketScreen() {
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             padding: 20,
-            gap: 18,
+            gap: 16,
             paddingBottom: Math.max(insets.bottom, 16) + 24,
           }}
         >
-          <View style={[styles.note, { backgroundColor: colors.surface }]}>
-            <Ionicons name="time-outline" size={18} color={colors.accent} />
-            <AppText size={13} muted style={{ flex: 1, lineHeight: 19 }}>
-              A person on the CampusOS team replies in the ticket chat. You&apos;ll get a
-              notification when they do.
-            </AppText>
-          </View>
+          <Select
+            label="Topic"
+            value={category || null}
+            options={STUDENT_TOPICS.map((t) => ({ value: t.category, label: t.title }))}
+            placeholder="Select a topic"
+            onChange={setCategory}
+          />
 
-          <Field label="What is it about?">
-            <View style={styles.chips}>
-              {STUDENT_TOPICS.map((t) => (
-                <Chip
-                  key={t.category}
-                  label={t.title}
-                  active={category === t.category}
-                  onPress={() => setCategory(t.category)}
-                />
-              ))}
-            </View>
-          </Field>
-
-          <Field label="Subject" hint="Optional. A short summary.">
+          <Field label="Subject">
             <Input
               value={subject}
               onChangeText={setSubject}
               maxLength={120}
-              placeholder="e.g. Agent asked me to pay before inspection"
+              placeholder="Short summary (optional)"
             />
           </Field>
 
@@ -117,7 +105,7 @@ export default function NewTicketScreen() {
               onChangeText={setMessage}
               multiline
               maxLength={4000}
-              placeholder="What happened? Include names, places and times that help us find it."
+              placeholder="Describe what happened"
             />
           </Field>
 
@@ -129,13 +117,13 @@ export default function NewTicketScreen() {
             </View>
           ) : null}
 
-          <Button title="Send to support" onPress={() => void submit()} loading={busy} />
+          <Button title="Send ticket" onPress={() => void submit()} loading={busy} />
 
           <Pressable onPress={() => router.replace("/support-assistant")} style={{ alignSelf: "center" }}>
             <AppText size={13} muted>
               Quick question?{" "}
               <AppText size={13} weight="700" style={{ color: colors.accent }}>
-                Ask the assistant
+                Ask assistant
               </AppText>
             </AppText>
           </Pressable>
@@ -160,13 +148,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  note: {
-    flexDirection: "row",
-    gap: 10,
-    alignItems: "flex-start",
-    borderRadius: radii.md,
-    padding: 14,
-  },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   banner: { borderRadius: radii.sm, borderWidth: 1, padding: 12 },
 });

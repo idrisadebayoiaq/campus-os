@@ -6,13 +6,14 @@ import {
   Image,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Select } from "@/src/components/picker-sheet";
 import {
   AppText,
-  Chip,
   EmptyState,
   Screen,
   SearchBar,
@@ -68,6 +69,11 @@ type Snapshot = {
   featured: string[];
 };
 
+type BizTrustFilter = "all" | "approved" | "verified" | "open";
+type BizSort = "recommended" | "name";
+type ConditionFilter = "all" | "new" | "like_new" | "good" | "fair";
+type ListingSort = "featured" | "price_asc" | "price_desc";
+
 export default function MarketHubScreen() {
   const { user } = useAuth();
   const colors = useTheme();
@@ -77,9 +83,17 @@ export default function MarketHubScreen() {
   const snapKey = user ? `marketplace:${user.id}:${isExamPrep ? "exam" : "campus"}` : null;
   const snap = recall<Snapshot>(snapKey);
   const [hasCampus, setHasCampus] = useState(snap?.hasCampus ?? true);
-  const bizChips = useMemo(
-    () => (isExamPrep ? BUSINESS_CHIPS.filter((c) => c.key !== "food") : BUSINESS_CHIPS),
+  const bizOptions = useMemo(
+    () =>
+      (isExamPrep ? BUSINESS_CHIPS.filter((c) => c.key !== "food") : BUSINESS_CHIPS).map((c) => ({
+        value: c.key,
+        label: c.label,
+      })),
     [isExamPrep],
+  );
+  const mktOptions = useMemo(
+    () => MARKETPLACE_CHIPS.map((c) => ({ value: c.key, label: c.label })),
+    [],
   );
 
   const [mode, setMode] = useState<MarketMode>(
@@ -89,15 +103,18 @@ export default function MarketHubScreen() {
   const [bizChip, setBizChip] = useState<BusinessChip>(
     (params.chip as BusinessChip) || "all",
   );
+  const [bizTrust, setBizTrust] = useState<BizTrustFilter>("all");
+  const [bizSort, setBizSort] = useState<BizSort>("recommended");
   const [mktChip, setMktChip] = useState<MarketplaceChip>("all");
+  const [condFilter, setCondFilter] = useState<ConditionFilter>("all");
+  const [mktSort, setMktSort] = useState<ListingSort>("featured");
+
   const [businesses, setBusinesses] = useState<BusinessRow[]>(snap?.businesses ?? []);
   const [listings, setListings] = useState<ListingRow[]>(snap?.listings ?? []);
   const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
   const [meta, setMeta] = useState<Record<string, BizMeta>>(snap?.meta ?? {});
   const [featured, setFeatured] = useState<Set<string>>(new Set(snap?.featured ?? []));
-  const [onlyApproved, setOnlyApproved] = useState(false);
-  const [onlyVerified, setOnlyVerified] = useState(false);
 
   useRestoreScreen<Snapshot>(snapKey, loading, (saved) => {
     setHasCampus(saved.hasCampus);
@@ -108,7 +125,6 @@ export default function MarketHubScreen() {
     setLoading(false);
   });
 
-  // Deep-link: food explore → Business + Food chip
   useEffect(() => {
     if (params.mode === "business" && params.chip) {
       setMode("business");
@@ -128,6 +144,7 @@ export default function MarketHubScreen() {
         return;
       }
 
+      const nowIso = new Date().toISOString();
       const [bizRes, listRes] = await Promise.all([
         supabase
           .from("business_profiles")
@@ -137,7 +154,6 @@ export default function MarketHubScreen() {
           .eq("campus_id", campus.campusId)
           .eq("is_active", true)
           .eq("setup_complete", true)
-          // Exam candidates are not on campus yet, so no restaurants for them.
           .in(
             "business_type",
             isExamPrep
@@ -151,6 +167,7 @@ export default function MarketHubScreen() {
           .select("id, title, kind, category, price, image_url, condition")
           .eq("campus_id", campus.campusId)
           .eq("status", "active")
+          .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
           .order("created_at", { ascending: false })
           .limit(60),
       ]);
@@ -181,8 +198,6 @@ export default function MarketHubScreen() {
     }
   }, [user, snapKey, isExamPrep, examCampusId]);
 
-  // The tab stays mounted, so refresh quietly whenever it comes back into view.
-  // The spinner only shows when there is nothing to draw yet.
   useFocusEffect(
     useCallback(() => {
       if (!recall(snapKey)) setLoading(true);
@@ -190,7 +205,6 @@ export default function MarketHubScreen() {
     }, [load, snapKey]),
   );
 
-  // Intent search auto-selects chip
   useEffect(() => {
     if (mode === "business") {
       const intent = inferBusinessChipFromQuery(query);
@@ -204,126 +218,165 @@ export default function MarketHubScreen() {
   const visibleBusinesses = useMemo(() => {
     const base = filterBusinesses(businesses, bizChip, query).filter((b) => {
       const m = meta[b.id];
-      if (onlyApproved && !m?.endorsed) return false;
-      if (onlyVerified && (!m || m.level === "basic")) return false;
+      if (bizTrust === "approved" && !m?.endorsed) return false;
+      if (bizTrust === "verified" && (!m || m.level === "basic")) return false;
+      if (bizTrust === "open" && m?.open !== true) return false;
       return true;
     });
+    if (bizSort === "name") {
+      return [...base].sort((a, b) => a.display_name.localeCompare(b.display_name));
+    }
     const rank = (b: BusinessRow) =>
       (featured.has(`business:${b.id}`) ? 0 : meta[b.id]?.premium ? 1 : 2) + (meta[b.id]?.open === false ? 3 : 0);
     return [...base].sort((a, b) => rank(a) - rank(b));
-  }, [businesses, bizChip, query, meta, featured, onlyApproved, onlyVerified]);
+  }, [businesses, bizChip, query, meta, featured, bizTrust, bizSort]);
 
   const visibleListings = useMemo(() => {
-    const base = filterListings(listings, mktChip, query);
+    const base = filterListings(listings, mktChip, query).filter((l) => {
+      if (condFilter === "all") return true;
+      return (l.condition || "").toLowerCase() === condFilter;
+    });
+    if (mktSort === "price_asc") {
+      return [...base].sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity));
+    }
+    if (mktSort === "price_desc") {
+      return [...base].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
+    }
     return [...base].sort(
       (a, b) => Number(featured.has(`marketplace_listing:${b.id}`)) - Number(featured.has(`marketplace_listing:${a.id}`)),
     );
-  }, [listings, mktChip, query, featured]);
+  }, [listings, mktChip, query, featured, condFilter, mktSort]);
 
   return (
     <Screen padded={false} tabClearance>
       <View style={styles.top}>
-        <View style={[styles.segment, { backgroundColor: colors.surface }]}>
-          <Pressable
-            onPress={() => setMode("business")}
-            style={[
-              styles.segmentBtn,
-              mode === "business" && {
-                backgroundColor: colors.inverseBg,
-              },
-            ]}
-          >
-            <AppText
-              size={13}
-              weight="700"
-              style={{
-                color:
-                  mode === "business" ? colors.inverseFg : colors.muted,
-              }}
+        <View style={styles.topRow}>
+          <View style={[styles.segment, { backgroundColor: colors.surface, flex: 1 }]}>
+            <Pressable
+              onPress={() => setMode("business")}
+              style={[
+                styles.segmentBtn,
+                mode === "business" && { backgroundColor: colors.inverseBg },
+              ]}
             >
-              Business
-            </AppText>
-          </Pressable>
-          <Pressable
-            onPress={() => setMode("marketplace")}
-            style={[
-              styles.segmentBtn,
-              mode === "marketplace" && {
-                backgroundColor: colors.inverseBg,
-              },
-            ]}
-          >
-            <AppText
-              size={13}
-              weight="700"
-              style={{
-                color:
-                  mode === "marketplace" ? colors.inverseFg : colors.muted,
-              }}
+              <AppText
+                size={13}
+                weight="700"
+                style={{ color: mode === "business" ? colors.inverseFg : colors.muted }}
+              >
+                Business
+              </AppText>
+            </Pressable>
+            <Pressable
+              onPress={() => setMode("marketplace")}
+              style={[
+                styles.segmentBtn,
+                mode === "marketplace" && { backgroundColor: colors.inverseBg },
+              ]}
             >
-              Marketplace
+              <AppText
+                size={13}
+                weight="700"
+                style={{ color: mode === "marketplace" ? colors.inverseFg : colors.muted }}
+              >
+                Marketplace
+              </AppText>
+            </Pressable>
+          </View>
+          <Pressable
+            onPress={() => router.push("/sell")}
+            style={[styles.sellBtn, { backgroundColor: colors.accentSoft }]}
+            accessibilityLabel="Sell an item"
+          >
+            <Ionicons name="add" size={18} color={colors.accent} />
+            <AppText size={13} weight="700" style={{ color: colors.accent }}>
+              Sell
             </AppText>
           </Pressable>
         </View>
-
-        <Pressable
-          onPress={() => router.navigate("/(tabs)/housing" as never)}
-          style={[styles.segment, { backgroundColor: colors.surface, justifyContent: "space-between", alignItems: "center", paddingHorizontal: 14, paddingVertical: 12 }]}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Ionicons name="business-outline" size={18} color={colors.fg} />
-            <AppText weight="600" size={14}>
-              Looking for a place? Browse housing
-            </AppText>
-          </View>
-          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
-        </Pressable>
 
         <SearchBar
           value={query}
           onChangeText={setQuery}
-          placeholder={
-            mode === "business" ? "Search businesses…" : "Search items…"
-          }
+          placeholder={mode === "business" ? "Search businesses…" : "Search items…"}
         />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dropdownRow}>
+          {mode === "business" ? (
+            <>
+              <Select
+                compact
+                label="Category"
+                title="Business category"
+                value={bizChip}
+                options={bizOptions}
+                onChange={(v) => setBizChip(v)}
+              />
+              <Select
+                compact
+                label="Filter"
+                title="Filter businesses"
+                value={bizTrust}
+                options={[
+                  { value: "all", label: "All businesses" },
+                  { value: "approved", label: "School-approved" },
+                  { value: "verified", label: "Verified" },
+                  { value: "open", label: "Open now" },
+                ]}
+                onChange={setBizTrust}
+              />
+              <Select
+                compact
+                label="Sort"
+                title="Sort businesses"
+                value={bizSort}
+                options={[
+                  { value: "recommended", label: "Recommended" },
+                  { value: "name", label: "Name A–Z" },
+                ]}
+                onChange={setBizSort}
+              />
+            </>
+          ) : (
+            <>
+              <Select
+                compact
+                label="Category"
+                title="Category"
+                value={mktChip}
+                options={mktOptions}
+                onChange={(v) => setMktChip(v)}
+              />
+              <Select
+                compact
+                label="Condition"
+                title="Condition"
+                value={condFilter}
+                options={[
+                  { value: "all", label: "Any condition" },
+                  { value: "new", label: "New" },
+                  { value: "like_new", label: "Like new" },
+                  { value: "good", label: "Good" },
+                  { value: "fair", label: "Fair" },
+                ]}
+                onChange={setCondFilter}
+              />
+              <Select
+                compact
+                label="Sort"
+                title="Sort listings"
+                value={mktSort}
+                options={[
+                  { value: "featured", label: "Newest" },
+                  { value: "price_asc", label: "Lowest price" },
+                  { value: "price_desc", label: "Highest price" },
+                ]}
+                onChange={setMktSort}
+              />
+            </>
+          )}
+        </ScrollView>
       </View>
-
-      <FlatList
-        horizontal
-        data={
-          (mode === "business" ? bizChips : MARKETPLACE_CHIPS) as {
-            key: string;
-            label: string;
-          }[]
-        }
-        keyExtractor={(item) => item.key}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-        style={{ flexGrow: 0, marginBottom: 4 }}
-        renderItem={({ item }) => {
-          const active =
-            mode === "business"
-              ? bizChip === item.key
-              : mktChip === item.key;
-          return (
-            <Chip
-              label={item.label}
-              active={active}
-              onPress={() => {
-                if (mode === "business") setBizChip(item.key as BusinessChip);
-                else setMktChip(item.key as MarketplaceChip);
-              }}
-            />
-          );
-        }}
-      />
-
-      {mode === "business" ? (
-        <View style={styles.filters}>
-          <Chip label="School-approved" active={onlyApproved} onPress={() => setOnlyApproved((v) => !v)} />
-          <Chip label="Verified" active={onlyVerified} onPress={() => setOnlyVerified((v) => !v)} />
-        </View>
-      ) : null}
 
       {loading ? (
         <View style={styles.center}>
@@ -332,12 +385,8 @@ export default function MarketHubScreen() {
       ) : !hasCampus ? (
         <View style={{ padding: 20, gap: 14 }}>
           <EmptyState
-            title={isExamPrep ? "Choose the school you want" : "Choose your campus first"}
-            description={
-              isExamPrep
-                ? "Pick the school you plan to attend in Exam goals and we will show what students sell around it."
-                : "Pick your school in Campus settings, then refresh here."
-            }
+            title={isExamPrep ? "Choose a school" : "Choose your campus"}
+            description="Set your campus to browse listings near you."
           />
           <Pressable
             onPress={() => router.push(isExamPrep ? "/exam-goals" : "/onboarding")}
@@ -369,9 +418,7 @@ export default function MarketHubScreen() {
               tintColor={colors.fg}
             />
           }
-          ListEmptyComponent={
-            <EmptyState title="No businesses" description="Try another search." />
-          }
+          ListEmptyComponent={<EmptyState title="No businesses" description="Try another filter." />}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => router.push(`/explore/business/${item.id}`)}
@@ -385,10 +432,7 @@ export default function MarketHubScreen() {
             >
               <View style={styles.thumbWrap}>
                 {item.logo_url || item.cover_url ? (
-                  <Image
-                    source={{ uri: (item.logo_url || item.cover_url)! }}
-                    style={styles.thumb}
-                  />
+                  <Image source={{ uri: (item.logo_url || item.cover_url)! }} style={styles.thumb} />
                 ) : (
                   <View
                     style={[
@@ -428,9 +472,7 @@ export default function MarketHubScreen() {
                 </View>
                 <AppText muted size={12} numberOfLines={1}>
                   {businessTypeLabel(item.business_type)}
-                  {item.verification_label
-                    ? ` · ${item.verification_label.replaceAll("_", " ")}`
-                    : ""}
+                  {item.verification_label ? ` · ${item.verification_label.replaceAll("_", " ")}` : ""}
                   {levelLabel(meta[item.id]?.level ?? "basic") ? ` · ${levelLabel(meta[item.id].level)}` : ""}
                   {meta[item.id]?.endorsed ? " · School-approved" : ""}
                 </AppText>
@@ -466,9 +508,7 @@ export default function MarketHubScreen() {
               tintColor={colors.fg}
             />
           }
-          ListEmptyComponent={
-            <EmptyState title="No listings" description="Try another search." />
-          }
+          ListEmptyComponent={<EmptyState title="No listings" description="Try another filter." />}
           renderItem={({ item }) => (
             <Pressable
               onPress={() => router.push(`/explore/marketplace/${item.id}`)}
@@ -498,7 +538,7 @@ export default function MarketHubScreen() {
               )}
               <View style={styles.mktMeta}>
                 <AppText weight="700" size={14} numberOfLines={1}>
-                  {formatNaira(item.price)}
+                  {item.price != null ? formatNaira(item.price) : "Ask price"}
                 </AppText>
                 <AppText size={12} numberOfLines={1}>
                   {item.title}
@@ -506,6 +546,10 @@ export default function MarketHubScreen() {
                 {featured.has(`marketplace_listing:${item.id}`) ? (
                   <AppText size={10} weight="700" muted>
                     Featured
+                  </AppText>
+                ) : item.condition ? (
+                  <AppText size={10} muted numberOfLines={1}>
+                    {item.condition.replaceAll("_", " ")}
                   </AppText>
                 ) : null}
               </View>
@@ -518,7 +562,8 @@ export default function MarketHubScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { paddingHorizontal: 16, paddingTop: 8, gap: 12, marginBottom: 8 },
+  top: { paddingHorizontal: 16, paddingTop: 8, gap: 10, marginBottom: 8 },
+  topRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   segment: {
     flexDirection: "row",
     borderRadius: radii.pill,
@@ -526,13 +571,20 @@ const styles = StyleSheet.create({
   },
   segmentBtn: {
     flex: 1,
-    height: 40,
+    height: 38,
     borderRadius: radii.pill,
     alignItems: "center",
     justifyContent: "center",
   },
-  chips: { paddingHorizontal: 16, gap: 8 },
-  filters: { flexDirection: "row", gap: 8, paddingHorizontal: 16, marginBottom: 8 },
+  sellBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 46,
+    paddingHorizontal: 14,
+    borderRadius: radii.pill,
+  },
+  dropdownRow: { gap: 8, paddingRight: 8 },
   tag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: radii.pill },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   bizCard: {

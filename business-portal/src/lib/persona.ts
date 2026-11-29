@@ -56,7 +56,7 @@ export function personasFor(info: AccessInfo): Persona[] {
     if (p && !out.includes(p)) out.push(p);
   }
   if (info.roles.includes("school_admin")) out.push("school");
-  if (info.roles.includes("lecturer")) out.push("lecturer");
+  if (info.roles.includes("lecturer") || info.roles.includes("teaching_staff")) out.push("lecturer");
   if (!out.length) out.push("applicant");
   return out;
 }

@@ -98,7 +98,7 @@ export default function NoteScreen() {
 
   return (
     <PageShell title={note?.title ?? "Note"} subtitle={note ? `${note.char_count.toLocaleString()} characters` : undefined} loading={loading} onRefresh={load}>
-      {note && !note.extracted && note.source_kind !== "text" ? <Notice icon="time-outline">We read the text from your file the first time you use a study tool.</Notice> : null}
+      {note && !note.extracted && note.source_kind !== "text" ? <Notice icon="time-outline">Text will be extracted on first use.</Notice> : null}
       <Segmented value={tab} onChange={setTab} options={[{ value: "tools", label: "Study tools" }, { value: "ask", label: "Ask about it" }]} />
 
       {tab === "tools" ? (
@@ -134,7 +134,7 @@ export default function NoteScreen() {
         </>
       ) : (
         <View style={{ gap: 10 }}>
-          {chat.length === 0 ? <Notice icon="chatbubbles-outline">Ask anything about this note. If the notes don't cover it, the AI will say so.</Notice> : null}
+          {chat.length === 0 ? <Notice icon="chatbubbles-outline">Ask a question from these notes.</Notice> : null}
           {chat.map((m, i) => (
             <View
               key={i}

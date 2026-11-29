@@ -48,8 +48,7 @@ export default async function SupportPage() {
         <p className="text-xs font-semibold uppercase tracking-wider text-hero-muted">Help & support</p>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">How can we help?</h1>
         <p className="mt-2 max-w-xl text-sm text-hero-muted">
-          Get an instant answer from the CampusOS Assistant, or go straight to a person on the
-          support team.
+          Instant assistant answers or live support tickets.
         </p>
       </section>
 
@@ -69,8 +68,7 @@ export default async function SupportPage() {
           <div>
             <h2 className="text-lg font-semibold">Chat live</h2>
             <p className="mt-1 text-sm text-muted">
-              The CampusOS Assistant answers right away using our help guides and your account
-              status. If it can&apos;t help, it creates a ticket and passes you to the team.
+              Instant answers from our guides and your account status.
             </p>
           </div>
           <span className="mt-auto text-sm font-semibold text-accent group-hover:underline">
@@ -87,14 +85,13 @@ export default async function SupportPage() {
               <NavIcon name="support" className="h-6 w-6" />
             </span>
             <span className="rounded-full bg-soft px-3 py-1 text-xs font-semibold text-muted">
-              A person replies
+              Support team
             </span>
           </div>
           <div>
             <h2 className="text-lg font-semibold">Chat with support</h2>
             <p className="mt-1 text-sm text-muted">
-              Open a ticket with the CampusOS support team. Best for payments, disputes, account
-              access or anything urgent. You&apos;ll get a notification when we reply.
+              Open a ticket for payments, disputes or account access.
             </p>
           </div>
           <span className="mt-auto text-sm font-semibold text-accent group-hover:underline">

@@ -78,7 +78,11 @@ export function ClassForm({
           <Input name="course_code" required placeholder="CSC201" />
         </Field>
         <Field label="Semester">
-          <Input name="semester" placeholder="First" />
+          <select name="semester" defaultValue="First" className={selectClass}>
+            <option value="First">First</option>
+            <option value="Second">Second</option>
+            <option value="Summer">Summer</option>
+          </select>
         </Field>
       </div>
       <Field label="Course title">
@@ -109,21 +113,13 @@ export function ClassForm({
       <Field label="Academic session">
         <Input name="academic_session" placeholder="2025/2026" />
       </Field>
-      <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" name="auto_enroll" defaultChecked className="mt-1" />
-        <span>
-          <span className="font-medium">Add students automatically</span>
-          <span className="block text-muted">
-            Students at your school in this department and level join on their own, now and when they sign up later.
-          </span>
-        </span>
+      <label className="flex items-center gap-3 text-sm">
+        <input type="checkbox" name="auto_enroll" defaultChecked className="h-4 w-4" />
+        <span>Auto-enrol matching department & level</span>
       </label>
-      <label className="flex items-start gap-3 text-sm">
-        <input type="checkbox" name="join_approval" className="mt-1" />
-        <span>
-          <span className="font-medium">Approve students who join with the code</span>
-          <span className="block text-muted">Leave off to let anyone with the code join straight away.</span>
-        </span>
+      <label className="flex items-center gap-3 text-sm">
+        <input type="checkbox" name="join_approval" className="h-4 w-4" />
+        <span>Require approval for join code</span>
       </label>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       <Button type="submit" disabled={loading}>

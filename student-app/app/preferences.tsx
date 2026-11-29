@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Switch, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Group, ListRow, Notice, PageShell, Section, Segmented } from "@/src/components/page";
+import { DropdownField } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify, toast } from "@/src/lib/feedback";
@@ -65,9 +67,11 @@ async function saveRow(table: "student_preferences" | "notification_preferences"
 
 export default function PreferencesScreen() {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [interests, setInterests] = useState<string[]>([]);
+  const [interestsOpen, setInterestsOpen] = useState(false);
   const [goal, setGoal] = useState("");
   const [aiStyle, setAiStyle] = useState("balanced");
   const [notifs, setNotifs] = useState<NotifState>(DEFAULT_NOTIFS);
@@ -122,10 +126,14 @@ export default function PreferencesScreen() {
     else toast.success("Saved");
   }
 
+  const interestSummary = interests.length
+    ? interests.map((v) => INTERESTS.find((o) => o.value === v)?.label ?? v).join(", ")
+    : null;
+
   return (
     <PageShell title="Study & alerts" loading={loading}>
       <Notice icon="shield-checkmark-outline">
-        Wallet, orders, purchases, housing, school and account updates always send. You can switch off the reminders below.
+        Money, orders and school updates always send.
       </Notice>
 
       <Section title="Alert me about">
@@ -157,30 +165,70 @@ export default function PreferencesScreen() {
       </Section>
 
       <Section title="Interests">
-        <View style={styles.chips}>
-          {INTERESTS.map((o) => {
-            const on = interests.includes(o.value);
-            return (
-              <Pressable
-                key={o.value}
-                onPress={() => setInterests((prev) => (on ? prev.filter((v) => v !== o.value) : [...prev, o.value]))}
-                style={[styles.chip, { backgroundColor: on ? colors.inverseBg : colors.surface }]}
-              >
-                <AppText size={13} weight="600" style={{ color: on ? colors.inverseFg : colors.fg }}>
-                  {o.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
+        <DropdownField
+          label=""
+          value={interestSummary}
+          placeholder="Select interests"
+          onPress={() => setInterestsOpen(true)}
+        />
       </Section>
 
       <Button title="Save study settings" variant="secondary" onPress={() => void saveStudy()} loading={saving} />
+
+      <Modal visible={interestsOpen} transparent animationType="slide" onRequestClose={() => setInterestsOpen(false)}>
+        <Pressable style={styles.backdrop} onPress={() => setInterestsOpen(false)} />
+        <View style={[styles.sheet, { backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <View style={[styles.grab, { backgroundColor: colors.border }]} />
+          <View style={styles.sheetHead}>
+            <AppText size={18} weight="700" style={{ flex: 1 }}>
+              Interests
+            </AppText>
+            <Pressable onPress={() => setInterestsOpen(false)} hitSlop={8}>
+              <AppText weight="700" style={{ color: colors.accent }}>
+                Done
+              </AppText>
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={{ paddingHorizontal: 16, gap: 8, paddingBottom: 12 }}>
+            {INTERESTS.map((o) => {
+              const on = interests.includes(o.value);
+              return (
+                <Pressable
+                  key={o.value}
+                  onPress={() => setInterests((prev) => (on ? prev.filter((v) => v !== o.value) : [...prev, o.value]))}
+                  style={[
+                    styles.row,
+                    {
+                      backgroundColor: on ? colors.accentSoft : colors.surface,
+                      borderColor: on ? colors.accent : "transparent",
+                    },
+                  ]}
+                >
+                  <AppText size={15} weight="600" style={{ flex: 1 }}>
+                    {o.label}
+                  </AppText>
+                  <Ionicons name={on ? "checkbox" : "square-outline"} size={22} color={on ? colors.accent : colors.muted} />
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </Modal>
     </PageShell>
   );
 }
 
 const styles = StyleSheet.create({
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: radii.pill },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: { maxHeight: "70%", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 8 },
+  grab: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: 8 },
+  sheetHead: { flexDirection: "row", alignItems: "center", paddingHorizontal: 18, paddingBottom: 12 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1.5,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
 });

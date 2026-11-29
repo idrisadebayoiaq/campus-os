@@ -28,7 +28,7 @@ export default async function ModerationPage({ searchParams }: { searchParams: P
   const institutionId = isStaff ? null : (authority?.institution_id as string);
   const inst = authority ? (Array.isArray(authority.institutions) ? authority.institutions[0] : authority.institutions) : null;
 
-  const [{ data: queue }, { data: log }, settings] = await Promise.all([
+  const [{ data: queue, error: queueError }, { data: log }, settings] = await Promise.all([
     supabase.rpc("moderation_queue", { p_institution: institutionId, p_status: status, p_limit: 50, p_offset: 0 }),
     supabase.rpc("moderation_log", { p_institution: institutionId, p_limit: 30 }),
     institutionId
@@ -41,8 +41,9 @@ export default async function ModerationPage({ searchParams }: { searchParams: P
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Community moderation"
-          description={institutionId ? `Posts from ${(inst as { name?: string } | null)?.name ?? "your school"} that were reported or are waiting for approval.` : "Posts across every school that were reported or are waiting for approval."}
+          description={institutionId ? ((inst as { name?: string } | null)?.name ?? "Your school") : "All schools"}
         />
+        {queueError ? <p className="rounded-2xl bg-surface px-4 py-3 text-sm text-danger">{queueError.message}</p> : null}
         <ModerationPanel
           institutionId={institutionId}
           status={status}

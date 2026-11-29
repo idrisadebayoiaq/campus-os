@@ -4,6 +4,7 @@ export type BizConversation = {
   id: string;
   kind: string;
   subject: string | null;
+  studentName: string | null;
   updated_at: string;
   lastMessage: string | null;
   unread: boolean;
@@ -13,67 +14,71 @@ export type BizConversation = {
 export function conversationTitle(input: {
   kind: string;
   subject: string | null;
+  studentName?: string | null;
 }) {
-  if (input.subject) return input.subject;
-  if (input.kind === "listing") return "Housing enquiry";
-  if (input.kind === "order") return "Order chat";
-  return "Chat";
+  const base =
+    input.subject ||
+    (input.kind === "listing"
+      ? "Housing enquiry"
+      : input.kind === "order"
+        ? "Order chat"
+        : "Chat");
+  return input.studentName && input.studentName !== "Student"
+    ? `${input.studentName} · ${base}`
+    : base;
 }
 
 export async function loadBusinessConversations(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<BizConversation[]> {
-  const { data: parts } = await supabase
-    .from("conversation_participants")
-    .select(
-      "conversation_id, last_read_at, conversations(id, kind, subject, updated_at, business_id)",
-    )
-    .eq("user_id", userId);
+  const [{ data: convRows }, { data: parts }] = await Promise.all([
+    supabase
+      .from("conversations")
+      .select("id, kind, subject, updated_at, business_id, created_by")
+      .in("kind", ["listing", "order", "direct"])
+      .order("updated_at", { ascending: false })
+      .limit(120),
+    supabase
+      .from("conversation_participants")
+      .select("conversation_id, last_read_at")
+      .eq("user_id", userId),
+  ]);
 
-  const convIds: string[] = [];
-  const meta: {
-    id: string;
-    kind: string;
-    subject: string | null;
-    updated_at: string;
-    last_read_at: string | null;
-    businessId: string | null;
-  }[] = [];
-
-  for (const part of parts || []) {
-    const conv = Array.isArray(part.conversations)
-      ? part.conversations[0]
-      : part.conversations;
-    if (!conv?.id) continue;
-    // Business inbox focuses on listing/order (and any chat they're in)
-    if (!["listing", "order", "direct"].includes(conv.kind)) continue;
-    convIds.push(conv.id);
-    meta.push({
-      id: conv.id,
-      kind: conv.kind,
-      subject: conv.subject,
-      updated_at: conv.updated_at,
-      last_read_at: (part.last_read_at as string | null) || null,
-      businessId: (conv.business_id as string | null) || null,
-    });
+  const readMap = new Map<string, string | null>();
+  for (const p of parts || []) {
+    readMap.set(p.conversation_id as string, (p.last_read_at as string | null) ?? null);
   }
 
-  const { data: recent } = convIds.length
-    ? await supabase
-        .from("messages")
-        .select("conversation_id, body, created_at, message_type")
-        .in("conversation_id", convIds)
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false })
-    : {
-        data: [] as {
-          conversation_id: string;
-          body: string;
-          created_at: string;
-          message_type: string;
-        }[],
-      };
+  const list = (convRows || []).filter((c) => c.business_id || readMap.has(c.id));
+  const convIds = list.map((c) => c.id as string);
+  const studentIds = [...new Set(list.map((c) => c.created_by as string | null).filter((id): id is string => Boolean(id && id !== userId)))];
+
+  const [{ data: recent }, { data: names }] = await Promise.all([
+    convIds.length
+      ? supabase
+          .from("messages")
+          .select("conversation_id, body, created_at, message_type")
+          .in("conversation_id", convIds)
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+      : Promise.resolve({
+          data: [] as {
+            conversation_id: string;
+            body: string;
+            created_at: string;
+            message_type: string;
+          }[],
+        }),
+    studentIds.length
+      ? supabase.rpc("student_first_names", { p_ids: studentIds })
+      : Promise.resolve({ data: [] as { id: string; first_name: string }[] }),
+  ]);
+
+  const nameBy = new Map<string, string>();
+  for (const row of (names as { id: string; first_name: string }[] | null) || []) {
+    nameBy.set(row.id, row.first_name);
+  }
 
   const lastBy = new Map<string, { body: string; created_at: string; message_type: string }>();
   for (const msg of recent || []) {
@@ -86,19 +91,22 @@ export async function loadBusinessConversations(
     }
   }
 
-  return meta
+  return list
     .map((c) => {
-      const last = lastBy.get(c.id);
+      const id = c.id as string;
+      const last = lastBy.get(id);
+      const lastRead = readMap.get(id) ?? null;
       return {
-        id: c.id,
-        kind: c.kind,
-        subject: c.subject,
-        updated_at: c.updated_at,
+        id,
+        kind: c.kind as string,
+        subject: (c.subject as string | null) ?? null,
+        studentName: c.created_by ? nameBy.get(c.created_by as string) ?? null : null,
+        updated_at: c.updated_at as string,
         lastMessage: last?.body || null,
-        businessId: c.businessId,
+        businessId: (c.business_id as string | null) ?? null,
         unread: Boolean(
           last?.created_at &&
-            (!c.last_read_at || new Date(last.created_at) > new Date(c.last_read_at)),
+            (!lastRead || new Date(last.created_at) > new Date(lastRead)),
         ),
       };
     })

@@ -308,7 +308,7 @@ export function RoomForm({
           ) : null}
         </div>
         <p className="rounded-2xl bg-surface px-4 py-3 text-sm text-muted">
-          CampusOS keeps {feePct}% of what students pay. Payments are held for {releaseHours} hours (students can ask for a refund in the first {refundHours}), then move to your balance. Your CampusOS plan keeps the room open.
+          {feePct}% fee · held {releaseHours}h ({refundHours}h refund window)
         </p>
       </Section>
 

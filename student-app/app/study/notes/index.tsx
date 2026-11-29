@@ -125,15 +125,14 @@ export default function StudyNotes() {
 
   return (
     <PageShell
-      title="My study notes"
-      subtitle="Turn your notes into summaries, flashcards and practice questions"
+      title="AI study notes"
       loading={loading}
       onRefresh={load}
       footer={!adding ? <Button title="Add notes" onPress={() => setAdding(true)} /> : undefined}
     >
       {usage ? (
         <Notice icon="sparkles-outline">
-          {`AI uses today: ${usage.used} of ${usage.limit}. It resets at midnight.`}
+          {`AI credits: ${usage.used}/${usage.limit} today`}
         </Notice>
       ) : null}
 
@@ -144,15 +143,12 @@ export default function StudyNotes() {
             <Input value={title} onChangeText={setTitle} placeholder="e.g. MTH 101 Limits" maxLength={120} />
           </Field>
           {mode === "text" ? (
-            <Field label="Your notes" hint="At least 20 characters.">
-              <Input value={text} onChangeText={setText} placeholder="Paste or type your notes" multiline style={{ minHeight: 160, textAlignVertical: "top" }} />
+            <Field label="Notes">
+              <Input value={text} onChangeText={setText} placeholder="Paste or type notes (20+ chars)" multiline style={{ minHeight: 160, textAlignVertical: "top" }} />
             </Field>
           ) : (
             <View style={{ gap: 8 }}>
-              <Button title={file ? `Change: ${file.name}` : "Choose a PDF or photo"} variant="secondary" compact onPress={chooseFile} />
-              <AppText muted size={12}>
-                Photos of handwritten or printed notes are read for you. Files up to 20 MB.
-              </AppText>
+              <Button title={file ? `Change: ${file.name}` : "Choose PDF or photo"} variant="secondary" compact onPress={chooseFile} />
             </View>
           )}
           <View style={{ flexDirection: "row", gap: 10 }}>
@@ -163,7 +159,7 @@ export default function StudyNotes() {
       ) : null}
 
       {notes.length === 0 && !adding ? (
-        <Empty icon="reader-outline" title="No notes yet" body="Add your lecture notes, a PDF or a photo of your jotter. You can also add a file from a room you joined." />
+        <Empty icon="reader-outline" title="No notes yet" body="Add text, a PDF, or a photo." />
       ) : (
         <Group>
           {notes.map((n) => (

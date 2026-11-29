@@ -86,9 +86,10 @@ export function BusinessInbox({
     setMessages((data as MessageRow[]) || []);
     await supabase
       .from("conversation_participants")
-      .update({ last_read_at: new Date().toISOString() })
-      .eq("conversation_id", conversationId)
-      .eq("user_id", userId);
+      .upsert(
+        { conversation_id: conversationId, user_id: userId, role: "owner_business", last_read_at: new Date().toISOString() },
+        { onConflict: "conversation_id,user_id" },
+      );
     setConversations((prev) =>
       prev.map((c) => (c.id === conversationId ? { ...c, unread: false } : c)),
     );
@@ -181,25 +182,17 @@ export function BusinessInbox({
               placeholder="Search chats"
               className="h-10 w-full rounded-full bg-surface px-4 text-sm outline-none"
             />
-            <div className="flex gap-1">
-              {[
-                ["all", "All"],
-                ["unread", "Unread"],
-                ["listing", "Housing"],
-                ["order", "Orders"],
-              ].map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setFilter(key)}
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    filter === key ? "bg-fg text-bg" : "bg-surface text-muted"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <select
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              aria-label="Filter chats"
+              className="h-9 w-full rounded-full border border-border bg-bg px-3 text-xs font-medium"
+            >
+              <option value="all">All chats</option>
+              <option value="unread">Unread</option>
+              <option value="listing">Housing &amp; listings</option>
+              <option value="order">Orders</option>
+            </select>
           </div>
           <div className="flex-1 overflow-y-auto">
             {loading ? (

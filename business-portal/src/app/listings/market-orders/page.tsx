@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { LiveTables } from "@/components/live-tables";
 import { MarketOrderList, type MarketOrderRow } from "@/components/market-orders";
 import { Container, EmptyState, PageHeader } from "@/components/ui";
 import { myBusinesses } from "@/lib/business";
@@ -58,9 +59,10 @@ export default async function MarketOrdersPage() {
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Paid orders"
-          description="Students pay from their wallet and CampusOS holds the money until the handover is confirmed. Accept, hand over with the buyer's code and a photo, and the payment lands in your balance."
+          description="Escrow orders from CampusOS students."
         />
         <MarketOrderList orders={orders} />
+        <LiveTables tables={["market_orders"]} channel="market-orders-live" />
       </div>
     </Container>
   );

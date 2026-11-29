@@ -219,10 +219,7 @@ export default function FlashcardsScreen() {
           {decks.items.length} deck{decks.items.length === 1 ? "" : "s"}
         </AppText>
         <AppText size={20} weight="700" style={{ color: colors.heroFg }}>
-          Study with spaced recall
-        </AppText>
-        <AppText size={13} style={{ color: colors.heroMuted }}>
-          Decks sync when you’re online.
+          Active recall decks
         </AppText>
       </View>
 
@@ -241,7 +238,7 @@ export default function FlashcardsScreen() {
       )}
 
       {decks.loading ? null : decks.items.length === 0 ? (
-        <EmptyState title="No decks yet" description="Create a deck, then add flashcards to it." />
+        <EmptyState title="No decks yet" description="Create a deck to start." />
       ) : (
         <View style={{ gap: 12 }}>
           {decks.items.map((d) => {
@@ -270,11 +267,6 @@ export default function FlashcardsScreen() {
           })}
         </View>
       )}
-      <Card style={{ backgroundColor: colors.soft }}>
-        <AppText muted size={12}>
-          Decks and cards are stored on this device and sync when you're online.
-        </AppText>
-      </Card>
     </StudyShell>
   );
 }

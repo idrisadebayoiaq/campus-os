@@ -167,7 +167,7 @@ export function ProfileForm({
 
   return (
     <div className="space-y-6">
-      <Card title="Photo" description="Shown next to your name in messages and across CampusOS.">
+      <Card title="Photo">
         <div className="flex items-center gap-4">
           {avatar ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -222,7 +222,7 @@ export function ProfileForm({
         <Field label="Email">
           <Input value={profile.email} readOnly disabled />
         </Field>
-        <p className="text-xs text-muted">Your sign-in email can&apos;t be changed here. Contact support if you need to change it.</p>
+        <p className="text-xs text-muted">Contact support to change your sign-in email.</p>
         <Note status={status.details ?? null} />
         <Button type="button" disabled={busy === "details"} onClick={saveDetails}>
           {busy === "details" ? "Saving…" : "Save details"}
@@ -242,18 +242,20 @@ export function ProfileForm({
       ) : null}
 
       {!minimal && businesses.length ? (
-        <Card title="Your businesses" description="Manage the details students see from the setup page.">
+        <Card title="Your businesses">
           <div className="divide-y divide-border rounded-xl border border-border text-sm">
             {businesses.map((b) => (
               <div key={b.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <span className="font-medium">{b.name}</span>
-                <span className="text-muted capitalize">{b.role}</span>
+                <div>
+                  <span className="font-medium">{b.name}</span>
+                  <span className="ml-2 text-xs capitalize text-muted">{b.role}</span>
+                </div>
+                <Link href={`/setup/${b.id}`} className="text-xs font-medium underline underline-offset-2">
+                  Setup
+                </Link>
               </div>
             ))}
           </div>
-          <Link href="/setup" className="inline-block text-sm underline underline-offset-2">
-            Edit business details
-          </Link>
         </Card>
       ) : null}
 
@@ -276,7 +278,7 @@ export function ProfileForm({
         <Card
           danger
           title="Delete account"
-          description="Closes your account and removes your name, photo and contact details. Your businesses go offline. Anonymous payment records are kept for accounting. This can't be undone."
+          description="Closes your account and takes your businesses offline. This cannot be undone."
         >
           {blockers.length ? (
             <div className="space-y-1 text-sm">

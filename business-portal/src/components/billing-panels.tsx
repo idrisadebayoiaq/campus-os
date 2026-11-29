@@ -223,8 +223,8 @@ export function BalancePanel({
           ) : null}
           <p className="mt-1 text-xs text-muted">
             {autoMinimum != null
-              ? `Sent to your bank automatically every morning once ₦${autoMinimum.toLocaleString()} is available. The platform percentage is already taken off.`
-              : "Money from paid orders and requests, after the platform percentage."}
+              ? `Auto-sent daily from ₦${autoMinimum.toLocaleString()}, net of platform fee.`
+              : "Net of platform commission."}
           </p>
         </div>
         {confirming ? (

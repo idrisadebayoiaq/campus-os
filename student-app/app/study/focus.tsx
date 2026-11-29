@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { AppText } from "@/src/components/ui";
-import { ScrollChips, Segmented } from "@/src/components/page";
+import { Segmented } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { Row, StudyShell, SyncBanner } from "@/src/components/study";
 import { notify } from "@/src/lib/feedback";
 import { CACHE_KEYS } from "@/src/lib/offline";
@@ -148,9 +149,11 @@ export default function FocusScreen() {
       </View>
 
       {mode === "focus" && !running ? (
-        <ScrollChips
-          options={LENGTHS}
+        <Select
+          compact
+          label="Length"
           value={String(focusMin)}
+          options={LENGTHS}
           onChange={(v) => {
             setFocusMin(Number(v));
             reset("focus", Number(v));

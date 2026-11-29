@@ -69,10 +69,17 @@ export function ClassesSection({ room }: Props) {
 
   async function join(s: RoomSession) {
     try {
-      const r = await rpc<{ join_url: string }>("join_room_session", { p_session: s.id });
-      await Linking.openURL(r.join_url);
+      const r = await rpc<{ room_name: string; mode: string; title: string }>("join_room_session", { p_session: s.id });
+      router.push({
+        pathname: "/live/[room]",
+        params: {
+          room: r.room_name,
+          mode: r.mode === "voice" ? "voice" : "video",
+          title: r.title || s.title,
+        },
+      });
     } catch (e) {
-      toast.error("Couldn't join the class", errorText(e));
+      toast.error("Couldn't join class", errorText(e));
     }
   }
 

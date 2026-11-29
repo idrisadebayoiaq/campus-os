@@ -43,7 +43,7 @@ export default async function RoomsPage() {
     <Container>
       <div className="space-y-8 py-8 sm:py-12">
         <div className="flex flex-wrap items-end justify-between gap-3">
-          <PageHeader title="My rooms" description="Rooms are where you teach. Students find them in the CampusOS app." />
+          <PageHeader title="My rooms" description="Manage your teaching rooms." />
           <ButtonLink href="/rooms/new">New room</ButtonLink>
         </div>
 

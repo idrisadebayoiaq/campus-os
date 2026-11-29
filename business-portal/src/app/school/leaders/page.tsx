@@ -66,10 +66,7 @@ export default async function SchoolLeadersPage() {
     <Container>
       <div className="space-y-8 py-10">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <PageHeader
-            title="Student leaders"
-            description="Student union officers, faculty and department leaders, and class reps at your school."
-          />
+          <PageHeader title="Student leaders" />
           <ButtonLink href="/school/students" variant="secondary">
             Appoint from students
           </ButtonLink>

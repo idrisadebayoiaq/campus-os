@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { LiveRefresh } from "@/components/support-desk";
+import { LiveRefresh, SupportQueueFilter } from "@/components/support-desk";
 import { Container } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -111,40 +111,19 @@ export default async function SupportDeskPage({
         ))}
       </section>
 
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <nav className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-          {VIEWS.map((v) => {
-            const active = v.key === view;
-            const count = countFor[v.key];
-            return (
-              <Link
-                key={v.key}
-                href={`/support-desk?view=${v.key}${q ? `&q=${encodeURIComponent(q)}` : ""}`}
-                className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm font-medium ${
-                  active ? "bg-fg text-bg" : "bg-surface text-muted hover:text-fg"
-                }`}
-              >
-                {v.label}
-                {count ? (
-                  <span
-                    className={`rounded-full px-1.5 text-[11px] font-semibold ${
-                      active ? "bg-bg/20" : "bg-accent-soft text-fg"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
-        </nav>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SupportQueueFilter
+          view={view}
+          q={q}
+          options={VIEWS.map((v) => ({ key: v.key, label: v.label, count: countFor[v.key] }))}
+        />
         <form action="/support-desk" className="flex gap-2">
           <input type="hidden" name="view" value={view} />
           <input
             name="q"
             defaultValue={q ?? ""}
             placeholder="Search #number, subject or email"
-            className="h-10 w-full rounded-full px-4 text-sm lg:w-72"
+            className="h-10 w-full rounded-full px-4 text-sm sm:w-72"
           />
         </form>
       </div>

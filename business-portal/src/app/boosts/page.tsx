@@ -80,7 +80,7 @@ export default async function BoostsPage() {
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Featured listings"
-          description="Pin a listing at the top of student search with a Featured tag. Boosts never change verification or reviews."
+          description="Promote a listing to appear higher in search."
         />
         <Suspense fallback={null}>
           <BoostManager targets={targets} plans={(plans ?? []) as Plan[]} boosts={rows} />

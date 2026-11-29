@@ -41,12 +41,12 @@ export default function PaymentSecurityScreen() {
   }
 
   return (
-    <PageShell title="Payment security" subtitle="Protect your wallet and every payment" loading={!ready}>
+    <PageShell title="Payment security" loading={!ready}>
       {!hasPin || !hasTransferPin ? (
         <Notice tone="warn" icon="lock-open-outline">
           {!hasPin
-            ? "Set a wallet passcode and a transfer PIN to open your wallet and pay for things. It takes a few seconds."
-            : "Set a 4-digit transfer PIN to approve payments and transfers."}
+            ? "Set a 6-digit passcode and 4-digit transfer PIN."
+            : "Set your 4-digit transfer PIN to approve payments."}
         </Notice>
       ) : null}
 
@@ -55,25 +55,21 @@ export default function PaymentSecurityScreen() {
           <ListRow
             icon="keypad-outline"
             title="Wallet passcode"
-            subtitle={hasPin ? "6 digits, asked when you open the wallet" : "Not set yet"}
+            subtitle={hasPin ? "6 digits · opens wallet" : "Not set"}
             value={hasPin ? "Change" : "Set up"}
             onPress={() => void passcode()}
           />
           <ListRow
             icon="swap-horizontal-outline"
             title="Transfer PIN"
-            subtitle={hasTransferPin ? "4 digits, asked for every transfer and payment" : "Not set yet"}
+            subtitle={hasTransferPin ? "4 digits · approves payments" : "Not set"}
             value={hasTransferPin ? "Change" : "Set up"}
             onPress={() => void transferPin()}
           />
           <ListRow
             icon="finger-print-outline"
             title="Fingerprint"
-            subtitle={
-              !bioAvailable
-                ? "Add a fingerprint in your phone's settings first"
-                : "Use your fingerprint instead of typing the passcode or PIN"
-            }
+            subtitle={!bioAvailable ? "Enable biometrics on your phone first" : "Use instead of typing PIN"}
             chevron={false}
             right={
               <Switch
@@ -92,19 +88,15 @@ export default function PaymentSecurityScreen() {
           <ListRow
             icon={hidden ? "eye-off-outline" : "eye-outline"}
             title="Hide wallet balance"
-            subtitle="Shows ₦ •••• on the wallet, home and profile. Tap the eye on your wallet card to switch quickly."
+            subtitle="Masks balance on home and wallet"
             chevron={false}
-            numberOfLines={3}
             right={<Switch value={hidden} onValueChange={setHidden} trackColor={{ true: colors.accent, false: colors.border }} />}
           />
         </Group>
       </Section>
 
       <Notice icon="shield-checkmark-outline">
-        The wallet passcode opens your wallet. The transfer PIN approves transfers, food, marketplace items, rent, top-ups and withdrawals. Premium is the only payment that doesn&apos;t ask.
-      </Notice>
-      <Notice icon="alert-circle-outline">
-        Five wrong tries lock it for 15 minutes. Forgot one? Tap &quot;Forgot&quot; on the keypad and confirm your account password.
+        5 wrong tries locks for 15 mins. Tap Forgot on the keypad to reset with your account password.
       </Notice>
     </PageShell>
   );

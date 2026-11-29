@@ -15,6 +15,7 @@ import {
 } from "react-native";
 import { ActionTiles, Card, Divider, Hero, InfoScreen, MediaStrip, Row, type Tile } from "@/src/components/info-parts";
 import { RoleBadges, useRoleBadges } from "@/src/components/role-badges";
+import { ClassInfo, RoomInfo } from "@/src/components/space-info";
 import { AppText, Avatar, Button } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { placeCall } from "@/src/lib/calls";
@@ -26,6 +27,7 @@ import {
   groupsInCommon,
   leaveGroup,
   loadChatInfo,
+  loadSpaceInfo,
   memberLabel,
   removeGroupMember,
   setGroupAdmin,
@@ -34,6 +36,7 @@ import {
   type ChatInfo,
   type CommonGroup,
   type GroupMember,
+  type SpaceInfo,
 } from "@/src/lib/group";
 import { conversationTitle, kindLabel, loadChatFaces } from "@/src/lib/messaging";
 import { supabase } from "@/src/lib/supabase";
@@ -54,6 +57,7 @@ export default function ChatInfoScreen() {
   const [profile, setProfile] = useState<Person | null>(null);
   const [common, setCommon] = useState<CommonGroup[]>([]);
   const [parent, setParent] = useState<{ label: string; href: string } | null>(null);
+  const [space, setSpace] = useState<SpaceInfo | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [edit, setEdit] = useState<Edit>(null);
   const [saving, setSaving] = useState(false);
@@ -93,12 +97,10 @@ export default function ChatInfoScreen() {
             void groupsInCommon(other.user_id).then(setCommon).catch(() => undefined);
           }
         }
-      } else if (data.kind === "class") {
-        const { data: conv } = await supabase.from("conversations").select("class_id").eq("id", id).maybeSingle();
-        if (conv?.class_id) setParent({ label: "Open class", href: `/study/class/${conv.class_id}` });
-      } else if (data.kind === "room") {
-        const { data: room } = await supabase.from("rooms").select("id").eq("conversation_id", id).maybeSingle();
-        if (room?.id) setParent({ label: "Open room", href: `/rooms/${room.id}` });
+      } else if (data.kind === "class" || data.kind === "room") {
+        const s = await loadSpaceInfo(id).catch(() => null);
+        setSpace(s);
+        if (s) setParent({ label: s.type === "class" ? "Open class" : "Open room", href: s.type === "class" ? `/study/class/${s.id}` : `/rooms/${s.id}` });
       }
     } catch {
       setLoaded(true);
@@ -378,6 +380,24 @@ export default function ChatInfoScreen() {
           </Card>
         ) : null}
       </InfoScreen>
+    );
+  }
+
+  /* ---------------------------------------------------------- class / room -- */
+  if (space) {
+    const photo = info.avatar_url ?? (space.type === "room" ? space.cover_url : null);
+    const props = {
+      info,
+      thumbs,
+      userId: user.id,
+      onMute: (v: boolean) => void toggleMute(v),
+      onPhoto: () => photo && setPhotoOpen(true),
+    };
+    return (
+      <>
+        {space.type === "class" ? <ClassInfo {...props} space={space} /> : <RoomInfo {...props} space={space} />}
+        <PhotoModal uri={photoOpen ? photo : null} onClose={() => setPhotoOpen(false)} />
+      </>
     );
   }
 

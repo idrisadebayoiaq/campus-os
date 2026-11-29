@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { ChipRow, Group, Hero, KeyValue, ListRow, Notice, PageShell, Panel, Section } from "@/src/components/page";
+import { Group, Hero, KeyValue, ListRow, Notice, PageShell, Panel, Section, Segmented } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
@@ -125,8 +126,7 @@ export default function PayoutScreen() {
 
   return (
     <PageShell
-      title="Request payout"
-      subtitle="Take your marketplace earnings out"
+      title="Payout"
       loading={loading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -152,20 +152,20 @@ export default function PayoutScreen() {
       }
     >
       <Hero
-        label="Available to withdraw"
+        label="Available"
         value={formatNaira(available)}
-        note={s && s.on_hold > 0 ? `${formatNaira(s.on_hold)} more is on hold until buyers confirm their handover.` : "Money from sales is added here after the buyer confirms the handover."}
+        note={s && s.on_hold > 0 ? `${formatNaira(s.on_hold)} pending handover` : undefined}
       />
 
-      <Section title="Where should it go?">
-        <ChipRow
+      <Section title="Destination">
+        <Segmented
           options={[
             { value: "wallet", label: "My wallet" },
             { value: "bank", label: "My bank account" },
           ]}
           value={to}
           onChange={(v) => {
-            setTo(v as "bank" | "wallet");
+            setTo(v);
             setError(null);
             setDone(null);
           }}
@@ -173,15 +173,16 @@ export default function PayoutScreen() {
       </Section>
 
       {to === "wallet" ? (
-        <Section title="Amount" hint="Instant, no fee. Spend it on food, marketplace, rent and Premium.">
+        <Section title="Amount" hint="Instant · no fee">
           {quick.length ? (
-            <ChipRow
-              options={[{ value: "", label: `All ${formatNaira(available)}` }, ...quick.map((n) => ({ value: String(n), label: formatNaira(n) }))]}
+            <Select
+              label="Quick amount"
               value={amount}
+              options={[{ value: "", label: `All (${formatNaira(available)})` }, ...quick.map((n) => ({ value: String(n), label: formatNaira(n) }))]}
               onChange={setAmount}
             />
           ) : null}
-          <Input value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder={`Amount (leave empty for all ${formatNaira(available)})`} />
+          <Input value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder={`Amount (empty = all ${formatNaira(available)})`} />
           {s ? (
             <Panel>
               <KeyValue label="Moving" value={formatNaira(walletProblem ? 0 : walletAmount)} />
@@ -191,12 +192,9 @@ export default function PayoutScreen() {
           ) : null}
           {walletProblem && available > 0 ? <Notice tone="danger">{walletProblem}</Notice> : null}
           {available <= 0 ? <Notice icon="information-circle-outline">{walletProblem}</Notice> : null}
-          <AppText size={12} muted>
-            Money moved to your wallet can only be spent inside CampusOS. To get cash, withdraw to your bank instead.
-          </AppText>
         </Section>
       ) : (
-        <Section title="Bank account" hint="Withdrawals only go to an account in your own name. The whole available amount is sent.">
+        <Section title="Bank account">
           {s?.bank ? (
             <Group>
               <ListRow
@@ -216,12 +214,7 @@ export default function PayoutScreen() {
             <Button variant="secondary" title="Add bank account" onPress={() => router.push("/earnings")} />
           )}
           {bankProblem && s?.bank ? <Notice icon="information-circle-outline">{bankProblem}</Notice> : null}
-          {!s?.bank ? <Notice icon="information-circle-outline">Add your bank account to withdraw. It takes a minute.</Notice> : null}
-          <View style={{ gap: 2 }}>
-            <AppText size={12} muted>
-              Sent to your bank within minutes. If it fails, the money comes straight back to your earnings.
-            </AppText>
-          </View>
+          {!s?.bank ? <Notice icon="information-circle-outline">Add a bank account first.</Notice> : null}
         </Section>
       )}
 

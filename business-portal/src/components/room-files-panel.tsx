@@ -65,7 +65,7 @@ export function RoomFilesPanel({ roomId, files }: { roomId: string; files: FileR
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Notes, past questions and slides. Students are told when you add a file, and they can ask the AI about it.</p>
+        <p className="text-sm text-muted">Notes, slides, and past questions.</p>
         <div>
           <input ref={input} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
           <Button onClick={() => input.current?.click()} disabled={busy !== null}>

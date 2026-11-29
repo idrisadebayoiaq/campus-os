@@ -46,7 +46,7 @@ export function ReviewList({ reviews }: { reviews: ReviewRow[] }) {
   if (!reviews.length) {
     return (
       <p className="rounded-2xl border border-dashed border-border p-8 text-center text-sm text-muted">
-        No reviews yet. Students can review after a completed order, a viewing, a resolved enquiry, or when their tenancy ends.
+        No reviews yet.
       </p>
     );
   }

@@ -3,7 +3,8 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { AppText, Button, EmptyState, Input } from "@/src/components/ui";
-import { ChipRow, Group, KeyValue, ListRow, Notice, Panel, Section, PageShell } from "@/src/components/page";
+import { Group, KeyValue, ListRow, Notice, Panel, Section, PageShell } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { TxList } from "@/src/components/tx-rows";
 import { DebitCard, PayoutCard, WALLET_CARD_HEIGHT, type LinkedCard } from "@/src/components/wallet-cards";
 import { useAuth } from "@/src/lib/auth";
@@ -200,7 +201,7 @@ export default function WalletScreen() {
 
   if (!gate.open) {
     return (
-      <PageShell title="My wallet" subtitle="Pay for everything in CampusOS from here">
+      <PageShell title="My wallet">
         <WalletLocked onUnlock={() => void gate.unlock()} />
       </PageShell>
     );
@@ -209,7 +210,6 @@ export default function WalletScreen() {
   return (
     <PageShell
       title="My wallet"
-      subtitle="Pay for everything in CampusOS from here"
       loading={loading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -268,10 +268,12 @@ export default function WalletScreen() {
       </View>
 
       {showTopUp && canTopUp ? (
-        <Section title="Add money" hint="Cards only: Visa, Mastercard, Verve and others Paystack accepts">
-          <ChipRow
+        <Section title="Add money">
+          <Select
+            label="Quick amount"
+            value={PRESETS.includes(value) ? String(value) : null}
             options={PRESETS.map((p) => ({ value: String(p), label: formatNaira(p) }))}
-            value={String(value)}
+            placeholder="Select preset"
             onChange={setAmount}
           />
           <Input value={amount} onChangeText={setAmount} keyboardType="number-pad" placeholder="Other amount" />
@@ -284,13 +286,13 @@ export default function WalletScreen() {
           ) : null}
           {problem ? <Notice tone="danger">{problem}</Notice> : null}
           <Button
-            title={busy ? "Preparing secure checkout…" : quote && !problem ? `Pay ${formatNaira(quote.total)} by card` : "Add money by card"}
+            title={busy ? "Opening checkout…" : quote && !problem ? `Pay ${formatNaira(quote.total)} by card` : "Add money by card"}
             onPress={() => void topUp()}
             disabled={!!problem}
             loading={busy}
           />
           <AppText size={12} muted>
-            The card fee is shown before you pay. Wallet money is spent inside CampusOS and can be sent to other verified students' OS Wallet accounts. It can't be sent to a bank.
+            In-app spending & OS Wallet transfers only.
           </AppText>
         </Section>
       ) : null}
@@ -309,7 +311,7 @@ export default function WalletScreen() {
         }
       >
         {!recent.length ? (
-          <EmptyState title="No wallet activity yet" description="Top-ups, purchases, sales and withdrawals will show up here." />
+          <EmptyState title="No activity yet" description="Transactions appear here." />
         ) : (
           <>
             <TxList rows={recent} />
@@ -320,11 +322,11 @@ export default function WalletScreen() {
 
       <Section title="More">
         <Group>
-          <ListRow icon="bag-handle-outline" title="Purchases & sales" subtitle="Marketplace orders, handovers and disputes" onPress={() => router.push("/market-orders")} />
-          <ListRow icon="keypad-outline" title="My account number" subtitle={account?.account_number ? "OS Wallet · share it to receive money" : "Generate one to send and receive money"} onPress={() => router.push("/wallet-account")} />
-          <ListRow icon="receipt-outline" title="Payment requests" subtitle="Rent, deposits and fees sent to you" onPress={() => router.push("/payments")} />
-          <ListRow icon="cash-outline" title="Earnings & bank account" subtitle="Your sales money and where it is paid" onPress={() => router.push("/earnings")} />
-          <ListRow icon="lock-closed-outline" title="Passcode, transfer PIN & fingerprint" subtitle="Protect your wallet and payments" onPress={() => router.push("/payment-security")} />
+          <ListRow icon="bag-handle-outline" title="Purchases & sales" onPress={() => router.push("/market-orders")} />
+          <ListRow icon="keypad-outline" title="My account number" onPress={() => router.push("/wallet-account")} />
+          <ListRow icon="receipt-outline" title="Payment requests" onPress={() => router.push("/payments")} />
+          <ListRow icon="cash-outline" title="Earnings & bank account" onPress={() => router.push("/earnings")} />
+          <ListRow icon="lock-closed-outline" title="Passcode, PIN & fingerprint" onPress={() => router.push("/payment-security")} />
         </Group>
       </Section>
     </PageShell>

@@ -585,68 +585,17 @@ export async function startHousingChat(
     message: string;
   },
 ) {
-  const { data: enquiry, error: enquiryError } = await supabase
-    .from("listing_enquiries")
-    .insert({
-      unit_id: input.unitId,
-      business_id: input.businessId,
-      student_id: input.studentId,
-      subject: input.subject,
-      message: input.message,
-    })
-    .select("id")
-    .single();
-  if (enquiryError) throw enquiryError;
-
-  const { data: biz } = await supabase
-    .from("business_profiles")
-    .select("owner_user_id, display_name")
-    .eq("id", input.businessId)
-    .maybeSingle();
-
-  const { data: conversation, error: convError } = await supabase
-    .from("conversations")
-    .insert({
-      kind: "listing",
-      subject: input.subject,
-      created_by: input.studentId,
-      listing_enquiry_id: enquiry?.id ?? null,
-      business_id: input.businessId,
-    })
-    .select("id")
-    .single();
-  if (convError || !conversation) {
-    throw convError || new Error("Could not create chat");
-  }
-
-  const participants: {
-    conversation_id: string;
-    user_id: string;
-    role: string;
-  }[] = [
-    {
-      conversation_id: conversation.id,
-      user_id: input.studentId,
-      role: "member",
-    },
-  ];
-  if (biz?.owner_user_id && biz.owner_user_id !== input.studentId) {
-    participants.push({
-      conversation_id: conversation.id,
-      user_id: biz.owner_user_id,
-      role: "owner_business",
-    });
-  }
-  await supabase.from("conversation_participants").insert(participants);
-
-  await supabase.from("messages").insert({
-    conversation_id: conversation.id,
-    sender_id: input.studentId,
-    body: input.message,
-    message_type: "text",
+  const { data, error } = await supabase.rpc("start_business_chat", {
+    p_business: input.businessId,
+    p_kind: "listing",
+    p_subject: input.subject,
+    p_message: input.message,
+    p_unit: input.unitId,
+    p_listing: null,
+    p_food_order: null,
   });
-
-  return conversation.id as string;
+  if (error || !data) throw error || new Error("Could not start chat");
+  return data as string;
 }
 
 export async function startBusinessChat(
@@ -658,58 +607,20 @@ export async function startBusinessChat(
     message: string;
     foodOrderId?: string | null;
     listingEnquiryId?: string | null;
+    listingId?: string | null;
   },
 ) {
-  const { data: biz } = await supabase
-    .from("business_profiles")
-    .select("owner_user_id, display_name")
-    .eq("id", input.businessId)
-    .maybeSingle();
-
-  const { data: conversation, error: convError } = await supabase
-    .from("conversations")
-    .insert({
-      kind: "order",
-      subject: input.subject || biz?.display_name || "Business chat",
-      created_by: input.studentId,
-      business_id: input.businessId,
-      food_order_id: input.foodOrderId || null,
-      listing_enquiry_id: input.listingEnquiryId || null,
-    })
-    .select("id")
-    .single();
-  if (convError || !conversation) {
-    throw convError || new Error("Could not create business chat");
-  }
-
-  const participants: {
-    conversation_id: string;
-    user_id: string;
-    role: string;
-  }[] = [
-    {
-      conversation_id: conversation.id,
-      user_id: input.studentId,
-      role: "member",
-    },
-  ];
-  if (biz?.owner_user_id && biz.owner_user_id !== input.studentId) {
-    participants.push({
-      conversation_id: conversation.id,
-      user_id: biz.owner_user_id,
-      role: "owner_business",
-    });
-  }
-  await supabase.from("conversation_participants").insert(participants);
-
-  await supabase.from("messages").insert({
-    conversation_id: conversation.id,
-    sender_id: input.studentId,
-    body: input.message,
-    message_type: "text",
+  const { data, error } = await supabase.rpc("start_business_chat", {
+    p_business: input.businessId,
+    p_kind: input.listingId ? "listing" : "order",
+    p_subject: input.subject,
+    p_message: input.message,
+    p_unit: null,
+    p_listing: input.listingId ?? null,
+    p_food_order: input.foodOrderId ?? null,
   });
-
-  return conversation.id as string;
+  if (error || !data) throw error || new Error("Could not create business chat");
+  return data as string;
 }
 
 export async function createGroupChat(

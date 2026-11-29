@@ -83,7 +83,6 @@ export default function MyListingsScreen() {
   return (
     <PageShell
       title="My listings"
-      subtitle="Sell things you no longer use"
       loading={loading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -122,7 +121,7 @@ export default function MyListingsScreen() {
       ) : null}
 
       <Group>
-        <ListRow icon="pricetag-outline" title="Sales and handovers" subtitle="Accept orders and enter buyers' codes" onPress={() => router.push("/market-orders")} />
+        <ListRow icon="pricetag-outline" title="Sales & handovers" subtitle="Orders and handover codes" onPress={() => router.push("/market-orders")} />
       </Group>
 
       <Segmented
@@ -137,8 +136,7 @@ export default function MyListingsScreen() {
       {!shown.length ? (
         <Empty
           icon="pricetag-outline"
-          title={tab === "live" ? "Nothing on sale yet" : "Nothing here yet"}
-          body={tab === "live" ? "Old phone, textbooks, a fan you don't need? Post it and get paid into CampusOS." : undefined}
+          title={tab === "live" ? "No active listings" : "Nothing here yet"}
         />
       ) : (
         <Section>

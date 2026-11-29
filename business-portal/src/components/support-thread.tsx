@@ -37,6 +37,7 @@ export function SupportThread({
 }) {
   const [messages, setMessages] = useState<Row[]>([]);
   const [senders, setSenders] = useState<Record<string, Sender>>({});
+  const sendersRef = useRef<Record<string, Sender>>({});
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +51,7 @@ export function SupportThread({
     for (const row of (data ?? []) as { user_id: string; name: string; is_agent: boolean }[]) {
       map[row.user_id] = { name: row.name, isAgent: row.is_agent };
     }
+    sendersRef.current = map;
     setSenders(map);
   }
 
@@ -89,7 +91,7 @@ export function SupportThread({
         (payload) => {
           const row = payload.new as Row;
           setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
-          if (row.sender_id && !senders[row.sender_id]) void loadSenders();
+          if (row.sender_id && !sendersRef.current[row.sender_id]) void loadSenders();
         },
       )
       .subscribe();
@@ -208,10 +210,10 @@ export function SupportThread({
             rows={2}
             placeholder={
               asAgent
-                ? "Reply to the user… (Enter to send, Shift+Enter for a new line)"
+                ? "Reply… (Enter to send)"
                 : resolved
-                  ? "Still need help? Reply to reopen this ticket"
-                  : "Write a message to support…"
+                  ? "Reply to reopen ticket"
+                  : "Write a message…"
             }
             className="min-h-[2.75rem] flex-1 resize-none rounded-2xl px-4 py-2.5 text-sm"
           />

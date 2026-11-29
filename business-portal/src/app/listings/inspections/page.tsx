@@ -30,7 +30,7 @@ export default async function InspectionsPage() {
   const { data: requests } = await supabase
     .from("inspection_requests")
     .select(
-      "id, status, message, preferred_at, created_at, student_id, provider_note, property_units(title, properties!inner(id, business_id, title))",
+      "id, status, message, preferred_at, created_at, student_id, provider_note, property_units(title, rent_base, rent_period, properties!inner(id, business_id, title))",
     )
     .order("created_at", { ascending: false })
     .limit(200);
@@ -98,7 +98,7 @@ export default async function InspectionsPage() {
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Inspection requests"
-          description="Accept, decline, or move viewing requests. After a viewing, send the student an offer: they pay from their wallet and move in."
+          description="Respond to viewing requests and send offers after viewings."
         />
         {!mine.length ? (
           <EmptyState title="No requests" description="Student inspection requests will appear here." />

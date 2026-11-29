@@ -92,7 +92,7 @@ export default async function MaintenancePage({ searchParams }: { searchParams: 
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Maintenance"
-          description="Repair requests from your tenants. Update the status and add a note; the tenant is told every time."
+          description="Tenant repair requests and status updates."
         />
         <div className="flex gap-2">
           {TABS.map((t) => (

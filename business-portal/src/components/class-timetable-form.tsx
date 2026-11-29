@@ -15,7 +15,15 @@ const DAYS = [
   "Saturday",
 ];
 
-export function ClassTimetableForm({ classId }: { classId: string }) {
+type SlotRow = {
+  id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  venue: string | null;
+};
+
+export function ClassTimetableForm({ classId, slots = [] }: { classId: string; slots?: SlotRow[] }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
@@ -44,6 +52,18 @@ export function ClassTimetableForm({ classId }: { classId: string }) {
     router.refresh();
   }
 
+  async function onDelete(slotId: string) {
+    setLoading(slotId);
+    setError(null);
+    const { error: delErr } = await createClient().from("class_timetable_slots").delete().eq("id", slotId);
+    setLoading(null);
+    if (delErr) {
+      setError(delErr.message);
+      return;
+    }
+    router.refresh();
+  }
+
   async function onSync() {
     setLoading("sync");
     setError(null);
@@ -58,12 +78,33 @@ export function ClassTimetableForm({ classId }: { classId: string }) {
       setError(rpcError.message);
       return;
     }
-    setOk(`Synced ${data ?? 0} timetable row(s) to enrolled students.`);
+    setOk(`Synced ${data ?? 0} slot(s) to enrolled students.`);
     router.refresh();
   }
 
   return (
     <div className="space-y-4">
+      <ul className="divide-y divide-border rounded-xl border border-border">
+        {slots.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+            <span>
+              {DAYS[s.day_of_week]} · {s.start_time}–{s.end_time}
+              {s.venue ? ` · ${s.venue}` : ""}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-8 text-xs"
+              disabled={!!loading}
+              onClick={() => void onDelete(s.id)}
+            >
+              Remove
+            </Button>
+          </li>
+        ))}
+        {!slots.length ? <li className="px-4 py-6 text-sm text-muted">No slots yet.</li> : null}
+      </ul>
+
       <form onSubmit={onAdd} className="space-y-3 rounded-xl border border-border p-4">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Day">

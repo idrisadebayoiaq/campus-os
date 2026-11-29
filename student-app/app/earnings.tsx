@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { Group, Hero, ListRow, Notice, PageShell, Panel, Section, type Tone } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { useAuth } from "@/src/lib/auth";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
@@ -40,7 +41,6 @@ export default function EarningsScreen() {
 
   const [editing, setEditing] = useState(false);
   const [banks, setBanks] = useState<Bank[]>([]);
-  const [bankQuery, setBankQuery] = useState("");
   const [bank, setBank] = useState<Bank | null>(null);
   const [number, setNumber] = useState("");
   const [found, setFound] = useState<string | null>(null);
@@ -128,7 +128,6 @@ export default function EarningsScreen() {
 
   const open = payouts.some((p) => p.status === "requested" || p.status === "processing");
   const canWithdraw = !!account && !open && balance >= minimum;
-  const filtered = bankQuery.trim() ? banks.filter((b) => b.name.toLowerCase().includes(bankQuery.trim().toLowerCase())).slice(0, 6) : [];
 
   const payoutTone = (s: string): Tone => (s === "paid" ? "success" : s === "failed" ? "danger" : "neutral");
   const payoutLabel = (s: string) => (s === "paid" ? "Paid" : s === "failed" ? "Failed, returned" : "On its way");
@@ -136,7 +135,6 @@ export default function EarningsScreen() {
   return (
     <PageShell
       title="My earnings"
-      subtitle="Money from your marketplace sales"
       loading={loading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -151,13 +149,11 @@ export default function EarningsScreen() {
             disabled={!canWithdraw}
             loading={busy && !editing}
           />
-          <AppText size={12} muted style={{ textAlign: "center", marginTop: 8 }}>
-            {!account
-              ? "Add your bank account to withdraw."
-              : balance < minimum
-                ? `You can withdraw once your earnings reach ${formatNaira(minimum)}.`
-                : "Paid to your own bank account."}
-          </AppText>
+          {!account || balance < minimum ? (
+            <AppText size={12} muted style={{ textAlign: "center", marginTop: 8 }}>
+              {!account ? "Add a bank account to withdraw." : `Minimum withdrawal ${formatNaira(minimum)}.`}
+            </AppText>
+          ) : null}
           {balance > 0 ? (
             <Button variant="secondary" title="Move to wallet instead" onPress={() => router.push("/payout")} style={{ marginTop: 8 }} />
           ) : null}
@@ -165,16 +161,12 @@ export default function EarningsScreen() {
       }
     >
       <Hero
-        label="Available to withdraw"
+        label="Available"
         value={formatNaira(balance)}
-        note={
-          pending > 0
-            ? `${formatNaira(pending)} pending, available once the buyer has the item. Food is paid as soon as it is handed over.`
-            : "Released after buyers confirm the handover, after CampusOS takes its small commission. Food is paid as soon as it is handed over."
-        }
+        note={pending > 0 ? `${formatNaira(pending)} pending handover` : undefined}
       />
 
-      <Section title="Bank account" hint="Withdrawals only go to an account in your own name">
+      <Section title="Bank account">
         {account && !editing ? (
           <Group>
             <ListRow
@@ -194,22 +186,18 @@ export default function EarningsScreen() {
         {!account && !editing ? <Button title="Add bank account" onPress={() => void startEditing()} /> : null}
         {editing ? (
           <Panel>
-            <Input
-              value={bank ? bank.name : bankQuery}
-              onChangeText={(t) => {
-                setBank(null);
-                setBankQuery(t);
+            <Select
+              label="Bank"
+              searchable
+              value={bank?.code ?? null}
+              options={banks.map((b) => ({ value: b.code, label: b.name }))}
+              placeholder={banks.length ? "Select bank" : "Loading banks…"}
+              disabled={!banks.length}
+              onChange={(code) => {
+                setBank(banks.find((b) => b.code === code) ?? null);
                 setFound(null);
               }}
-              placeholder="Search your bank"
             />
-            {!bank && filtered.length ? (
-              <Group>
-                {filtered.map((b) => (
-                  <ListRow key={b.code} title={b.name} onPress={() => setBank(b)} chevron={false} />
-                ))}
-              </Group>
-            ) : null}
             <Input
               value={number}
               onChangeText={(t) => {

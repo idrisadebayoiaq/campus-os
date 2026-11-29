@@ -38,7 +38,7 @@ export default async function DealsPage() {
       <div className="space-y-10 py-8 sm:py-12">
         <PageHeader
           title="Deals & specials"
-          description="Pin a discounted dish for today, or give students a code to use at checkout."
+          description="Dish specials and checkout promo codes."
         />
         {kitchens.map((k) => (
           <section key={k.id} className="space-y-3">

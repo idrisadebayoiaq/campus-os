@@ -63,7 +63,7 @@ export default async function SchoolPartnersPage() {
       <div className="mx-auto max-w-3xl space-y-10 py-10">
         <PageHeader
           title="Partners & pickup points"
-          description={`Approve trusted businesses for ${(inst as { name?: string } | null)?.name || "your school"} and set where campus marketplace handovers happen.`}
+          description={(inst as { name?: string } | null)?.name || "Your school"}
         />
         <section className="space-y-3">
           <h2 className="text-lg font-medium">School-approved partners</h2>

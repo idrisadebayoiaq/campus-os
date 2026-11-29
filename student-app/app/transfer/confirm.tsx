@@ -165,7 +165,7 @@ export default function TransferConfirmScreen() {
               <Notice tone="danger">{failed.message}</Notice>
             ) : (
               <Notice icon="alert-circle-outline">
-                Make sure the name is right. If it isn't, tap Edit and check the account number. Transfers arrive instantly and can't be reversed.
+                Check the name — transfers can&apos;t be reversed.
               </Notice>
             )}
           </>

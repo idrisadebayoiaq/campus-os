@@ -2,6 +2,7 @@ import { Redirect } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 import { PremiumGate } from "@/src/components/premium-gate";
 import { CrudScreen, StudyShell } from "@/src/components/study";
+import { EXAM_SUBJECTS } from "@/src/lib/exams";
 import { CACHE_KEYS } from "@/src/lib/offline";
 import { usePremium } from "@/src/lib/premium-state";
 import { useStudentKind } from "@/src/lib/student-kind";
@@ -52,24 +53,31 @@ export default function PastQuestionsScreen() {
   return (
     <CrudScreen<PastQuestion>
       title="Past questions"
-      subtitle={isExamPrep ? "Your exam past questions and notes" : "Keep past question notes by course"}
       table="past_question_docs"
       cacheKey={CACHE_KEYS.pastQuestions}
       fields={[
-        {
-          key: "course_code",
-          label: isExamPrep ? "Subject" : "Course code",
-          placeholder: isExamPrep ? "Mathematics" : "CSC 201",
-          required: true,
-        },
+        isExamPrep
+          ? {
+              key: "course_code",
+              label: "Subject",
+              type: "select",
+              required: true,
+              options: EXAM_SUBJECTS.map((s) => ({ label: s, value: s })),
+            }
+          : {
+              key: "course_code",
+              label: "Course code",
+              placeholder: "CSC 201",
+              required: true,
+            },
         { key: "title", label: "Title", placeholder: isExamPrep ? "JAMB 2024 paper" : "2024 exam paper", required: true },
-        { key: "session_label", label: "Session", placeholder: isExamPrep ? "2024" : "2023/2024" },
+        { key: "session_label", label: "Year / session", placeholder: isExamPrep ? "2024" : "2023/2024" },
         { key: "content", label: "Questions / notes", type: "multiline" },
       ]}
       addLabel="Add past question"
       transformDraft={(d) => ({ ...d, course_code: isExamPrep ? String(d.course_code) : String(d.course_code).toUpperCase() })}
       emptyTitle="No past questions saved"
-      emptyBody="Type or paste questions so you can revise them offline."
+      emptyBody="Add questions to revise offline."
       renderItem={(p) => ({
         title: `${p.course_code} · ${p.title}`,
         subtitle: p.content ? (p.content.length > 140 ? `${p.content.slice(0, 140)}…` : p.content) : undefined,

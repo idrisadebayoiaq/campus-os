@@ -26,7 +26,7 @@ export default async function AdminListingsPage() {
         <div className="py-8 sm:py-12">
           <EmptyState
             title="Staff only"
-            description="CampusOS listing moderation is limited to admin and moderator roles."
+            description="Only admins and moderators can moderate listings."
           />
         </div>
       </Container>
@@ -45,14 +45,11 @@ export default async function AdminListingsPage() {
     <Container>
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
-          title="Listings moderation"
-          description="Hide, suspend, and adjust verification labels on CampusOS inventory."
+          title="Housing listings"
+          description="Verification and visibility"
         />
         {!properties?.length ? (
-          <EmptyState
-            title="No listings to moderate"
-            description="Published housing inventory will appear here for review."
-          />
+          <EmptyState title="No listings" description="New housing shows up here." />
         ) : (
           <ListingModeration properties={properties} />
         )}

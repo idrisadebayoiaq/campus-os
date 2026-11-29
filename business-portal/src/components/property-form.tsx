@@ -43,6 +43,7 @@ export function PropertyForm({
         title: String(form.get("title")),
         description: String(form.get("description") || "") || null,
         address_public: String(form.get("address_public") || "") || null,
+        address_private: String(form.get("address_private") || "").trim() || null,
         lat: Number(form.get("lat") || 0) || null,
         lng: Number(form.get("lng") || 0) || null,
         verification_label: "provider_checked",
@@ -71,8 +72,10 @@ export function PropertyForm({
         unit_type: String(form.get("unit_type")),
         title: String(form.get("unit_title")),
         capacity: Number(form.get("capacity") || 1),
+        furnished: form.get("furnished") === "on",
         amenities,
         rent_base: Number(form.get("rent_base") || 0),
+        rent_period: String(form.get("rent_period") || "session"),
         fee_agent: Number(form.get("fee_agent") || 0),
         fee_agreement: Number(form.get("fee_agreement") || 0),
         fee_caution: Number(form.get("fee_caution") || 0),
@@ -170,8 +173,11 @@ export function PropertyForm({
           bias={campusCenter}
           required
           addressLabel="Public address / landmark"
-          addressHint="Students see this. Keep it general (street or landmark); share the exact house after inspection is booked."
+          addressHint="General street or landmark shown publicly."
         />
+      </Field>
+      <Field label="Exact address (optional, shown after viewing is confirmed)">
+        <Input name="address_private" placeholder="House number, street" />
       </Field>
       <Field label="Description">
         <textarea name="description" rows={3} className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm" />
@@ -179,22 +185,38 @@ export function PropertyForm({
       <Field label="First unit title">
         <Input name="unit_title" required defaultValue="Room 1" />
       </Field>
-      <Field label="Unit type">
-        <select name="unit_type" className="h-11 w-full rounded-md border border-border bg-bg px-3 text-sm" defaultValue="self_contained">
-          <option value="room">Room</option>
-          <option value="self_contained">Self contained</option>
-          <option value="shared_apartment">Shared apartment</option>
-          <option value="hostel_bed">Hostel bed</option>
-        </select>
-      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Unit type">
+          <select name="unit_type" className="h-11 w-full rounded-md border border-border bg-bg px-3 text-sm" defaultValue="self_contained">
+            <option value="room">Room</option>
+            <option value="self_contained">Self contained</option>
+            <option value="shared_apartment">Shared apartment</option>
+            <option value="hostel_bed">Hostel bed</option>
+          </select>
+        </Field>
+        <Field label="Rent period">
+          <select name="rent_period" className="h-11 w-full rounded-md border border-border bg-bg px-3 text-sm" defaultValue="session">
+            <option value="session">per session</option>
+            <option value="year">per year</option>
+            <option value="semester">per semester</option>
+            <option value="term">per term</option>
+            <option value="quarter">per quarter</option>
+            <option value="month">per month</option>
+          </select>
+        </Field>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Base rent (₦)"><Input name="rent_base" type="number" required defaultValue={150000} /></Field>
         <Field label="Agent fee (₦)"><Input name="fee_agent" type="number" defaultValue={10000} /></Field>
         <Field label="Agreement (₦)"><Input name="fee_agreement" type="number" defaultValue={5000} /></Field>
         <Field label="Caution (₦)"><Input name="fee_caution" type="number" defaultValue={20000} /></Field>
         <Field label="Service (₦)"><Input name="fee_service" type="number" defaultValue={0} /></Field>
-        <Field label="Capacity"><Input name="capacity" type="number" defaultValue={1} /></Field>
+        <Field label="Capacity"><Input name="capacity" type="number" min={1} defaultValue={1} /></Field>
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="furnished" />
+        Furnished
+      </label>
       <PhotoPicker
         files={roomFiles}
         onChange={setRoomFiles}

@@ -8,7 +8,7 @@ export default function BusinessRulesPage() {
       <div className="mx-auto max-w-2xl space-y-6 py-8 sm:py-12">
         <PageHeader
           title="Business rules"
-          description="Draft operating rules for Phase A0."
+          description="Operating standards for CampusOS businesses."
         />
         <div className="space-y-4 text-sm leading-6 text-muted">
           <p>

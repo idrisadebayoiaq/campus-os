@@ -160,27 +160,21 @@ export function ExamHome() {
                     {days === 1 ? " day to go" : " days to go"}
                   </AppText>
                 </AppText>
-                <AppText size={13} style={{ color: colors.onAccent, opacity: 0.85 }}>
-                  {days === 0 ? "Your exam is today. You've got this." : "Little and often beats last-minute cramming."}
-                </AppText>
               </>
             ) : (
               <>
                 <AppText size={22} weight="700" style={{ color: colors.onAccent }}>
-                  Exam date has passed
+                  Exam date passed
                 </AppText>
                 <AppText size={13} style={{ color: colors.onAccent, opacity: 0.85 }}>
-                  Tap to set your next exam date.
+                  Tap to update
                 </AppText>
               </>
             )
           ) : (
             <>
               <AppText size={22} weight="700" style={{ color: colors.onAccent }}>
-                Set your exam date
-              </AppText>
-              <AppText size={13} style={{ color: colors.onAccent, opacity: 0.85 }}>
-                Add your date and subjects to get a countdown and a study plan.
+                Set exam date
               </AppText>
             </>
           )}
@@ -202,10 +196,10 @@ export function ExamHome() {
             </View>
             <View style={{ flex: 1, gap: 1 }}>
               <AppText weight="700" size={14}>
-                Finish your exam goals
+                Set exam goals
               </AppText>
               <AppText muted size={12}>
-                Pick your subjects and exam date. Takes a minute.
+                Pick subjects & date
               </AppText>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
@@ -223,10 +217,10 @@ export function ExamHome() {
             </View>
             <View style={{ flex: 1, gap: 1 }}>
               <AppText weight="700" size={14} style={{ color: colors.heroFg }}>
-                Unlock the AI tutor and past questions
+                Unlock AI tutor & past questions
               </AppText>
               <AppText size={12} style={{ color: colors.heroMuted }}>
-                {formatNaira(premium.price)} a month. Everything else is free.
+                {formatNaira(premium.price)}/month
               </AppText>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.heroMuted} />
@@ -288,7 +282,7 @@ export function ExamHome() {
               Got admitted?
             </AppText>
             <AppText muted size={12}>
-              Switch to a school account for courses, timetable and CGPA.
+              Switch to school account
             </AppText>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />

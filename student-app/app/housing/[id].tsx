@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   Dimensions,
   Image,
-  Modal,
   Pressable,
   ScrollView,
   Share,
@@ -13,23 +12,16 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  AppText,
-  Button,
-  EmptyState,
-  Input,
-  Screen,
-} from "@/src/components/ui";
+import { Select } from "@/src/components/picker-sheet";
+import { AppText, Button, EmptyState, Screen } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira, unitTotal } from "@/src/lib/campus";
+import { distanceKm, formatDistance, loadSavedLocation } from "@/src/lib/location";
 import { startHousingChat } from "@/src/lib/messaging";
 import { forget, recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
 import { levelLabel, loadBizMeta, metaLine, trackEvent, type BizMeta } from "@/src/lib/trust";
-import {
-  isStudentVerified,
-  verificationGateMessage,
-} from "@/src/lib/verification";
+import { isStudentVerified, verificationGateMessage } from "@/src/lib/verification";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 import { MediaGallery, type GalleryItem } from "@/src/components/media-gallery";
@@ -67,22 +59,44 @@ function slotTime(iso: string) {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
+function preferredWindowOptions() {
+  const now = new Date();
+  const make = (daysAhead: number, hour: number, label: string) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + daysAhead);
+    d.setHours(hour, 0, 0, 0);
+    return {
+      value: d.toISOString(),
+      label,
+      sub: `${slotDay(d.toISOString())} · ${slotTime(d.toISOString())}`,
+    };
+  };
+  const daysToSat = ((6 - now.getDay() + 7) % 7) || 7;
+  return [
+    make(1, 10, "Tomorrow morning"),
+    make(1, 14, "Tomorrow afternoon"),
+    make(2, 10, "In 2 days · morning"),
+    make(2, 14, "In 2 days · afternoon"),
+    make(daysToSat, 11, "This Saturday"),
+  ];
+}
+
 type PropertyRow = {
   id?: string;
   title: string;
   description: string | null;
+  address_public?: string | null;
+  lat?: number | null;
+  lng?: number | null;
   verification_label: string | null;
   business_id?: string | null;
-  campus_areas:
-    | { name?: string | null }
-    | { name?: string | null }[]
-    | null;
+  campus_areas: { name?: string | null } | { name?: string | null }[] | null;
 };
 
 const SELECT_WITH_BUSINESS =
-  "id, title, unit_type, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, capacity, furnished, amenities, status, properties(id, title, description, verification_label, business_id, campus_areas(name))";
+  "id, title, unit_type, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, capacity, furnished, amenities, status, properties(id, title, description, address_public, lat, lng, verification_label, business_id, campus_areas(name))";
 const SELECT_NO_BUSINESS =
-  "id, title, unit_type, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, capacity, furnished, amenities, status, properties(id, title, description, verification_label, campus_areas(name))";
+  "id, title, unit_type, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, capacity, furnished, amenities, status, properties(id, title, description, address_public, lat, lng, verification_label, campus_areas(name))";
 
 const { width: SCREEN_W } = Dimensions.get("window");
 
@@ -105,21 +119,25 @@ export default function HousingDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [actionStatus, setActionStatus] = useState<{
-    kind: "ok" | "error";
-    text: string;
-  } | null>(null);
+  const [actionStatus, setActionStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [bizMeta, setBizMeta] = useState<BizMeta | null>(null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [slotId, setSlotId] = useState<string | null>(null);
+  const [slotId, setSlotId] = useState<string>("");
+  const fallbackWindows = useMemo(() => preferredWindowOptions(), []);
+  const [preferredWindow, setPreferredWindow] = useState<string>(fallbackWindows[0].value);
+  const [distanceLabel, setDistanceLabel] = useState<string | null>(null);
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     void supabase.rpc("inspection_slots_for_unit", { p_unit: id }).then(({ data }) => {
-      if (!cancelled) setSlots(((data as Slot[]) ?? []).filter((s) => s.spots_left > 0));
+      if (!cancelled) {
+        const open = ((data as Slot[]) ?? []).filter((s) => s.spots_left > 0);
+        setSlots(open);
+        if (open.length) setSlotId(open[0].id);
+      }
     });
     return () => {
       cancelled = true;
@@ -130,17 +148,9 @@ export default function HousingDetailScreen() {
     let cancelled = false;
     async function load() {
       if (!id) return;
-      let res = await supabase
-        .from("property_units")
-        .select(SELECT_WITH_BUSINESS)
-        .eq("id", id)
-        .maybeSingle();
+      let res = await supabase.from("property_units").select(SELECT_WITH_BUSINESS).eq("id", id).maybeSingle();
       if (res.error) {
-        res = await supabase
-          .from("property_units")
-          .select(SELECT_NO_BUSINESS)
-          .eq("id", id)
-          .maybeSingle();
+        res = await supabase.from("property_units").select(SELECT_NO_BUSINESS).eq("id", id).maybeSingle();
       }
       if (cancelled) return;
       if (res.error) setError(res.error.message);
@@ -158,18 +168,22 @@ export default function HousingDetailScreen() {
             if (!cancelled) setBizMeta(m[p0.business_id as string] ?? null);
           });
         }
+        if (p0?.lat != null && p0?.lng != null && user) {
+          void loadSavedLocation(supabase, user.id).then((loc) => {
+            if (!cancelled && loc) {
+              const km = distanceKm(loc, { lat: Number(p0.lat), lng: Number(p0.lng) });
+              setDistanceLabel(`${formatDistance(km)} from you`);
+            }
+          });
+        }
       }
 
       if (row) {
-        const property = Array.isArray(row.properties)
-          ? row.properties[0]
-          : row.properties;
+        const property = Array.isArray(row.properties) ? row.properties[0] : row.properties;
         const { data: mediaRows } = await supabase
           .from("listing_media")
           .select("url, kind, is_cover, unit_id, property_id, sort_order")
-          .or(
-            `unit_id.eq.${row.id}${property?.id ? `,property_id.eq.${property.id}` : ""}`,
-          )
+          .or(`unit_id.eq.${row.id}${property?.id ? `,property_id.eq.${property.id}` : ""}`)
           .order("sort_order", { ascending: true });
         const ordered = [...(mediaRows || [])]
           .filter((m) => Boolean(m.url))
@@ -194,7 +208,7 @@ export default function HousingDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, user]);
 
   useEffect(() => {
     if (id && user) trackEvent(supabase, user.id, "view", "property_unit", id);
@@ -207,12 +221,7 @@ export default function HousingDetailScreen() {
     }
     let cancelled = false;
     async function loadSaved() {
-      const { data } = await supabase
-        .from("saved_units")
-        .select("unit_id")
-        .eq("user_id", user!.id)
-        .eq("unit_id", id)
-        .maybeSingle();
+      const { data } = await supabase.from("saved_units").select("unit_id").eq("user_id", user!.id).eq("unit_id", id).maybeSingle();
       if (!cancelled) setSaved(Boolean(data));
     }
     void loadSaved();
@@ -227,14 +236,10 @@ export default function HousingDetailScreen() {
     return false;
   }
 
-  function finish(error: { message: string } | null, okText: string) {
+  function finish(err: { message: string } | null, okText: string) {
     setBusy(null);
-    setActionStatus(
-      error
-        ? { kind: "error", text: error.message }
-        : { kind: "ok", text: okText },
-    );
-    return !error;
+    setActionStatus(err ? { kind: "error", text: err.message } : { kind: "ok", text: okText });
+    return !err;
   }
 
   async function toggleSave() {
@@ -242,18 +247,12 @@ export default function HousingDetailScreen() {
     setBusy("save");
     setActionStatus(null);
     if (saved) {
-      const { error: e } = await supabase
-        .from("saved_units")
-        .delete()
-        .eq("user_id", user.id)
-        .eq("unit_id", unit.id);
+      const { error: e } = await supabase.from("saved_units").delete().eq("user_id", user.id).eq("unit_id", unit.id);
       if (finish(e, "Removed from saved.")) setSaved(false);
       return;
     }
-    const { error: e } = await supabase
-      .from("saved_units")
-      .upsert({ user_id: user.id, unit_id: unit.id });
-    if (finish(e, "Saved to your list.")) {
+    const { error: e } = await supabase.from("saved_units").upsert({ user_id: user.id, unit_id: unit.id });
+    if (finish(e, "Saved.")) {
       setSaved(true);
       trackEvent(supabase, user.id, "save", "property_unit", unit.id);
     }
@@ -262,11 +261,11 @@ export default function HousingDetailScreen() {
   async function onBook() {
     if (!requireAuth() || !user || !unit) return;
     if (unit.status && unit.status !== "available") {
-      setActionStatus({ kind: "error", text: "This room isn't available right now." });
+      setActionStatus({ kind: "error", text: "Unavailable right now." });
       return;
     }
     if (slots.length && !slotId) {
-      setActionStatus({ kind: "error", text: "Pick a viewing time first." });
+      setActionStatus({ kind: "error", text: "Select a viewing time." });
       return;
     }
     setBusy("book");
@@ -276,20 +275,19 @@ export default function HousingDetailScreen() {
       unit_id: unit.id,
       student_id: user.id,
       slot_id: chosen?.id ?? null,
-      message: "I would like to book / inspect this unit.",
-      preferred_at: chosen?.starts_at ?? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      message: "Viewing request",
+      preferred_at: chosen?.starts_at ?? preferredWindow,
     });
     if (
       finish(
         e,
-        chosen
-          ? `Requested for ${slotDay(chosen.starts_at)}, ${slotTime(chosen.starts_at)}. You'll be notified when the agent confirms.`
-          : "Booking request sent. The agent will confirm an inspection time.",
+        chosen ? `Requested for ${slotDay(chosen.starts_at)}, ${slotTime(chosen.starts_at)}.` : "Viewing requested.",
       ) &&
       chosen
     ) {
-      setSlots((prev) => prev.filter((s) => s.id !== chosen.id));
-      setSlotId(null);
+      const remaining = slots.filter((s) => s.id !== chosen.id);
+      setSlots(remaining);
+      setSlotId(remaining[0]?.id ?? "");
     }
     if (!e) router.push("/viewings");
   }
@@ -302,14 +300,9 @@ export default function HousingDetailScreen() {
       router.push("/verify");
       return;
     }
-    const property = Array.isArray(unit.properties)
-      ? unit.properties[0]
-      : unit.properties;
+    const property = Array.isArray(unit.properties) ? unit.properties[0] : unit.properties;
     if (!property?.business_id) {
-      setActionStatus({
-        kind: "error",
-        text: "This listing has no agent to message yet.",
-      });
+      setActionStatus({ kind: "error", text: "No agent linked to this listing." });
       return;
     }
     setBusy("message");
@@ -320,34 +313,25 @@ export default function HousingDetailScreen() {
         unitId: unit.id,
         businessId: property.business_id,
         subject: `Housing: ${unit.title}`,
-        message: `Hi — I'm interested in ${unit.title}. Is it still available?`,
+        message: `Hi — I'm interested in ${unit.title}. Is it available?`,
       });
       trackEvent(supabase, user.id, "start_chat", "property_unit", unit.id);
       setBusy(null);
       router.push(`/inbox/${conversationId}`);
     } catch (e) {
-      finish(
-        { message: e instanceof Error ? e.message : "Could not start chat." },
-        "",
-      );
+      finish({ message: e instanceof Error ? e.message : "Could not start chat." }, "");
     }
   }
 
   const chips = useMemo(() => {
     if (!unit) return [];
     const list: { icon: keyof typeof Ionicons.glyphMap; label: string }[] = [];
-    list.push({
-      icon: "home-outline",
-      label: (unit.unit_type || "room").replaceAll("_", " "),
-    });
+    list.push({ icon: "home-outline", label: (unit.unit_type || "room").replaceAll("_", " ") });
     if (unit.capacity) {
-      list.push({ icon: "people-outline", label: `${unit.capacity} guests` });
+      list.push({ icon: "people-outline", label: unit.capacity === 1 ? "1 person" : `${unit.capacity} people` });
     }
     if (unit.furnished != null) {
-      list.push({
-        icon: "bed-outline",
-        label: unit.furnished ? "Furnished" : "Unfurnished",
-      });
+      list.push({ icon: "bed-outline", label: unit.furnished ? "Furnished" : "Unfurnished" });
     }
     for (const a of (unit.amenities || []).slice(0, 4)) {
       list.push({ icon: "checkmark-circle-outline", label: a });
@@ -368,60 +352,31 @@ export default function HousingDetailScreen() {
   if (!unit) {
     return (
       <Screen>
-        <EmptyState
-          title="Listing not found"
-          description={error || "This unit may be unpublished."}
-        />
+        <EmptyState title="Listing not found" description={error || "Unavailable."} />
       </Screen>
     );
   }
 
-  const property = Array.isArray(unit.properties)
-    ? unit.properties[0]
-    : unit.properties;
+  const property = Array.isArray(unit.properties) ? unit.properties[0] : unit.properties;
   const total = unitTotal(unit);
-  const description =
-    property?.description || "No description provided for this listing.";
-  const shortDesc =
-    description.length > 160 && !descExpanded
-      ? `${description.slice(0, 160).trim()}…`
-      : description;
+  const description = property?.description || "";
+  const shortDesc = description.length > 160 && !descExpanded ? `${description.slice(0, 160).trim()}…` : description;
 
   return (
     <View style={[styles.root, { backgroundColor: colors.bg }]}>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: 120 }}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView contentContainerStyle={{ paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <MediaGallery
-            items={media}
-            height={320}
-            index={heroIndex}
-            onIndexChange={setHeroIndex}
-            placeholderColor={colors.heroBg}
-          />
+          <MediaGallery items={media} height={320} index={heroIndex} onIndexChange={setHeroIndex} placeholderColor={colors.heroBg} />
           <View style={[styles.heroActions, { paddingTop: insets.top + 8 }]}>
-            <Pressable
-              onPress={() => router.back()}
-              style={styles.round}
-            >
+            <Pressable onPress={() => router.back()} style={styles.round}>
               <Ionicons name="arrow-back" size={18} color="#111" />
             </Pressable>
             <View style={{ flexDirection: "row", gap: 8 }}>
               <Pressable onPress={toggleSave} style={styles.round}>
-                <Ionicons
-                  name={saved ? "heart" : "heart-outline"}
-                  size={18}
-                  color={saved ? colors.danger : "#111"}
-                />
+                <Ionicons name={saved ? "heart" : "heart-outline"} size={18} color={saved ? colors.danger : "#111"} />
               </Pressable>
               <Pressable
-                onPress={() =>
-                  void Share.share({
-                    message: `CampusOS housing: ${unit.title} — ${formatNaira(total)}`,
-                  })
-                }
+                onPress={() => void Share.share({ message: `CampusOS housing: ${unit.title} — ${formatNaira(total)}` })}
                 style={styles.round}
               >
                 <Ionicons name="share-outline" size={18} color="#111" />
@@ -434,45 +389,38 @@ export default function HousingDetailScreen() {
                 <Pressable
                   key={i}
                   onPress={() => setHeroIndex(i)}
-                  style={[
-                    styles.dot,
-                    {
-                      backgroundColor:
-                        i === heroIndex
-                          ? "#fff"
-                          : "rgba(255,255,255,0.45)",
-                      width: i === heroIndex ? 18 : 6,
-                    },
-                  ]}
+                  style={[styles.dot, { backgroundColor: i === heroIndex ? "#fff" : "rgba(255,255,255,0.45)", width: i === heroIndex ? 18 : 6 }]}
                 />
               ))}
             </View>
           ) : null}
         </View>
 
-        <View
-          style={[
-            styles.sheet,
-            { backgroundColor: colors.bg, marginTop: -28 },
-          ]}
-        >
+        <View style={[styles.sheet, { backgroundColor: colors.bg, marginTop: -28 }]}>
           <View style={styles.titleRow}>
             <View style={{ flex: 1, gap: 4, paddingRight: 8 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                <AppText size={22} weight="700">
-                  {property?.title || unit.title}
+              <AppText size={22} weight="700">
+                {unit.title}
+              </AppText>
+              {property?.title && property.title !== unit.title ? (
+                <AppText size={14} weight="600" muted>
+                  {property.title}
                 </AppText>
-              </View>
+              ) : null}
               {bizMeta && (metaLine(bizMeta) || levelLabel(bizMeta.level) || bizMeta.endorsed) ? (
                 <AppText size={12} weight="600">
                   {[metaLine(bizMeta), levelLabel(bizMeta.level), bizMeta.endorsed ? "School-approved" : null].filter(Boolean).join(" · ")}
                 </AppText>
               ) : null}
               <AppText muted size={13}>
-                {areaName(unit.properties)}
-                {property?.verification_label
-                  ? ` · ${property.verification_label.replaceAll("_", " ")}`
-                  : ""}
+                {[
+                  areaName(unit.properties),
+                  property?.address_public,
+                  distanceLabel,
+                  property?.verification_label?.replaceAll("_", " "),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </AppText>
             </View>
             <View style={{ alignItems: "flex-end" }}>
@@ -480,22 +428,18 @@ export default function HousingDetailScreen() {
                 {formatNaira(unit.rent_base)}
               </AppText>
               <AppText muted size={12}>
-                /{unit.rent_period || "term"}
+                /{unit.rent_period || "year"}
               </AppText>
             </View>
           </View>
 
           {media.length > 1 ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 10 }}
-            >
-              {media.slice(0, 8).map((item, i) => { const url = item.url; return (
-                <Pressable key={`${url}-${i}`} onPress={() => setHeroIndex(i)}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+              {media.slice(0, 8).map((item, i) => (
+                <Pressable key={`${item.url}-${i}`} onPress={() => setHeroIndex(i)}>
                   <View>
-                    <Image source={{ uri: media[i].kind === "video" ? undefined : url }} style={[styles.thumb, media[i].kind === "video" && { backgroundColor: "#1a1428" }]} />
-                    {media[i].kind === "video" ? (
+                    <Image source={{ uri: item.kind === "video" ? undefined : item.url }} style={[styles.thumb, item.kind === "video" && { backgroundColor: "#1a1428" }]} />
+                    {item.kind === "video" ? (
                       <View style={styles.thumbPlay}>
                         <Ionicons name="play" size={22} color="#fff" />
                       </View>
@@ -503,31 +447,20 @@ export default function HousingDetailScreen() {
                   </View>
                   {i === 7 && media.length > 8 ? (
                     <View style={styles.moreOverlay}>
-                      <AppText
-                        size={12}
-                        weight="700"
-                        style={{ color: "#fff" }}
-                      >
+                      <AppText size={12} weight="700" style={{ color: "#fff" }}>
                         +{media.length - 7}
                       </AppText>
                     </View>
                   ) : null}
                 </Pressable>
-              ); })}
+              ))}
             </ScrollView>
           ) : null}
 
           {chips.length ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
               {chips.map((c) => (
-                <View
-                  key={c.label}
-                  style={[styles.chip, { borderColor: colors.border }]}
-                >
+                <View key={c.label} style={[styles.chip, { borderColor: colors.border }]}>
                   <Ionicons name={c.icon} size={14} color={colors.muted} />
                   <AppText size={12} muted>
                     {c.label}
@@ -537,95 +470,71 @@ export default function HousingDetailScreen() {
             </ScrollView>
           ) : null}
 
-          <View style={{ gap: 6 }}>
-            <AppText weight="700" size={16}>
-              Property details
-            </AppText>
-            <AppText muted size={14}>
-              {shortDesc}
-            </AppText>
-            {description.length > 160 ? (
-              <Pressable onPress={() => setDescExpanded((v) => !v)}>
-                <AppText size={14} weight="600" style={{ color: colors.accent }}>
-                  {descExpanded ? "Show less" : "Read more"}
-                </AppText>
-              </Pressable>
-            ) : null}
-          </View>
+          {description ? (
+            <View style={{ gap: 6 }}>
+              <AppText weight="700" size={16}>
+                About
+              </AppText>
+              <AppText muted size={14}>
+                {shortDesc}
+              </AppText>
+              {description.length > 160 ? (
+                <Pressable onPress={() => setDescExpanded((v) => !v)}>
+                  <AppText size={14} weight="600" style={{ color: colors.accent }}>
+                    {descExpanded ? "Show less" : "Read more"}
+                  </AppText>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
 
           <View style={[styles.panel, { backgroundColor: colors.surface }]}>
             <AppText weight="700" size={16}>
-              Move-in costs
+              Move-in breakdown
             </AppText>
-            <FeeRow
-              label="Base rent"
-              value={`${formatNaira(unit.rent_base)} / ${unit.rent_period || "term"}`}
-            />
+            <FeeRow label="Base rent" value={`${formatNaira(unit.rent_base)} / ${unit.rent_period || "year"}`} />
             <FeeRow label="Agent" value={formatNaira(unit.fee_agent)} />
             <FeeRow label="Agreement" value={formatNaira(unit.fee_agreement)} />
             <FeeRow label="Caution" value={formatNaira(unit.fee_caution)} />
             <FeeRow label="Service" value={formatNaira(unit.fee_service)} />
             <FeeRow label="Total" value={formatNaira(total)} bold />
             <AppText muted size={12} style={{ marginTop: 4 }}>
-              Inspect in person before paying. Rent may be settled off CampusOS.
+              Inspect first; pay the agent&apos;s offer in CampusOS wallet.
             </AppText>
           </View>
 
           {unit.status && unit.status !== "available" ? (
             <View style={[styles.panel, { backgroundColor: colors.surface }]}>
               <AppText weight="700" size={15}>
-                {unit.status === "reserved" ? "Reserved" : "Not available right now"}
+                {unit.status === "reserved" ? "Reserved" : "Unavailable"}
               </AppText>
               <AppText muted size={13}>
-                {unit.status === "reserved"
-                  ? "Someone is holding this room. Save it and check back, or message the agent."
-                  : "This room isn't taking viewings at the moment."}
+                {unit.status === "reserved" ? "Currently held for another student." : "Not taking viewings right now."}
               </AppText>
             </View>
           ) : slots.length ? (
-            <View style={[styles.panel, { backgroundColor: colors.surface }]}>
-              <AppText weight="700" size={16}>
-                Pick a viewing time
-              </AppText>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {slots.slice(0, 20).map((s) => {
-                  const active = s.id === slotId;
-                  return (
-                    <Pressable
-                      key={s.id}
-                      onPress={() => setSlotId(active ? null : s.id)}
-                      style={[
-                        styles.slotChip,
-                        {
-                          backgroundColor: active ? colors.inverseBg : colors.bg,
-                          borderColor: active ? colors.inverseBg : colors.border,
-                        },
-                      ]}
-                    >
-                      <AppText size={12} weight="600" style={{ color: active ? colors.inverseFg : colors.fg }}>
-                        {slotDay(s.starts_at)}
-                      </AppText>
-                      <AppText size={14} weight="700" style={{ color: active ? colors.inverseFg : colors.fg }}>
-                        {slotTime(s.starts_at)}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-              <AppText muted size={12}>
-                The agent confirms your time after you tap Book.
-              </AppText>
-            </View>
-          ) : null}
+            <Select
+              label="Viewing time"
+              placeholder="Choose a slot"
+              value={slotId}
+              options={slots.slice(0, 20).map((s) => ({
+                value: s.id,
+                label: `${slotDay(s.starts_at)} · ${slotTime(s.starts_at)}`,
+                sub: `${s.spots_left} spot${s.spots_left === 1 ? "" : "s"} left${s.note ? ` · ${s.note}` : ""}`,
+              }))}
+              onChange={setSlotId}
+            />
+          ) : (
+            <Select
+              label="Preferred viewing window"
+              value={preferredWindow}
+              options={fallbackWindows}
+              onChange={setPreferredWindow}
+            />
+          )}
 
           {actionStatus ? (
-            <AppText
-              size={13}
-              style={{
-                color:
-                  actionStatus.kind === "ok" ? colors.success : colors.danger,
-              }}
-            >
+            <AppText size={13} style={{ color: actionStatus.kind === "ok" ? colors.success : colors.danger }}>
               {actionStatus.text}
             </AppText>
           ) : null}
@@ -634,23 +543,16 @@ export default function HousingDetailScreen() {
             title="Report listing"
             variant="ghost"
             onPress={() => {
-              if (requireAuth())
-                router.push({ pathname: "/report", params: { type: "property_unit", id: unit.id, title: unit.title } });
+              if (requireAuth()) router.push({ pathname: "/report", params: { type: "property_unit", id: unit.id, title: unit.title } });
             }}
           />
         </View>
       </ScrollView>
 
-
-
       <View
         style={[
           styles.footer,
-          {
-            paddingBottom: Math.max(insets.bottom, 14),
-            backgroundColor: colors.bg,
-            borderTopColor: colors.border,
-          },
+          { paddingBottom: Math.max(insets.bottom, 14), backgroundColor: colors.bg, borderTopColor: colors.border },
         ]}
       >
         <View style={{ flex: 1 }}>
@@ -658,20 +560,13 @@ export default function HousingDetailScreen() {
             {formatNaira(total)} total
           </AppText>
           <AppText muted size={12}>
-            {unit.title} · {formatNaira(unit.rent_base)}/
-            {unit.rent_period || "term"}
+            {formatNaira(unit.rent_base)}/{unit.rent_period || "year"}
           </AppText>
         </View>
         <Pressable
           onPress={() => void onMessage()}
           disabled={busy === "message"}
-          style={[
-            styles.msgBtn,
-            {
-              borderColor: colors.border,
-              opacity: busy === "message" ? 0.6 : 1,
-            },
-          ]}
+          style={[styles.msgBtn, { borderColor: colors.border, opacity: busy === "message" ? 0.6 : 1 }]}
         >
           <Ionicons name="chatbubble-outline" size={16} color={colors.fg} />
           <AppText weight="600" size={13}>
@@ -680,12 +575,12 @@ export default function HousingDetailScreen() {
         </Pressable>
         <Pressable
           onPress={() => void onBook()}
-          disabled={busy === "book"}
+          disabled={busy === "book" || (unit.status != null && unit.status !== "available")}
           style={[
             styles.bookBtn,
             {
               backgroundColor: colors.inverseBg,
-              opacity: busy === "book" ? 0.6 : 1,
+              opacity: busy === "book" || (unit.status != null && unit.status !== "available") ? 0.5 : 1,
             },
           ]}
         >
@@ -698,15 +593,7 @@ export default function HousingDetailScreen() {
   );
 }
 
-function FeeRow({
-  label,
-  value,
-  bold,
-}: {
-  label: string;
-  value: string;
-  bold?: boolean;
-}) {
+function FeeRow({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
   return (
     <View style={styles.feeRow}>
       <AppText muted size={13}>
@@ -722,143 +609,20 @@ function FeeRow({
 const styles = StyleSheet.create({
   root: { flex: 1 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
-  slotChip: {
-    minWidth: 88,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: "center",
-    gap: 2,
-  },
-  hero: {
-    width: SCREEN_W,
-    height: 320,
-  },
-  heroImage: {
-    width: "100%",
-    height: "100%",
-  },
-  heroActions: {
-    position: "absolute",
-    left: 16,
-    right: 16,
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  round: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dots: {
-    position: "absolute",
-    bottom: 40,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 5,
-  },
-  dot: {
-    height: 6,
-    borderRadius: 3,
-  },
-  sheet: {
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingHorizontal: 20,
-    paddingTop: 22,
-    gap: 18,
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
-  thumb: {
-    width: 72,
-    height: 72,
-    borderRadius: 14,
-  },
-  thumbPlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  moreOverlay: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: radii.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  panel: {
-    borderRadius: radii.lg,
-    padding: 16,
-    gap: 10,
-  },
-  feeRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
-    justifyContent: "center",
-    padding: 20,
-  },
-  modalCard: {
-    borderRadius: radii.xl,
-    padding: 20,
-    gap: 14,
-  },
-  footer: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  msgBtn: {
-    height: 48,
-    paddingHorizontal: 14,
-    borderRadius: radii.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  bookBtn: {
-    height: 48,
-    paddingHorizontal: 22,
-    borderRadius: radii.md,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  hero: { width: SCREEN_W, height: 320 },
+  heroActions: { position: "absolute", left: 16, right: 16, flexDirection: "row", justifyContent: "space-between" },
+  round: { width: 40, height: 40, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.92)", alignItems: "center", justifyContent: "center" },
+  dots: { position: "absolute", bottom: 40, left: 0, right: 0, flexDirection: "row", justifyContent: "center", gap: 5 },
+  dot: { height: 6, borderRadius: 3 },
+  sheet: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 22, gap: 16 },
+  titleRow: { flexDirection: "row", alignItems: "flex-start" },
+  thumb: { width: 72, height: 72, borderRadius: 14 },
+  thumbPlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, alignItems: "center", justifyContent: "center" },
+  moreOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)", borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  chip: { flexDirection: "row", alignItems: "center", gap: 6, borderWidth: StyleSheet.hairlineWidth, borderRadius: radii.pill, paddingHorizontal: 12, paddingVertical: 8 },
+  panel: { borderRadius: radii.lg, padding: 16, gap: 10 },
+  feeRow: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
+  footer: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", gap: 8 },
+  msgBtn: { height: 48, paddingHorizontal: 14, borderRadius: radii.md, borderWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", gap: 6 },
+  bookBtn: { height: 48, paddingHorizontal: 22, borderRadius: radii.md, alignItems: "center", justifyContent: "center" },
 });

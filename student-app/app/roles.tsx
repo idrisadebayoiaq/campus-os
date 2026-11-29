@@ -143,7 +143,6 @@ export default function RolesScreen() {
   return (
     <PageShell
       title="My roles"
-      subtitle="Student leadership and class rep roles"
       loading={loading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -155,12 +154,12 @@ export default function RolesScreen() {
         <Empty
           icon="ribbon-outline"
           title="No roles yet"
-          body="When your school appoints you to an office or a lecturer makes you class rep, it shows up here."
+          body="School offices and class rep roles appear here."
         />
       ) : null}
 
       {invites.length > 0 ? (
-        <Section title="Invitations" hint="Accept to get the badge and the tools that come with the role.">
+        <Section title="Invitations">
           {invites.map((i) => (
             <Card key={i.id} style={{ gap: 10 }}>
               <View style={{ gap: 2 }}>
@@ -188,7 +187,7 @@ export default function RolesScreen() {
       ) : null}
 
       {activeOffices.length > 0 ? (
-        <Section title="Offices" hint="Announcements reach the students in your office's area. Up to 3 a day.">
+        <Section title="Offices">
           {activeOffices.map((o) => (
             <Card key={o.id} style={{ gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -244,7 +243,7 @@ export default function RolesScreen() {
       ) : null}
 
       {activeReps.length > 0 ? (
-        <Section title="Class rep" hint="Post to your class and take attendance from the class page.">
+        <Section title="Class rep">
           {activeReps.map((r) => (
             <Card key={r.id} style={{ gap: 10 }}>
               <View style={{ gap: 2 }}>

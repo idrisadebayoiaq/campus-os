@@ -24,11 +24,14 @@ export default async function ManagePropertyPage({
 
   const { data: property } = await supabase
     .from("properties")
-    .select("*, business_profiles!inner(owner_user_id, display_name, lat, lng), property_units(*)")
+    .select(
+      "id, business_id, campus_id, area_id, title, description, address_public, lat, lng, is_published, business_profiles!inner(owner_user_id, display_name, lat, lng), property_units(*)",
+    )
     .eq("id", id)
     .maybeSingle();
 
   if (!property) notFound();
+  const { data: addressPrivate } = await supabase.rpc("property_private_address", { p_property: property.id });
   const business = Array.isArray(property.business_profiles)
     ? property.business_profiles[0]
     : property.business_profiles;
@@ -94,7 +97,7 @@ export default async function ManagePropertyPage({
             description: property.description,
             area_id: property.area_id,
             address_public: property.address_public,
-            address_private: property.address_private,
+            address_private: (addressPrivate as string | null) ?? null,
             lat: property.lat,
             lng: property.lng,
           }}

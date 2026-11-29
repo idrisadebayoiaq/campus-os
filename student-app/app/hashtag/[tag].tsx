@@ -7,7 +7,8 @@ import { AppText } from "@/src/components/ui";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 export default function HashtagScreen() {
-  const { tag } = useLocalSearchParams<{ tag: string }>();
+  const { tag: raw } = useLocalSearchParams<{ tag: string }>();
+  const tag = decodeURIComponent(String(raw ?? "")).replace(/^#/, "").toLowerCase();
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   return (
@@ -16,20 +17,16 @@ export default function HashtagScreen() {
         <Pressable
           onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/community"))}
           hitSlop={10}
+          accessibilityLabel="Back"
           style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" }}
         >
           <Ionicons name="arrow-back" size={20} color={colors.fg} />
         </Pressable>
-        <View>
-          <AppText size={24} weight="700">
-            #{tag}
-          </AppText>
-          <AppText muted size={13}>
-            Posts with this hashtag
-          </AppText>
-        </View>
+        <AppText size={24} weight="700" numberOfLines={1} style={{ flex: 1 }}>
+          #{tag}
+        </AppText>
       </View>
-      <FeedList feed="hashtag" tag={String(tag)} bottomPad={insets.bottom + 40} emptyTitle="No posts yet" emptyBody="Be the first to use this hashtag." />
+      <FeedList feed="hashtag" tag={tag} bottomPad={insets.bottom + 40} emptyTitle={`No posts with #${tag} yet`} />
     </View>
   );
 }

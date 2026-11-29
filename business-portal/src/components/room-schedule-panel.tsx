@@ -7,9 +7,16 @@ import { WEEKDAYS, messageOf, rpc, when } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/client";
 
 type Slot = { id?: string; title: string; weekday: number | null; on_date: string | null; start_time: string; duration_min: number; mode: "voice" | "video" };
-type Session = { id: string; title: string; mode: string; scheduled_at: string; ends_at: string; status: string; join_url: string | null; notes: string | null };
+type Session = { id: string; title: string; mode: string; scheduled_at: string; ends_at: string; status: string; room_name?: string | null; join_url: string | null; notes: string | null };
 
+const WEB = (process.env.NEXT_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "");
 const selectClass = "h-11 w-full rounded-2xl border border-border bg-bg px-3 text-sm";
+
+function liveHref(s: { room_name?: string | null; mode: string; join_url?: string | null }) {
+  if (s.join_url && s.join_url.startsWith("/")) return `${WEB}${s.join_url}`;
+  if (s.room_name) return `${WEB}/live/${encodeURIComponent(s.room_name)}?mode=${s.mode === "voice" ? "voice" : "video"}`;
+  return s.join_url || null;
+}
 
 export function RoomSchedulePanel({ roomId, published, schedule, sessions }: { roomId: string; published: boolean; schedule: Slot[]; sessions: Session[] }) {
   const router = useRouter();
@@ -17,6 +24,8 @@ export function RoomSchedulePanel({ roomId, published, schedule, sessions }: { r
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [oneOff, setOneOff] = useState({ title: "", at: "", minutes: "60", mode: "video" });
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
 
   async function run(key: string, fn: () => Promise<void>) {
     setBusy(key);
@@ -46,71 +55,99 @@ export function RoomSchedulePanel({ roomId, published, schedule, sessions }: { r
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Upcoming classes</h2>
-        {!upcoming.length ? <p className="rounded-2xl border border-dashed border-border bg-surface px-5 py-8 text-center text-sm text-muted">No classes scheduled. Add a weekly time below or schedule one class.</p> : null}
+        {!upcoming.length ? <p className="rounded-2xl border border-dashed border-border bg-surface px-5 py-8 text-center text-sm text-muted">No classes scheduled.</p> : null}
         <ul className="divide-y divide-border rounded-2xl border border-border">
-          {upcoming.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <div>
-                <p className="font-medium">
-                  {s.title} {s.status === "live" ? <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-on-accent">Live</span> : null}
-                </p>
-                <p className="text-sm text-muted">
-                  {when(s.scheduled_at)} · {s.mode}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {s.status === "scheduled" ? (
-                  <Button
-                    className="h-9"
-                    disabled={!published || busy !== null}
-                    onClick={() =>
-                      run(`start-${s.id}`, async () => {
-                        const row = await rpc<{ join_url: string | null }>(supabase, "start_room_session", { p_session: s.id });
-                        if (row.join_url) window.open(row.join_url, "_blank", "noopener");
-                      })
-                    }
-                  >
-                    {busy === `start-${s.id}` ? "Starting…" : "Start class"}
-                  </Button>
-                ) : null}
-                {s.status === "live" ? (
-                  <>
-                    {s.join_url ? (
-                      <a href={s.join_url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-border px-4 text-sm font-medium hover:bg-surface">
-                        Open class
-                      </a>
+          {upcoming.map((s) => {
+            const openUrl = liveHref(s);
+            return (
+              <li key={s.id} className="space-y-3 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-medium">
+                      {s.title} {s.status === "live" ? <span className="ml-2 rounded-full bg-accent px-2 py-0.5 text-xs text-on-accent">Live</span> : null}
+                    </p>
+                    <p className="text-sm text-muted">
+                      {when(s.scheduled_at)} · {s.mode}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {s.status === "scheduled" ? (
+                      <Button
+                        className="h-9"
+                        disabled={!published || busy !== null}
+                        onClick={() =>
+                          run(`start-${s.id}`, async () => {
+                            const row = await rpc<{ room_name?: string; mode?: string; join_url: string | null }>(supabase, "start_room_session", { p_session: s.id });
+                            const url = liveHref({ room_name: row.room_name ?? s.room_name, mode: row.mode ?? s.mode, join_url: row.join_url });
+                            if (url) window.open(url, "_blank", "noopener");
+                          })
+                        }
+                      >
+                        {busy === `start-${s.id}` ? "Starting…" : "Start class"}
+                      </Button>
                     ) : null}
-                    <Button className="h-9" disabled={busy !== null} onClick={() => run(`end-${s.id}`, async () => void (await rpc(supabase, "end_room_session", { p_session: s.id })))}>
-                      End class
+                    {s.status === "live" ? (
+                      <>
+                        {openUrl ? (
+                          <a href={openUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-full border border-border px-4 text-sm font-medium hover:bg-surface">
+                            Open class
+                          </a>
+                        ) : null}
+                        <Button className="h-9" disabled={busy !== null} onClick={() => run(`end-${s.id}`, async () => void (await rpc(supabase, "end_room_session", { p_session: s.id })))}>
+                          End class
+                        </Button>
+                      </>
+                    ) : null}
+                    {s.status === "scheduled" ? (
+                      <Button
+                        variant="ghost"
+                        className="h-9"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          setCancellingId(cancellingId === s.id ? null : s.id);
+                          setCancelReason("");
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+                {cancellingId === s.id ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface p-3">
+                    <Input
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      placeholder="Cancellation note (optional)"
+                      className="min-w-[200px] flex-1"
+                    />
+                    <Button
+                      className="h-9"
+                      disabled={busy !== null}
+                      onClick={() =>
+                        void run(`cancel-${s.id}`, async () => {
+                          await rpc(supabase, "cancel_room_session", { p_session: s.id, p_reason: cancelReason.trim() });
+                          setCancellingId(null);
+                          setCancelReason("");
+                        })
+                      }
+                    >
+                      Confirm cancel
                     </Button>
-                  </>
+                    <Button variant="ghost" className="h-9" onClick={() => setCancellingId(null)}>
+                      Back
+                    </Button>
+                  </div>
                 ) : null}
-                {s.status === "scheduled" ? (
-                  <Button
-                    variant="ghost"
-                    className="h-9"
-                    disabled={busy !== null}
-                    onClick={() => {
-                      const reason = prompt("Why is this class cancelled? Students will see it (optional).");
-                      if (reason === null) return;
-                      void run(`cancel-${s.id}`, async () => void (await rpc(supabase, "cancel_room_session", { p_session: s.id, p_reason: reason })));
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                ) : null}
-              </div>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ul>
         {!published ? <p className="text-xs text-muted">Publish the room to start a class.</p> : null}
       </section>
 
       <section className="space-y-4 rounded-3xl border border-border p-5 sm:p-6">
-        <div>
-          <h2 className="text-lg font-semibold">Schedule one class</h2>
-          <p className="text-sm text-muted">Students are told as soon as you add it.</p>
-        </div>
+        <h2 className="text-lg font-semibold">Schedule one class</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Title">
             <Input value={oneOff.title} onChange={(e) => setOneOff({ ...oneOff, title: e.target.value })} placeholder="Revision: Algebra" />
@@ -148,10 +185,7 @@ export function RoomSchedulePanel({ roomId, published, schedule, sessions }: { r
       </section>
 
       <section className="space-y-4 rounded-3xl border border-border p-5 sm:p-6">
-        <div>
-          <h2 className="text-lg font-semibold">Weekly timetable</h2>
-          <p className="text-sm text-muted">Classes are created for you every week. Times are Nigerian time.</p>
-        </div>
+        <h2 className="text-lg font-semibold">Weekly timetable</h2>
         {slots.map((s, i) => (
           <div key={i} className="grid gap-3 rounded-2xl bg-surface p-4 sm:grid-cols-5">
             <Field label="Day">
@@ -181,7 +215,7 @@ export function RoomSchedulePanel({ roomId, published, schedule, sessions }: { r
         ))}
         <div className="flex flex-wrap gap-3">
           <Button variant="secondary" onClick={() => setSlots((all) => [...all, { title: "Class", weekday: 1, on_date: null, start_time: "17:00", duration_min: 60, mode: "video" }])}>
-            Add a weekly time
+            Add weekly time
           </Button>
           <Button
             disabled={busy !== null}

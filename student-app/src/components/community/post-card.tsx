@@ -1,10 +1,23 @@
 import { Ionicons } from "@expo/vector-icons";
+import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { memo, useState } from "react";
-import { Dimensions, Image, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { Dimensions, Image, Modal, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { MediaGallery, type GalleryItem } from "@/src/components/media-gallery";
 import { Avatar, AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
-import { errorText, publicMediaUrl, rpc, timeAgo, type Post } from "@/src/lib/community";
+import {
+  REPORT_REASONS,
+  canEditPost,
+  compactCount,
+  emitFeedEvent,
+  errorText,
+  publicMediaUrl,
+  rpc,
+  timeAgo,
+  type Post,
+} from "@/src/lib/community";
 import { actionSheet, notify, toast } from "@/src/lib/feedback";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -12,14 +25,16 @@ import { radii } from "@/src/theme/tokens";
 export const WEB_URL = (process.env.EXPO_PUBLIC_STUDENT_WEB_URL || "https://campusos-app.vercel.app").replace(/\/$/, "");
 
 const SCREEN_W = Dimensions.get("window").width;
+const CONTENT_W = SCREEN_W - 40 - 52;
+const TOKEN = /([#@][A-Za-z0-9_]{2,30})/g;
 
-/** Hashtags and @mentions are tinted; everything else is plain text. */
-function Body({ text, size = 15 }: { text: string; size?: number }) {
+/** Hashtags and @mentions are tappable; everything else is plain text. */
+function Body({ text, size = 15, lines }: { text: string; size?: number; lines?: number }) {
   const colors = useTheme();
   if (!text) return null;
-  const parts = text.split(/([#@][A-Za-z0-9_]{2,30})/g);
+  const parts = text.split(TOKEN);
   return (
-    <Text style={{ color: colors.fg, fontSize: size, lineHeight: size * 1.4 }}>
+    <Text numberOfLines={lines} style={{ color: colors.fg, fontSize: size, lineHeight: size * 1.4 }}>
       {parts.map((p, i) =>
         /^[#@][A-Za-z0-9_]{2,30}$/.test(p) ? (
           <Text
@@ -37,56 +52,91 @@ function Body({ text, size = 15 }: { text: string; size?: number }) {
   );
 }
 
-function MediaGrid({ media }: { media: Post["media"] }) {
-  const colors = useTheme();
-  if (!media.length) return null;
-  const w = SCREEN_W - 40 - 52;
-  const urls = media.map((m) => publicMediaUrl("post-media", m.path)).filter(Boolean) as string[];
-  const one = urls.length === 1;
+function MediaViewer({ items, start, onClose }: { items: GalleryItem[]; start: number; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  const [index, setIndex] = useState(start);
+  const h = Dimensions.get("window").height;
   return (
-    <View style={[styles.grid, { width: w }]}>
-      {urls.map((u, i) => (
-        <View
-          key={u}
-          style={{
-            width: one ? w : (w - 4) / 2,
-            height: one ? Math.min(w * 0.75, 320) : (w - 4) / 2,
-            borderRadius: radii.sm,
-            overflow: "hidden",
-            backgroundColor: colors.soft,
-          }}
-        >
-          <Image source={{ uri: u }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
-          {media[i]?.kind === "video" ? (
-            <View style={styles.play}>
-              <Ionicons name="play" size={22} color="#fff" />
-            </View>
-          ) : null}
-        </View>
-      ))}
-    </View>
+    <Modal visible animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: "#000", justifyContent: "center" }}>
+        <MediaGallery items={items} index={index} onIndexChange={setIndex} width={SCREEN_W} height={h * 0.75} placeholderColor="#000" fit="contain" />
+        <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Close" style={[styles.viewerClose, { top: insets.top + 12 }]}>
+          <Ionicons name="close" size={24} color="#fff" />
+        </Pressable>
+      </View>
+    </Modal>
   );
 }
 
-function Inner({ post }: { post: Post }) {
+function MediaGrid({ media, width = CONTENT_W }: { media: Post["media"]; width?: number }) {
+  const colors = useTheme();
+  const [open, setOpen] = useState<number | null>(null);
+  if (!media.length) return null;
+  const items: GalleryItem[] = media
+    .map((m) => ({ url: publicMediaUrl("post-media", m.path) ?? "", kind: m.kind }))
+    .filter((m) => m.url);
+  const one = items.length === 1;
+  const first = media[0];
+  const ratio = first?.width && first?.height ? Math.min(Math.max(first.height / first.width, 0.56), 1.25) : 0.75;
+  return (
+    <>
+      <View style={[styles.grid, { width }]}>
+        {items.map((it, i) => {
+          const wide = one || (items.length === 3 && i === 0);
+          const w = wide ? width : (width - 4) / 2;
+          const h = one ? Math.min(width * ratio, 360) : (width - 4) / 2;
+          return (
+            <Pressable
+              key={it.url}
+              onPress={() => setOpen(i)}
+              accessibilityLabel={it.kind === "video" ? "Play video" : "Open photo"}
+              style={{ width: w, height: wide && !one ? h * 0.75 : h, borderRadius: radii.sm, overflow: "hidden", backgroundColor: colors.soft }}
+            >
+              {it.kind === "video" ? (
+                <View style={[styles.videoPoster]}>
+                  <View style={styles.play}>
+                    <Ionicons name="play" size={22} color="#fff" />
+                  </View>
+                </View>
+              ) : (
+                <Image source={{ uri: it.url }} style={{ width: "100%", height: "100%" }} resizeMode="cover" />
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+      {open !== null ? <MediaViewer items={items} start={open} onClose={() => setOpen(null)} /> : null}
+    </>
+  );
+}
+
+function Quoted({ post }: { post: Post }) {
   const colors = useTheme();
   return (
-    <Pressable
-      onPress={() => router.push(`/post/${post.id}` as never)}
-      style={[styles.inner, { borderColor: colors.border }]}
-    >
+    <Pressable onPress={() => router.push(`/post/${post.id}` as never)} style={[styles.inner, { borderColor: colors.border }]}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <Avatar label={post.author.name} size={20} uri={post.author.avatar_url} />
-        <AppText weight="700" size={13}>
+        <AppText weight="700" size={13} numberOfLines={1} style={{ flexShrink: 1 }}>
           {post.author.name}
         </AppText>
         <AppText muted size={12}>
-          {post.author.handle ? `@${post.author.handle}` : ""} · {timeAgo(post.created_at)}
+          {timeAgo(post.created_at)}
         </AppText>
       </View>
-      <Body text={post.body} size={14} />
-      <MediaGrid media={post.media} />
+      <Body text={post.body} size={14} lines={6} />
+      <MediaGrid media={post.media} width={CONTENT_W - 22} />
     </Pressable>
+  );
+}
+
+function Unavailable() {
+  const colors = useTheme();
+  return (
+    <View style={[styles.inner, { borderColor: colors.border }]}>
+      <AppText muted size={13}>
+        This post is unavailable
+      </AppText>
+    </View>
   );
 }
 
@@ -104,55 +154,84 @@ function PostCardBase({
   const colors = useTheme();
   const { user } = useAuth();
   const [busy, setBusy] = useState(false);
-  const isRepost = post.kind === "repost" && post.inner;
-  const shown = isRepost ? (post.inner as Post) : post;
+  const isRepost = post.kind === "repost";
+  const shown: Post | null = isRepost ? post.inner : post;
+  const me = user?.id;
 
-  const patch = (next: Partial<Post>) => onChange?.({ ...post, ...next });
+  if (!shown) {
+    return (
+      <View style={[styles.card, { borderBottomColor: colors.border }]}>
+        <View style={styles.repostRow}>
+          <Ionicons name="repeat" size={14} color={colors.muted} />
+          <AppText muted size={12}>
+            {post.author.id === me ? "You reposted" : `${post.author.name} reposted`}
+          </AppText>
+        </View>
+        <View style={{ marginLeft: 52 }}>
+          <Unavailable />
+        </View>
+      </View>
+    );
+  }
+
+  const target = shown;
+  const patchShown = (update: Partial<Post>) => {
+    if (isRepost && post.inner) onChange?.({ ...post, inner: { ...post.inner, ...update } });
+    else onChange?.({ ...post, ...update });
+  };
+  const link = `${WEB_URL}/p/${target.id}`;
 
   async function like() {
     if (busy) return;
     setBusy(true);
-    const on = !shown.liked;
-    const base = isRepost ? (post.inner as Post) : post;
-    const update = { liked: on, like_count: Math.max(0, base.like_count + (on ? 1 : -1)) };
-    if (isRepost) patch({ inner: { ...base, ...update } });
-    else patch(update);
+    const on = !target.liked;
+    patchShown({ liked: on, like_count: Math.max(0, target.like_count + (on ? 1 : -1)) });
     try {
-      await rpc("post_toggle_like", { p_post: shown.id });
+      await rpc("post_toggle_like", { p_post: target.id });
     } catch (e) {
+      patchShown({ liked: target.liked, like_count: target.like_count });
       toast.error("Couldn't like that", errorText(e));
-      if (isRepost) patch({ inner: base });
-      else patch({ liked: !on, like_count: base.like_count });
     } finally {
       setBusy(false);
     }
   }
 
   async function bookmark() {
-    const on = !shown.bookmarked;
-    if (isRepost) patch({ inner: { ...(post.inner as Post), bookmarked: on } });
-    else patch({ bookmarked: on });
+    const on = !target.bookmarked;
+    patchShown({ bookmarked: on });
     try {
-      await rpc("post_toggle_bookmark", { p_post: shown.id });
-      toast.success(on ? "Saved" : "Removed from saved");
+      await rpc("post_toggle_bookmark", { p_post: target.id });
+      if (!on) emitFeedEvent({ type: "changed", post: { ...target, bookmarked: false } });
     } catch (e) {
+      patchShown({ bookmarked: target.bookmarked });
       toast.error("Couldn't save that", errorText(e));
     }
   }
 
   function shareIt() {
-    void Share.share({ message: `${shown.author.name} on CampusOS: ${shown.body.slice(0, 120)}\n${WEB_URL}/p/${shown.id}` });
+    void Share.share({ message: `${target.author.name} on CampusOS: ${target.body.slice(0, 120)}\n${link}` });
+  }
+
+  async function copyLink() {
+    await Clipboard.setStringAsync(link);
+    toast.success("Link copied");
   }
 
   function repostMenu() {
-    actionSheet("Share this post", [
-      shown.reposted
+    const shareable = target.audience === "public" || target.is_official;
+    if (!shareable && !target.reposted) {
+      toast.info("This post can't be reposted");
+      return;
+    }
+    actionSheet("Repost", [
+      target.reposted
         ? {
             text: "Undo repost",
             onPress: async () => {
               try {
-                await rpc("post_unrepost", { p_post: shown.id });
-                patch({ reposted: false, repost_count: Math.max(0, shown.repost_count - 1) });
+                await rpc("post_unrepost", { p_post: target.id });
+                patchShown({ reposted: false, repost_count: Math.max(0, target.repost_count - 1) });
+                if (isRepost && post.author.id === me) onRemoved?.(post.id);
               } catch (e) {
                 toast.error("Couldn't undo", errorText(e));
               }
@@ -162,161 +241,189 @@ function PostCardBase({
             text: "Repost",
             onPress: async () => {
               try {
-                await rpc("post_create", { p: { kind: "repost", repost_of: shown.id } });
-                patch({ reposted: true, repost_count: shown.repost_count + 1 });
+                const created = await rpc<Post>("post_create", { p: { kind: "repost", repost_of: target.id } });
+                patchShown({ reposted: true, repost_count: target.repost_count + 1 });
+                emitFeedEvent({ type: "created", post: created });
                 toast.success("Reposted");
               } catch (e) {
                 toast.error("Couldn't repost", errorText(e));
               }
             },
           },
-      { text: "Quote", onPress: () => router.push(`/compose?quote=${shown.id}` as never) },
-      { text: "Copy link", onPress: shareIt },
+      { text: "Quote", onPress: () => router.push(`/compose?quote=${target.id}` as never) },
     ]);
   }
 
+  function confirmDelete() {
+    notify("Delete this post?", "This can't be undone.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await rpc("post_delete", { p_post: target.id });
+            onRemoved?.(post.id);
+            emitFeedEvent({ type: "removed", id: target.id });
+          } catch (e) {
+            toast.error("Couldn't delete", errorText(e));
+          }
+        },
+      },
+    ]);
+  }
+
+  function report() {
+    actionSheet(
+      "Report post",
+      REPORT_REASONS.map((r) => ({
+        text: r.label,
+        onPress: async () => {
+          try {
+            await rpc("report_post", { p_post: target.id, p_reason: r.value, p_details: "" });
+            toast.success("Report sent", "A moderator will review it.");
+          } catch (e) {
+            toast.error("Couldn't report", errorText(e));
+          }
+        },
+      })),
+    );
+  }
+
   function more() {
-    const mine = shown.author.id === user?.id || post.author.id === user?.id;
+    const first = target.author.name.split(" ")[0];
+    const mine = target.author.id === me;
     const opts = [
-      { text: "Share", onPress: shareIt },
-      ...(mine
+      ...(isRepost && post.author.id === me
         ? [
             {
-              text: "Delete",
-              style: "destructive" as const,
-              onPress: () =>
-                notify("Delete this post?", "This cannot be undone.", [
-                  { text: "Cancel", style: "cancel" },
-                  {
-                    text: "Delete",
-                    style: "destructive",
-                    onPress: async () => {
-                      try {
-                        await rpc("post_delete", { p_post: shown.id });
-                        onRemoved?.(post.id);
-                      } catch (e) {
-                        toast.error("Couldn't delete", errorText(e));
-                      }
-                    },
-                  },
-                ]),
-            },
-          ]
-        : [
-            {
-              text: "Report",
-              onPress: () =>
-                actionSheet(
-                  "Why are you reporting this?",
-                  ["Spam", "Abuse or bullying", "Fake or scam", "Inappropriate", "Other"].map((r) => ({
-                    text: r,
-                    onPress: async () => {
-                      try {
-                        await rpc("report_post", { p_post: shown.id, p_reason: r.toLowerCase() });
-                        toast.success("Thanks", "Our team will take a look.");
-                      } catch (e) {
-                        toast.error("Couldn't report", errorText(e));
-                      }
-                    },
-                  })),
-                ),
-            },
-            {
-              text: `Mute ${shown.author.name.split(" ")[0]}`,
+              text: "Undo repost",
               onPress: async () => {
                 try {
-                  await rpc("mute_user", { p_user: shown.author.id, p_on: true });
+                  await rpc("post_unrepost", { p_post: target.id });
                   onRemoved?.(post.id);
-                  toast.success("Muted", "You won't see their posts.");
+                  emitFeedEvent({ type: "removed", id: post.id });
+                } catch (e) {
+                  toast.error("Couldn't undo", errorText(e));
+                }
+              },
+            },
+          ]
+        : []),
+      ...(canEditPost(target, me) ? [{ text: "Edit", onPress: () => router.push(`/compose?edit=${target.id}` as never) }] : []),
+      { text: "Share", onPress: shareIt },
+      { text: "Copy link", onPress: () => void copyLink() },
+      ...(mine
+        ? [{ text: "Delete", style: "destructive" as const, onPress: confirmDelete }]
+        : [
+            { text: "Report", onPress: report },
+            {
+              text: `Mute ${first}`,
+              onPress: async () => {
+                try {
+                  await rpc("mute_user", { p_user: target.author.id, p_on: true });
+                  onRemoved?.(post.id);
+                  toast.success("Muted", `You won't see ${first}'s posts.`);
                 } catch (e) {
                   toast.error("Couldn't mute", errorText(e));
                 }
               },
             },
             {
-              text: `Block ${shown.author.name.split(" ")[0]}`,
+              text: `Block ${first}`,
               style: "destructive" as const,
-              onPress: async () => {
-                try {
-                  await rpc("block_user", { p_user: shown.author.id, p_on: true });
-                  onRemoved?.(post.id);
-                  toast.success("Blocked");
-                } catch (e) {
-                  toast.error("Couldn't block", errorText(e));
-                }
-              },
+              onPress: () =>
+                notify(`Block ${first}?`, "You won't see each other's posts or messages.", [
+                  { text: "Cancel", style: "cancel" },
+                  {
+                    text: "Block",
+                    style: "destructive",
+                    onPress: async () => {
+                      try {
+                        await rpc("block_user", { p_user: target.author.id, p_on: true });
+                        onRemoved?.(post.id);
+                        toast.success("Blocked");
+                      } catch (e) {
+                        toast.error("Couldn't block", errorText(e));
+                      }
+                    },
+                  },
+                ]),
             },
           ]),
     ];
     actionSheet("Post", opts);
   }
 
-  const author = shown.author;
+  const author = target.author;
+  const openAuthor = () => router.push(`/people/${author.id}` as never);
   return (
     <Pressable
       disabled={detail}
-      onPress={() => router.push(`/post/${shown.id}` as never)}
+      onPress={() => router.push(`/post/${target.id}` as never)}
       style={[styles.card, { borderBottomColor: colors.border }]}
     >
       {isRepost ? (
         <View style={styles.repostRow}>
           <Ionicons name="repeat" size={14} color={colors.muted} />
-          <AppText muted size={12}>
-            {post.author.name} reposted
+          <AppText muted size={12} numberOfLines={1}>
+            {post.author.id === me ? "You reposted" : `${post.author.name} reposted`}
           </AppText>
         </View>
       ) : null}
       <View style={{ flexDirection: "row", gap: 12 }}>
-        <Pressable onPress={() => router.push(`/people/${author.id}` as never)}>
+        <Pressable onPress={openAuthor} accessibilityLabel={author.name}>
           <Avatar label={author.name} size={40} uri={author.avatar_url} />
         </Pressable>
         <View style={{ flex: 1, gap: 6 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Pressable onPress={() => router.push(`/people/${author.id}` as never)} style={{ flexShrink: 1 }}>
+          <View style={styles.head}>
+            <Pressable onPress={openAuthor} style={{ flexShrink: 1 }}>
               <AppText weight="700" numberOfLines={1}>
                 {author.name}
               </AppText>
             </Pressable>
-            {shown.is_official ? (
-              <View style={[styles.official, { backgroundColor: colors.accentSoft }]}>
-                <Ionicons name="checkmark-circle" size={12} color={colors.fg} />
+            {target.is_official ? (
+              <Ionicons name="checkmark-circle" size={15} color={colors.accent} accessibilityLabel="Official" />
+            ) : author.label ? (
+              <View style={[styles.badge, { backgroundColor: colors.soft }]}>
                 <AppText size={10} weight="700">
-                  Official
+                  {author.label}
                 </AppText>
               </View>
-            ) : author.label ? (
-              <AppText size={11} muted numberOfLines={1} style={{ flexShrink: 1 }}>
-                {author.label}
-              </AppText>
             ) : null}
-            <AppText muted size={12} numberOfLines={1}>
+            <AppText muted size={12} numberOfLines={1} style={{ flexShrink: 2 }}>
               {author.handle ? `@${author.handle} · ` : ""}
-              {timeAgo(shown.created_at)}
+              {timeAgo(target.created_at)}
+              {target.edited_at ? " · edited" : ""}
             </AppText>
             <View style={{ flex: 1 }} />
-            <Pressable hitSlop={10} onPress={more}>
+            <Pressable hitSlop={12} onPress={more} accessibilityLabel="More options">
               <Ionicons name="ellipsis-horizontal" size={18} color={colors.muted} />
             </Pressable>
           </View>
-          {shown.status === "pending" ? (
-            <AppText size={12} style={{ color: colors.warn }}>
-              Waiting for a moderator to approve this post
-            </AppText>
+          {target.status === "pending" ? (
+            <View style={[styles.badge, { backgroundColor: colors.soft, alignSelf: "flex-start" }]}>
+              <AppText size={11} weight="600" style={{ color: colors.warn }}>
+                Pending review
+              </AppText>
+            </View>
           ) : null}
-          <Body text={shown.body} size={detail ? 17 : 15} />
-          <MediaGrid media={shown.media} />
-          {shown.inner && shown.kind === "quote" ? <Inner post={shown.inner} /> : null}
+          <Body text={target.body} size={detail ? 17 : 15} lines={detail ? undefined : 12} />
+          <MediaGrid media={target.media} />
+          {target.kind === "quote" ? target.inner ? <Quoted post={target.inner} /> : <Unavailable /> : null}
           <View style={styles.actions}>
-            <Action icon="chatbubble-outline" count={shown.reply_count} onPress={() => router.push(`/post/${shown.id}` as never)} />
+            <Action icon="chatbubble-outline" label="Reply" count={target.reply_count} onPress={() => router.push(`/post/${target.id}` as never)} />
+            <Action icon="repeat" label="Repost" count={target.repost_count + target.quote_count} active={target.reposted} activeColor={colors.success} onPress={repostMenu} />
             <Action
-              icon="repeat"
-              count={shown.repost_count + shown.quote_count}
-              active={shown.reposted}
-              onPress={repostMenu}
+              icon={target.liked ? "heart" : "heart-outline"}
+              label="Like"
+              count={target.like_count}
+              active={target.liked}
+              activeColor="#e11d48"
+              onPress={like}
             />
-            <Action icon={shown.liked ? "heart" : "heart-outline"} count={shown.like_count} active={shown.liked} activeColor="#e11d48" onPress={like} />
-            <Action icon={shown.bookmarked ? "bookmark" : "bookmark-outline"} active={shown.bookmarked} onPress={bookmark} />
-            <Action icon="share-outline" onPress={shareIt} />
+            <Action icon={target.bookmarked ? "bookmark" : "bookmark-outline"} label="Save" active={target.bookmarked} onPress={bookmark} />
+            <Action icon="share-social-outline" label="Share" onPress={shareIt} />
           </View>
         </View>
       </View>
@@ -326,12 +433,14 @@ function PostCardBase({
 
 function Action({
   icon,
+  label,
   count,
   active,
   activeColor,
   onPress,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
+  label: string;
   count?: number;
   active?: boolean;
   activeColor?: string;
@@ -340,11 +449,11 @@ function Action({
   const colors = useTheme();
   const tint = active ? (activeColor ?? colors.accent) : colors.muted;
   return (
-    <Pressable onPress={onPress} hitSlop={8} style={styles.action}>
+    <Pressable onPress={onPress} hitSlop={8} style={styles.action} accessibilityLabel={label}>
       <Ionicons name={icon} size={18} color={tint} />
-      {count ? (
-        <AppText size={12} style={{ color: tint }}>
-          {count}
+      {count !== undefined ? (
+        <AppText size={12} style={{ color: tint, minWidth: 14 }}>
+          {count ? compactCount(count) : ""}
         </AppText>
       ) : null}
     </Pressable>
@@ -355,23 +464,31 @@ export const PostCard = memo(PostCardBase);
 
 const styles = StyleSheet.create({
   card: { paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, gap: 8 },
+  head: { flexDirection: "row", alignItems: "center", gap: 6 },
   repostRow: { flexDirection: "row", alignItems: "center", gap: 6, marginLeft: 52 },
-  official: { flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
+  badge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  videoPoster: { flex: 1, backgroundColor: "#1a1428", alignItems: "center", justifyContent: "center" },
   play: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingLeft: 3,
+  },
+  inner: { borderWidth: 1, borderRadius: radii.sm, padding: 10, gap: 6 },
+  actions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingRight: 8, marginTop: 4 },
+  action: { flexDirection: "row", alignItems: "center", gap: 5, minWidth: 40, paddingVertical: 2 },
+  viewerClose: {
     position: "absolute",
-    top: "50%",
-    left: "50%",
-    marginLeft: -20,
-    marginTop: -20,
+    right: 16,
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(255,255,255,0.15)",
     alignItems: "center",
     justifyContent: "center",
   },
-  inner: { borderWidth: 1, borderRadius: radii.sm, padding: 10, gap: 6 },
-  actions: { flexDirection: "row", justifyContent: "space-between", paddingRight: 24, marginTop: 2 },
-  action: { flexDirection: "row", alignItems: "center", gap: 5, minWidth: 36 },
 });

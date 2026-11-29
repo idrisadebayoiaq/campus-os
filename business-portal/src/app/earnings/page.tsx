@@ -1,7 +1,7 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PrintButton } from "@/components/print-button";
 import { RoomRefundButton } from "@/components/room-refund-button";
+import { RouteSelect } from "@/components/room-tab-select";
 import { ButtonLink, Container, EmptyState, PageHeader } from "@/components/ui";
 import { naira } from "@/lib/rooms";
 import { tutorContext } from "@/lib/rooms-server";
@@ -71,7 +71,7 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeader
             title="Earnings"
-            description={`What students paid for your rooms. CampusOS keeps ${feePct}%. Payments are held for ${Number(d.release_hours ?? 48)} hours (students can ask for a refund in the first ${Number(d.refund_hours ?? 24)}), then added to your balance.`}
+            description={`${feePct}% fee · ${Number(d.release_hours ?? 48)}h hold (${Number(d.refund_hours ?? 24)}h refund window)`}
           />
           {isOwner ? (
             <ButtonLink href="/payouts" variant="secondary">
@@ -88,17 +88,17 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-lg font-medium">Monthly statements</h2>
-          <div className="flex flex-wrap gap-2">
-            {statements.map(([m, s]) => (
-              <Link
-                key={m}
-                href={`/earnings?month=${m.slice(0, 7)}`}
-                className={`rounded-full px-4 py-2 text-sm font-medium ${m === picked ? "bg-accent text-on-accent" : "border border-border hover:bg-surface"}`}
-              >
-                {new Date(m).toLocaleDateString("en-NG", { month: "short", year: "numeric" })} · {naira(s?.gross ?? 0)}
-              </Link>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-lg font-medium">Monthly statements</h2>
+            <RouteSelect
+              label="Month"
+              value={picked}
+              options={statements.map(([m, s]) => ({
+                value: m,
+                label: `${new Date(m).toLocaleDateString("en-NG", { month: "short", year: "numeric" })} · ${naira(s?.gross ?? 0)}`,
+                href: `/earnings?month=${m.slice(0, 7)}`,
+              }))}
+            />
           </div>
           {detail ? (
             <div className="space-y-4 rounded-3xl border border-border p-5 sm:p-6" id="statement">
@@ -107,12 +107,12 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                   <h3 className="text-base font-semibold">
                     {ctx.business.display_name} · {new Date(picked).toLocaleDateString("en-NG", { month: "long", year: "numeric" })}
                   </h3>
-                  <p className="text-sm text-muted">CampusOS fee on room payments: {Number(detail.fee_pct)}%</p>
+                  <p className="text-sm text-muted">Fee: {Number(detail.fee_pct)}%</p>
                 </div>
                 <PrintButton />
               </div>
               {!detail.rooms.length ? (
-                <p className="text-sm text-muted">No room payments this month.</p>
+                <p className="text-sm text-muted">No payments this month.</p>
               ) : (
                 <table className="w-full text-left text-sm">
                   <thead className="text-xs text-muted">
@@ -121,7 +121,7 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                       <th className="py-2">Payments</th>
                       <th className="py-2">Received</th>
                       <th className="py-2">Fee</th>
-                      <th className="py-2">You get</th>
+                      <th className="py-2">Net</th>
                       <th className="py-2">Refunded</th>
                     </tr>
                   </thead>
@@ -154,7 +154,7 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
         <section className="space-y-3">
           <h2 className="text-lg font-medium">Recent payments</h2>
           {!payments?.length ? (
-            <EmptyState title="No payments yet" description="When students join a paid room, the payment shows here." />
+            <EmptyState title="No payments yet" description="Paid room enrolments appear here." />
           ) : (
             <ul className="divide-y divide-border rounded-2xl border border-border text-sm">
               {payments.map((p) => {
@@ -162,12 +162,18 @@ export default async function EarningsPage({ searchParams }: { searchParams: Pro
                 return (
                   <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
                     <span>
-                      {(room as { title?: string } | null)?.title ?? "Room"} <span className="text-muted">· {p.kind === "renew" ? "renewal" : "joined"} · {new Date(p.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}</span>
+                      {(room as { title?: string } | null)?.title ?? "Room"}{" "}
+                      <span className="text-muted">
+                        · {p.kind === "renew" ? "renewal" : "joined"} ·{" "}
+                        {new Date(p.created_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}
+                      </span>
                     </span>
                     <span>
                       {naira(p.amount)}{" "}
                       <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold capitalize">
-                        {p.status === "pending" ? `on hold until ${new Date(p.release_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}` : p.status}
+                        {p.status === "pending"
+                          ? `held until ${new Date(p.release_at).toLocaleDateString("en-NG", { day: "numeric", month: "short" })}`
+                          : p.status}
                       </span>
                       {p.status === "pending" ? (
                         <span className="ml-2">

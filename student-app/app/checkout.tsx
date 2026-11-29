@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { Empty, Group, KeyValue, ListRow, PageShell, Panel, Section } from "@/src/components/page";
 import { useAuth } from "@/src/lib/auth";
@@ -12,9 +13,14 @@ import { notify } from "@/src/lib/feedback";
 import { loadSavedLocation, searchPlaces, type Place, type SavedLocation } from "@/src/lib/location";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
-import { radii } from "@/src/theme/tokens";
 
 type Quote = { deliverable: boolean; fee: number; min_order: number; distance_km: number | null; reason: string | null };
+type PromoCheck = { valid: boolean; code?: string; title?: string; discount: number; message: string };
+
+const FULFILMENT_OPTIONS: { value: "pickup" | "delivery"; label: string; sub: string }[] = [
+  { value: "pickup", label: "Pickup at the kitchen", sub: "Collect in person when ready" },
+  { value: "delivery", label: "Delivery to my address", sub: "Delivered within the kitchen's zones" },
+];
 
 export default function CheckoutScreen() {
   const { user } = useAuth();
@@ -31,6 +37,8 @@ export default function CheckoutScreen() {
   const [detail, setDetail] = useState("");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [promo, setPromo] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<PromoCheck | null>(null);
+  const [checkingPromo, setCheckingPromo] = useState(false);
   const [walletOn, setWalletOn] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [open, setOpen] = useState<boolean | null>(null);
@@ -77,7 +85,7 @@ export default function CheckoutScreen() {
       const row = (Array.isArray(data) ? data[0] : data) as Quote | undefined;
       setQuote(
         error || !row
-          ? { deliverable: false, fee: 0, min_order: 0, distance_km: null, reason: "Couldn't check delivery. Try again or choose pickup." }
+          ? { deliverable: false, fee: 0, min_order: 0, distance_km: null, reason: "Couldn't check delivery." }
           : row,
       );
     })();
@@ -102,19 +110,36 @@ export default function CheckoutScreen() {
     }, 350);
   }, [addressQuery, place]);
 
+  async function applyPromo() {
+    if (!businessId || !promo.trim()) return;
+    setCheckingPromo(true);
+    const { data, error } = await supabase.rpc("preview_food_promo", {
+      p_business: businessId,
+      p_code: promo.trim(),
+      p_subtotal: subtotal,
+    });
+    setCheckingPromo(false);
+    if (error) {
+      setAppliedPromo({ valid: false, discount: 0, message: error.message });
+      return;
+    }
+    setAppliedPromo(data as PromoCheck);
+  }
+
   const fee = delivery && quote?.deliverable ? Number(quote.fee) : 0;
-  const estimate = subtotal + fee;
+  const discount = appliedPromo?.valid ? Number(appliedPromo.discount || 0) : 0;
+  const estimate = Math.max(0, subtotal - discount + fee);
   const short = walletBalance < estimate;
   const blocked = useMemo(() => {
-    if (!loaded) return "Checking your wallet…";
+    if (!loaded) return "Checking wallet…";
     if (open === false) return "Kitchen is closed right now";
     if (delivery) {
       if (!place) return "Choose a delivery address";
       if (!quote) return "Checking delivery…";
-      if (!quote.deliverable) return quote.reason || "No delivery to this address";
+      if (!quote.deliverable) return quote.reason || "Outside delivery area";
       if (subtotal < Number(quote.min_order)) return `Delivery minimum is ${formatNaira(Number(quote.min_order))}`;
     }
-    if (!walletOn) return "Wallet is unavailable right now";
+    if (!walletOn) return "Wallet is unavailable";
     if (short) return `Wallet balance is ${maskNaira(walletBalance, hidden)}`;
     return null;
   }, [loaded, open, delivery, place, quote, subtotal, walletOn, walletBalance, short, hidden]);
@@ -124,6 +149,7 @@ export default function CheckoutScreen() {
     if (!(await confirm(`Pay ${formatNaira(estimate)} from your wallet`))) return;
     setPlacing(true);
     const address = delivery ? [detail.trim(), place?.label].filter(Boolean).join(" · ") : null;
+    const activePromo = appliedPromo?.valid ? (appliedPromo.code ?? promo.trim()) : promo.trim() || null;
     const { data: placed, error } = await supabase.rpc("place_food_order", {
       p_business: businessId,
       p_items: cart.lines.map((l) => ({ menu_item_id: l.menuItemId, quantity: l.quantity, option_ids: l.options.map((o) => o.id) })),
@@ -132,7 +158,7 @@ export default function CheckoutScreen() {
       p_address: address,
       p_lat: delivery ? place?.lat : null,
       p_lng: delivery ? place?.lng : null,
-      p_promo_code: promo.trim() || null,
+      p_promo_code: activePromo,
       p_payment_method: "wallet",
     });
     setPlacing(false);
@@ -142,7 +168,6 @@ export default function CheckoutScreen() {
     }
     clearCart();
     if (router.canDismiss()) router.dismissAll();
-    // My orders sits underneath so back from the receipt lands there.
     router.push("/orders");
     const orderId = (Array.isArray(placed) ? placed[0] : placed)?.id as string | undefined;
     if (orderId) router.push({ pathname: "/receipt", params: { kind: "food", id: orderId, fresh: "1" } });
@@ -155,21 +180,6 @@ export default function CheckoutScreen() {
       </PageShell>
     );
   }
-
-  const option = (value: "pickup" | "delivery", icon: keyof typeof Ionicons.glyphMap, label: string) => {
-    const on = fulfilment === value;
-    return (
-      <Pressable
-        onPress={() => setFulfilment(value)}
-        style={[styles.option, { backgroundColor: on ? colors.inverseBg : colors.surface }]}
-      >
-        <Ionicons name={icon} size={22} color={on ? colors.inverseFg : colors.fg} />
-        <AppText weight="700" style={{ color: on ? colors.inverseFg : colors.fg }}>
-          {label}
-        </AppText>
-      </Pressable>
-    );
-  };
 
   return (
     <PageShell
@@ -193,10 +203,14 @@ export default function CheckoutScreen() {
         </View>
       }
     >
-      <View style={styles.options}>
-        {option("pickup", "walk-outline", "Pickup")}
-        {option("delivery", "bicycle-outline", "Delivery")}
-      </View>
+      <Section title="Fulfilment">
+        <Select
+          label="Order type"
+          value={fulfilment}
+          options={FULFILMENT_OPTIONS}
+          onChange={(v) => setFulfilment(v)}
+        />
+      </Section>
 
       {delivery ? (
         <Section title="Deliver to">
@@ -257,23 +271,47 @@ export default function CheckoutScreen() {
       </Section>
 
       <Section title="Extras">
-        <Input value={promo} onChangeText={(t) => setPromo(t.toUpperCase())} autoCapitalize="characters" placeholder="Promo code" />
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+          <View style={{ flex: 1 }}>
+            <Input
+              value={promo}
+              onChangeText={(t) => {
+                setPromo(t.toUpperCase());
+                setAppliedPromo(null);
+              }}
+              autoCapitalize="characters"
+              placeholder="Promo code"
+            />
+          </View>
+          <Button
+            title={checkingPromo ? "…" : "Apply"}
+            compact
+            variant="secondary"
+            disabled={!promo.trim() || checkingPromo}
+            onPress={() => void applyPromo()}
+          />
+        </View>
+        {appliedPromo ? (
+          <AppText size={12} weight="600" style={{ color: appliedPromo.valid ? colors.success : colors.danger }}>
+            {appliedPromo.valid
+              ? `${appliedPromo.message} (−${formatNaira(appliedPromo.discount)})`
+              : appliedPromo.message}
+          </AppText>
+        ) : null}
         <Input value={note} onChangeText={setNote} maxLength={300} placeholder="Note for the kitchen" />
       </Section>
 
       <Panel>
         <KeyValue label="Subtotal" value={formatNaira(subtotal)} />
         {delivery ? <KeyValue label="Delivery" value={quote?.deliverable ? formatNaira(fee) : "–"} /> : null}
-        {promo.trim() ? <KeyValue label="Promo" value="Applied at checkout" /> : null}
+        {discount > 0 ? <KeyValue label="Discount" value={`−${formatNaira(discount)}`} /> : null}
         <KeyValue label="Total" value={formatNaira(estimate)} strong />
-        {walletOn ? <KeyValue label="Wallet balance after" value={short ? "Not enough in wallet" : maskNaira(walletBalance - estimate, hidden)} /> : null}
+        {walletOn ? <KeyValue label="Wallet after" value={short ? "Not enough in wallet" : maskNaira(walletBalance - estimate, hidden)} /> : null}
       </Panel>
     </PageShell>
   );
 }
 
 const styles = StyleSheet.create({
-  options: { flexDirection: "row", gap: 10 },
-  option: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6, height: 84, borderRadius: radii.md },
   blocked: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
 });

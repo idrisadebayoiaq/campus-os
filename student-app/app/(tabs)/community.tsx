@@ -27,14 +27,9 @@ export default function CommunityScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 8, paddingHorizontal: 20, gap: 14 }}>
       <View style={styles.head}>
-        <View style={{ flex: 1 }}>
-          <AppText size={28} weight="700">
-            Community
-          </AppText>
-          <AppText muted size={13}>
-            Rooms to learn in, posts and people on campus
-          </AppText>
-        </View>
+        <AppText size={28} weight="700" style={{ flex: 1 }}>
+          Community
+        </AppText>
         <Pressable
           onPress={() => router.push("/notifications" as never)}
           hitSlop={10}
@@ -50,7 +45,7 @@ export default function CommunityScreen() {
         onChange={setTab}
         options={[
           { value: "rooms", label: "Rooms" },
-          { value: "feeds", label: "Feeds" },
+          { value: "feeds", label: "Feed" },
           { value: "people", label: "People" },
         ]}
       />

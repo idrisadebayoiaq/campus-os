@@ -51,7 +51,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <AuthShell title="Welcome back" subtitle="Log in to your housing, classes and campus inbox.">
+    <AuthShell title="Welcome back" subtitle="Log in to CampusOS.">
       <Field label="Email">
         <Input
           autoCapitalize="none"

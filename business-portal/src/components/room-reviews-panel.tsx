@@ -32,7 +32,7 @@ export function RoomReviewsPanel({ roomId, reviews, avg, count }: { roomId: stri
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">{count ? `★ ${avg.toFixed(1)} from ${count} review${count === 1 ? "" : "s"}. Only students who attended a class can review.` : "Students who attend a class can leave a review."}</p>
+      <p className="text-sm text-muted">{count ? `★ ${avg.toFixed(1)} (${count})` : "No reviews yet."}</p>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       {!reviews.length ? (
         <p className="rounded-2xl border border-dashed border-border bg-surface px-5 py-10 text-center text-sm text-muted">No reviews yet.</p>

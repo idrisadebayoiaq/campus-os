@@ -6,13 +6,14 @@ import {
   Image,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { Select } from "@/src/components/picker-sheet";
 import {
   AppText,
-  Chip,
   EmptyState,
   Screen,
   SearchBar,
@@ -42,6 +43,7 @@ type HousingUnit = {
   id: string;
   title: string;
   unit_type: string;
+  furnished?: boolean | null;
   rent_base: number | null;
   fee_agent: number | null;
   fee_agreement: number | null;
@@ -59,10 +61,7 @@ type HousingUnit = {
         verification_label: string | null;
         lat?: number | null;
         lng?: number | null;
-        campus_areas:
-          | { name?: string | null }
-          | { name?: string | null }[]
-          | null;
+        campus_areas: { name?: string | null } | { name?: string | null }[] | null;
       }
     | {
         id?: string;
@@ -72,10 +71,7 @@ type HousingUnit = {
         verification_label: string | null;
         lat?: number | null;
         lng?: number | null;
-        campus_areas:
-          | { name?: string | null }
-          | { name?: string | null }[]
-          | null;
+        campus_areas: { name?: string | null } | { name?: string | null }[] | null;
       }[]
     | null;
 };
@@ -87,6 +83,10 @@ type Snapshot = {
   meta: Record<string, BizMeta>;
   featured: string[];
 };
+
+type UnitTypeFilter = "all" | "room" | "self_contained" | "shared_apartment" | "hostel_bed";
+type HousingFilter = "all" | "approved" | "furnished";
+type HousingSort = "recommended" | "price_asc" | "newest";
 
 function areaName(property: HousingUnit["properties"]) {
   const p = Array.isArray(property) ? property[0] : property;
@@ -108,11 +108,12 @@ export default function HousingScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("All");
+  const [typeFilter, setTypeFilter] = useState<UnitTypeFilter>("all");
+  const [extraFilter, setExtraFilter] = useState<HousingFilter>("all");
+  const [sortBy, setSortBy] = useState<HousingSort>("recommended");
   const [home, setHome] = useState<SavedLocation | null>(cached?.home ?? null);
   const [meta, setMeta] = useState<Record<string, BizMeta>>(cached?.meta ?? {});
   const [featured, setFeatured] = useState<Set<string>>(new Set(cached?.featured ?? []));
-  const [onlyApproved, setOnlyApproved] = useState(false);
 
   const applySnapshot = useCallback((s: Snapshot) => {
     setCampus(s.campus);
@@ -144,7 +145,7 @@ export default function HousingScreen() {
       const { data, error: queryError } = await supabase
         .from("property_units")
         .select(
-          "id, title, unit_type, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, properties!inner(id, business_id, title, campus_id, verification_label, is_published, lat, lng, campus_areas(name))",
+          "id, title, unit_type, furnished, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, properties!inner(id, business_id, title, campus_id, verification_label, is_published, lat, lng, campus_areas(name))",
         )
         .eq("is_published", true)
         .eq("status", "available")
@@ -160,9 +161,7 @@ export default function HousingScreen() {
       }
 
       const filtered = ((data as HousingUnit[]) || []).filter((unit) => {
-        const property = Array.isArray(unit.properties)
-          ? unit.properties[0]
-          : unit.properties;
+        const property = Array.isArray(unit.properties) ? unit.properties[0] : unit.properties;
         return property?.verification_label !== "unverified";
       });
 
@@ -209,7 +208,6 @@ export default function HousingScreen() {
             coverByProperty[row.property_id] = row.url;
           }
         }
-        // Rooms without their own photo use the property cover.
         for (const u of filtered) {
           const pid = Array.isArray(u.properties) ? u.properties[0]?.id : u.properties?.id;
           if (!coverByUnit[u.id] && pid && coverByProperty[pid]) {
@@ -239,14 +237,12 @@ export default function HousingScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-    // examCampusId: reload when an exam candidate picks a different school
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, examCampusId]);
 
   useEffect(() => {
     if (!recall(cacheKey)) setLoading(true);
     void load();
-    // cacheKey follows load's own deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
@@ -255,31 +251,14 @@ export default function HousingScreen() {
       router.push("/(auth)/login");
       return;
     }
-    setUnits((prev) =>
-      prev.map((u) =>
-        u.id === unitId ? { ...u, saved: !currentlySaved } : u,
-      ),
-    );
+    setUnits((prev) => prev.map((u) => (u.id === unitId ? { ...u, saved: !currentlySaved } : u)));
     if (currentlySaved) {
-      await supabase
-        .from("saved_units")
-        .delete()
-        .eq("user_id", user.id)
-        .eq("unit_id", unitId);
+      await supabase.from("saved_units").delete().eq("user_id", user.id).eq("unit_id", unitId);
     } else {
-      await supabase
-        .from("saved_units")
-        .upsert({ user_id: user.id, unit_id: unitId });
+      await supabase.from("saved_units").upsert({ user_id: user.id, unit_id: unitId });
       trackEvent(supabase, user.id, "save", "property_unit", unitId);
     }
   }
-
-  const types = useMemo(() => {
-    const set = new Set(
-      units.map((u) => (u.unit_type || "room").replaceAll("_", " ")),
-    );
-    return ["All", ...Array.from(set).slice(0, 5)];
-  }, [units]);
 
   const distanceOf = useCallback(
     (unit: HousingUnit) => {
@@ -300,61 +279,110 @@ export default function HousingScreen() {
 
   const visible = useMemo(() => {
     const list = units.filter((unit) => {
-      if (onlyApproved && !metaOf(unit)?.endorsed) return false;
-      const type = (unit.unit_type || "room").replaceAll("_", " ");
-      const matchesType = filter === "All" || type === filter;
+      if (typeFilter !== "all" && unit.unit_type !== typeFilter) return false;
+      if (extraFilter === "approved" && !metaOf(unit)?.endorsed) return false;
+      if (extraFilter === "furnished" && !unit.furnished) return false;
       const q = query.trim().toLowerCase();
-      const matchesQuery =
+      const property = Array.isArray(unit.properties) ? unit.properties[0] : unit.properties;
+      return (
         !q ||
         unit.title.toLowerCase().includes(q) ||
-        areaName(unit.properties).toLowerCase().includes(q);
-      return matchesType && matchesQuery;
+        (property?.title ?? "").toLowerCase().includes(q) ||
+        areaName(unit.properties).toLowerCase().includes(q)
+      );
     });
+    if (sortBy === "price_asc") {
+      return [...list].sort((a, b) => unitTotal(a) - unitTotal(b));
+    }
+    if (sortBy === "newest") {
+      return list;
+    }
     const isFeat = (u: HousingUnit) => (featured.has(`property_unit:${u.id}`) ? 0 : metaOf(u)?.premium ? 1 : 2);
     return [...list].sort(
       (a, b) =>
         isFeat(a) - isFeat(b) ||
         (home ? (distanceOf(a) ?? Infinity) - (distanceOf(b) ?? Infinity) : 0),
     );
-  }, [units, filter, query, home, distanceOf, onlyApproved, metaOf, featured]);
+  }, [units, typeFilter, extraFilter, sortBy, query, home, distanceOf, metaOf, featured]);
 
   return (
     <Screen padded={false} tabClearance>
       <View style={styles.top}>
-        <AppText size={28} weight="700">
-          Housing
-        </AppText>
-        <AppText muted size={14}>
-          {campus
-            ? `${campus.institutionName} · ${campus.campusName}`
-            : "Campus not selected"}
-          {home ? " · nearest first" : ""}
-        </AppText>
-        <SearchBar
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search rooms or areas…"
-        />
-      </View>
+        <View style={styles.headerRow}>
+          <View style={{ flex: 1 }}>
+            <AppText size={26} weight="700">
+              Housing
+            </AppText>
+            <AppText muted size={13} numberOfLines={1}>
+              {campus ? campus.campusName : "Campus not selected"}
+            </AppText>
+          </View>
+          <View style={{ flexDirection: "row", gap: 6 }}>
+            <Pressable
+              onPress={() => router.push("/viewings")}
+              style={[styles.topPill, { backgroundColor: colors.surface }]}
+            >
+              <Ionicons name="calendar-outline" size={14} color={colors.fg} />
+              <AppText size={12} weight="600">
+                Viewings
+              </AppText>
+            </Pressable>
+            <Pressable
+              onPress={() => router.push("/housing-preferences")}
+              style={[styles.topPill, { backgroundColor: colors.accentSoft }]}
+              accessibilityLabel="Housing alerts"
+            >
+              <Ionicons name="notifications-outline" size={14} color={colors.accent} />
+              <AppText size={12} weight="600" style={{ color: colors.accent }}>
+                Alerts
+              </AppText>
+            </Pressable>
+          </View>
+        </View>
 
-      <FlatList
-        horizontal
-        data={types}
-        keyExtractor={(item) => item}
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-        style={{ flexGrow: 0, marginBottom: 8 }}
-        ListHeaderComponent={
-          <Chip label="School-approved" active={onlyApproved} onPress={() => setOnlyApproved((v) => !v)} />
-        }
-        renderItem={({ item }) => (
-          <Chip
-            label={item}
-            active={filter === item}
-            onPress={() => setFilter(item)}
+        <SearchBar value={query} onChangeText={setQuery} placeholder="Search rooms or areas…" />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dropdownRow}>
+          <Select
+            compact
+            label="Type"
+            title="Room type"
+            value={typeFilter}
+            options={[
+              { value: "all", label: "All types" },
+              { value: "room", label: "Room" },
+              { value: "self_contained", label: "Self contained" },
+              { value: "shared_apartment", label: "Shared apartment" },
+              { value: "hostel_bed", label: "Hostel bed" },
+            ]}
+            onChange={setTypeFilter}
           />
-        )}
-      />
+          <Select
+            compact
+            label="Filter"
+            title="Filter rooms"
+            value={extraFilter}
+            options={[
+              { value: "all", label: "All rooms" },
+              { value: "approved", label: "School-approved" },
+              { value: "furnished", label: "Furnished" },
+            ]}
+            onChange={setExtraFilter}
+          />
+          <Select
+            compact
+            label="Sort"
+            title="Sort rooms"
+            value={sortBy}
+            options={[
+              { value: "recommended", label: home ? "Nearest first" : "Recommended" },
+              { value: "price_asc", label: "Lowest price" },
+              { value: "newest", label: "Newest" },
+            ]}
+            onChange={setSortBy}
+          />
+        </ScrollView>
+      </View>
 
       {loading ? (
         <View style={styles.center}>
@@ -363,12 +391,8 @@ export default function HousingScreen() {
       ) : !campus ? (
         <View style={{ padding: 20 }}>
           <EmptyState
-            title={isExamPrep ? "Choose the school you want" : "Choose your campus first"}
-            description={
-              isExamPrep
-                ? "Pick the school you plan to attend in Exam goals and we will show houses around it."
-                : "Pick your school in Campus settings, then refresh here."
-            }
+            title={isExamPrep ? "Choose a school" : "Choose your campus"}
+            description="Set your campus to browse rooms near you."
           />
           <Pressable
             onPress={() => router.push(isExamPrep ? "/exam-goals" : "/onboarding")}
@@ -401,16 +425,12 @@ export default function HousingScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              title="No rooms for this campus yet"
-              description={
-                error || "Widen filters or check back soon."
-              }
+              title="No matching rooms"
+              description={error || "Try a wider filter."}
             />
           }
           renderItem={({ item }) => {
-            const property = Array.isArray(item.properties)
-              ? item.properties[0]
-              : item.properties;
+            const property = Array.isArray(item.properties) ? item.properties[0] : item.properties;
             const total = unitTotal(item);
             const period = item.rent_period || "term";
             return (
@@ -426,10 +446,7 @@ export default function HousingScreen() {
               >
                 <View style={styles.thumbWrap}>
                   {item.coverUrl ? (
-                    <Image
-                      source={{ uri: item.coverUrl }}
-                      style={styles.thumb}
-                    />
+                    <Image source={{ uri: item.coverUrl }} style={styles.thumb} />
                   ) : (
                     <View
                       style={[
@@ -441,19 +458,13 @@ export default function HousingScreen() {
                         },
                       ]}
                     >
-                      <Ionicons
-                        name="home-outline"
-                        size={28}
-                        color={colors.heroMuted}
-                      />
+                      <Ionicons name="home-outline" size={28} color={colors.heroMuted} />
                     </View>
                   )}
                   <View style={styles.badge}>
                     <Ionicons name="star" size={11} color="#F5B301" />
                     <AppText size={11} weight="700">
-                      {(property?.verification_label || "listed")
-                        .replaceAll("_", " ")
-                        .slice(0, 10)}
+                      {(property?.verification_label || "listed").replaceAll("_", " ").slice(0, 10)}
                     </AppText>
                   </View>
                 </View>
@@ -461,29 +472,21 @@ export default function HousingScreen() {
                 <View style={styles.info}>
                   <AppText weight="700" size={15} numberOfLines={1}>
                     {item.title}
-                    {featured.has(`property_unit:${item.id}`) ? "  · Featured" : ""}
+                    {featured.has(`property_unit:${item.id}`) ? " · Featured" : ""}
                   </AppText>
                   {(() => {
                     const m = metaOf(item);
                     const line = [metaLine(m), m ? levelLabel(m.level) : null, m?.endorsed ? "School-approved" : null]
                       .filter(Boolean)
                       .join(" · ");
-                    return line || m?.premium ? (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        {line ? (
-                          <AppText size={11} weight="600" numberOfLines={1} style={{ flexShrink: 1 }}>
-                            {line}
-                          </AppText>
-                        ) : null}
-                      </View>
+                    return line ? (
+                      <AppText size={11} weight="600" numberOfLines={1}>
+                        {line}
+                      </AppText>
                     ) : null;
                   })()}
                   <View style={styles.locRow}>
-                    <Ionicons
-                      name="location-outline"
-                      size={13}
-                      color={colors.muted}
-                    />
+                    <Ionicons name="location-outline" size={13} color={colors.muted} />
                     <AppText muted size={12} numberOfLines={1}>
                       {(() => {
                         const km = distanceOf(item);
@@ -526,8 +529,17 @@ export default function HousingScreen() {
 }
 
 const styles = StyleSheet.create({
-  top: { paddingHorizontal: 20, paddingTop: 8, gap: 12, marginBottom: 8 },
-  chips: { paddingHorizontal: 20, gap: 8 },
+  top: { paddingHorizontal: 16, paddingTop: 8, gap: 10, marginBottom: 8 },
+  headerRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  topPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 11,
+    height: 34,
+    borderRadius: radii.pill,
+  },
+  dropdownRow: { gap: 8, paddingRight: 8 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   cta: {
     marginTop: 16,

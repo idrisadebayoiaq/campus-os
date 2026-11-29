@@ -98,7 +98,7 @@ export default function MyRoomScreen() {
           {rows.length === 0 ? (
             <EmptyState
               title="No tenancy yet"
-              description="When your agent adds you as a tenant, your rent dates, move-in checklist and receipts show up here."
+              description="Active tenancies, checklists, and receipts appear here."
             />
           ) : (
             rows.map((t) => {
@@ -156,7 +156,7 @@ export default function MyRoomScreen() {
                     <AppText weight="700">Rent receipts</AppText>
                     {receipts.length === 0 ? (
                       <AppText size={13} muted>
-                        No payments recorded yet. Your agent adds a receipt when you pay.
+                        No receipts recorded yet.
                       </AppText>
                     ) : (
                       receipts.map((r) => (
@@ -177,7 +177,10 @@ export default function MyRoomScreen() {
                   </View>
 
                   {t.status === "active" || t.status === "upcoming" ? (
-                    <Button title="Report a repair" variant="secondary" compact onPress={() => router.push("/maintenance")} />
+                    <View style={{ flexDirection: "row", gap: 10 }}>
+                      <Button title="Apartment" variant="secondary" compact onPress={() => router.push("/apartment")} style={{ flex: 1 }} />
+                      <Button title="Repairs" variant="secondary" compact onPress={() => router.push("/maintenance")} style={{ flex: 1 }} />
+                    </View>
                   ) : null}
                   {reviewable.includes(t.id) ? (
                     <Button

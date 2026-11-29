@@ -1,9 +1,11 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Image, StyleSheet, View } from "react-native";
+import { Image, Modal, Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Empty, PageShell, Pill, Segmented, type Tone } from "@/src/components/page";
-import { AppText, Button } from "@/src/components/ui";
+import { Select } from "@/src/components/picker-sheet";
+import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
@@ -36,7 +38,7 @@ type Order = {
   refunds: { status: string }[] | null;
 };
 
-type Snapshot = { orders: Order[]; codes: Record<string, string> };
+type Snapshot = { orders: Order[]; codes: Record<string, string>; reviewedIds: string[] };
 
 const LIVE = new Set(["placed", "accepted", "preparing", "ready"]);
 const STEPS = [
@@ -45,6 +47,22 @@ const STEPS = [
   { key: "preparing", label: "Cooking", icon: "flame" },
   { key: "ready", label: "Ready", icon: "bag-check" },
 ] as const;
+
+const ISSUE_REASONS = [
+  { value: "Order not arrived", label: "Order not arrived" },
+  { value: "Missing item", label: "Missing item" },
+  { value: "Wrong item", label: "Wrong item" },
+  { value: "Quality issue", label: "Food quality issue" },
+  { value: "Other", label: "Other" },
+];
+
+const REFUND_REASONS = [
+  { value: "Missing item", label: "Missing item" },
+  { value: "Wrong order delivered", label: "Wrong order delivered" },
+  { value: "Never arrived", label: "Order never arrived" },
+  { value: "Quality issue", label: "Food quality issue" },
+  { value: "Other", label: "Other" },
+];
 
 function biz(o: Order): Biz {
   const b = Array.isArray(o.business_profiles) ? o.business_profiles[0] : o.business_profiles;
@@ -60,7 +78,7 @@ function status(o: Order): { label: string; tone: Tone } {
     case "preparing":
       return { label: "Cooking", tone: "warn" };
     case "ready":
-      return { label: o.fulfilment === "delivery" ? "On its way" : "Ready for pickup", tone: "success" };
+      return { label: o.fulfilment === "delivery" ? "On its way" : "Ready", tone: "success" };
     case "collected":
     case "completed":
       return { label: o.fulfilment === "delivery" ? "Delivered" : "Picked up", tone: "success" };
@@ -101,29 +119,43 @@ function minutesLeft(o: Order) {
 
 export default function OrdersScreen() {
   const { user } = useAuth();
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const snapKey = user ? `orders:${user.id}` : null;
   const snap = recall<Snapshot>(snapKey);
   const [orders, setOrders] = useState<Order[]>(snap?.orders ?? []);
   const [codes, setCodes] = useState<Record<string, string>>(snap?.codes ?? {});
+  const [reviewedIds, setReviewedIds] = useState<string[]>(snap?.reviewedIds ?? []);
   const [loading, setLoading] = useState(!snap);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<"active" | "past">("active");
+  const [modal, setModal] = useState<{ mode: "issue" | "refund"; order: Order } | null>(null);
+  const [reason, setReason] = useState("Missing item");
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const { payByCard } = usePaySheet();
 
   const load = useCallback(async () => {
     if (!user) return;
-    const { data } = await supabase
-      .from("food_orders")
-      .select(
-        "id, status, total, created_at, prep_minutes, decline_reason, accepted_at, business_id, fulfilment, delivery_address, discount, payment_method, payment_status, receipt_no, issue_reported_at, business_profiles(display_name, logo_url), food_order_items(name, quantity, options), refunds(status)",
-      )
-      .eq("student_id", user.id)
-      .order("created_at", { ascending: false })
-      .limit(50);
+    const [{ data }, { data: rev }] = await Promise.all([
+      supabase
+        .from("food_orders")
+        .select(
+          "id, status, total, created_at, prep_minutes, decline_reason, accepted_at, business_id, fulfilment, delivery_address, discount, payment_method, payment_status, receipt_no, issue_reported_at, business_profiles(display_name, logo_url), food_order_items(name, quantity, options), refunds(status)",
+        )
+        .eq("student_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+      supabase
+        .from("business_reviews")
+        .select("food_order_id")
+        .eq("student_id", user.id)
+        .not("food_order_id", "is", null),
+    ]);
     const rows = (data as unknown as Order[]) ?? [];
+    const revIds = ((rev ?? []) as { food_order_id: string }[]).map((r) => r.food_order_id);
     setOrders(rows);
-    // Delivery codes for orders still in progress (only the student can read these).
-    // They depend on which orders are live, so they follow the orders query.
+    setReviewedIds(revIds);
     const liveIds = rows.filter((o) => LIVE.has(o.status)).map((o) => o.id);
     let nextCodes: Record<string, string> = {};
     if (liveIds.length) {
@@ -131,7 +163,7 @@ export default function OrdersScreen() {
       nextCodes = Object.fromEntries(((c ?? []) as { order_id: string; code: string }[]).map((x) => [x.order_id, x.code]));
     }
     setCodes(nextCodes);
-    remember<Snapshot>(snapKey, { orders: rows, codes: nextCodes });
+    remember<Snapshot>(snapKey, { orders: rows, codes: nextCodes, reviewedIds: revIds });
     setLoading(false);
     setRefreshing(false);
   }, [user, snapKey]);
@@ -148,7 +180,6 @@ export default function OrdersScreen() {
     };
   }, [load, user]);
 
-  // Coming back from the card page: confirm any payments that finished while we were away.
   useEffect(() => {
     const pending = orders.filter((o) => o.payment_method === "card" && o.payment_status === "pending" && LIVE.has(o.status));
     if (!pending.length) return;
@@ -169,66 +200,67 @@ export default function OrdersScreen() {
       const paid = await payByCard({
         url: res.data.authorization_url,
         reference: res.data.reference,
-        title: "Pay for your order",
+        title: "Pay for order",
         amount: order.total,
-        successText: "Payment received. The kitchen has your order.",
+        successText: "Payment received.",
       });
-      if (paid.status === "failed") notify("Payment not completed", "Your card was not charged.", undefined, { tone: "danger" });
+      if (paid.status === "failed") notify("Payment failed", "Your card was not charged.", undefined, { tone: "danger" });
       else if (paid.status === "success") router.push({ pathname: "/receipt", params: { kind: "food", id: order.id, fresh: "1" } });
       void load();
       return;
     }
-    notify("Couldn't start payment", res.ok ? "Try again in a moment." : res.message, undefined, { tone: "danger" });
+    notify("Couldn't start payment", res.ok ? "Try again." : res.message, undefined, { tone: "danger" });
   }
 
-  function requestRefund(order: Order) {
-    notify("Request a refund?", "The kitchen will review it.", [
-      { text: "Not now", style: "cancel" },
-      {
-        text: "Request refund",
-        onPress: async () => {
-          const { error } = await supabase.rpc("request_refund", { p_order: order.id, p_reason: "Requested from the app" });
-          if (error) notify("Couldn't request refund", error.message, undefined, { tone: "danger" });
-          else notify("Refund requested", undefined, undefined, { tone: "success" });
-          void load();
-        },
-      },
-    ]);
+  function openModal(mode: "issue" | "refund", order: Order) {
+    setReason(mode === "issue" ? ISSUE_REASONS[0].value : REFUND_REASONS[0].value);
+    setNote("");
+    setModal({ mode, order });
+  }
+
+  async function submitModal() {
+    if (!modal || submitting) return;
+    setSubmitting(true);
+    const full = [reason, note.trim()].filter(Boolean).join(" — ");
+    if (modal.mode === "refund") {
+      const { error } = await supabase.rpc("request_refund", { p_order: modal.order.id, p_reason: full });
+      setSubmitting(false);
+      if (error) notify("Couldn't request refund", error.message, undefined, { tone: "danger" });
+      else {
+        setModal(null);
+        toast.success("Refund requested");
+        void load();
+      }
+    } else {
+      const { error } = await supabase.rpc("report_food_issue", { p_order: modal.order.id, p_note: full || null });
+      setSubmitting(false);
+      if (error) notify("Couldn't report", error.message, undefined, { tone: "danger" });
+      else {
+        setModal(null);
+        toast.success("Kitchen notified");
+        void load();
+      }
+    }
   }
 
   async function received(order: Order) {
     const { error } = await supabase.rpc("confirm_food_received", { p_order: order.id });
     if (error) notify("Couldn't confirm", error.message, undefined, { tone: "danger" });
-    else toast.success(order.fulfilment === "delivery" ? "Marked as delivered" : "Marked as collected");
+    else toast.success(order.fulfilment === "delivery" ? "Delivered" : "Collected");
     void load();
-  }
-
-  function report(order: Order) {
-    notify("Report a problem?", "We will tell the kitchen your order has not arrived.", [
-      { text: "Not now", style: "cancel" },
-      {
-        text: "Report problem",
-        onPress: async () => {
-          const { error } = await supabase.rpc("report_food_issue", { p_order: order.id, p_note: null });
-          if (error) notify("Couldn't report", error.message, undefined, { tone: "danger" });
-          else toast.success("The kitchen has been told");
-          void load();
-        },
-      },
-    ]);
   }
 
   function cancel(order: Order) {
     notify("Cancel this order?", undefined, [
-      { text: "Keep it", style: "cancel" },
+      { text: "Keep", style: "cancel" },
       {
         text: "Cancel order",
         style: "destructive",
         onPress: async () => {
           const { data, error } = await supabase.from("food_orders").update({ status: "cancelled" }).eq("id", order.id).select("id");
           if (error) notify("Couldn't cancel", error.message, undefined, { tone: "danger" });
-          else if (!data?.length) notify("Couldn't cancel", "The kitchen may have just accepted it. Pull down to refresh.", undefined, { tone: "danger" });
-          else toast.success(order.payment_status === "paid" ? "Order cancelled. Your money is back in your wallet." : "Order cancelled");
+          else if (!data?.length) notify("Couldn't cancel", "Refresh and check status.", undefined, { tone: "danger" });
+          else toast.success(order.payment_status === "paid" ? "Cancelled and refunded to wallet" : "Cancelled");
           void load();
         },
       },
@@ -266,14 +298,49 @@ export default function OrdersScreen() {
             key={o.id}
             order={o}
             code={codes[o.id]}
+            reviewed={reviewedIds.includes(o.id)}
             onReceived={() => void received(o)}
-            onReport={() => report(o)}
+            onReport={() => openModal("issue", o)}
             onPay={() => void payNow(o)}
             onCancel={() => cancel(o)}
-            onRefund={() => requestRefund(o)}
+            onRefund={() => openModal("refund", o)}
           />
         ))
       )}
+
+      <Modal visible={!!modal} transparent animationType="slide" onRequestClose={() => setModal(null)}>
+        <Pressable style={styles.backdrop} onPress={() => setModal(null)} />
+        <View style={[styles.sheet, { backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 16) }]}>
+          <AppText size={18} weight="700">
+            {modal?.mode === "refund" ? "Request refund" : "Report an issue"}
+          </AppText>
+          <Select
+            label="Reason"
+            value={reason}
+            options={modal?.mode === "refund" ? REFUND_REASONS : ISSUE_REASONS}
+            onChange={setReason}
+          />
+          <Input
+            value={note}
+            onChangeText={setNote}
+            maxLength={300}
+            multiline
+            placeholder="Extra details (optional)"
+            style={{ minHeight: 80, textAlignVertical: "top" }}
+          />
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Button compact variant="secondary" title="Cancel" onPress={() => setModal(null)} style={{ flex: 1 }} />
+            <Button
+              compact
+              variant={modal?.mode === "refund" ? "danger" : "primary"}
+              title={modal?.mode === "refund" ? "Submit refund" : "Send report"}
+              loading={submitting}
+              onPress={() => void submitModal()}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </View>
+      </Modal>
     </PageShell>
   );
 }
@@ -281,6 +348,7 @@ export default function OrdersScreen() {
 function OrderCard({
   order: o,
   code,
+  reviewed,
   onReceived,
   onReport,
   onPay,
@@ -289,6 +357,7 @@ function OrderCard({
 }: {
   order: Order;
   code?: string;
+  reviewed: boolean;
   onReceived: () => void;
   onReport: () => void;
   onPay: () => void;
@@ -336,9 +405,7 @@ function OrderCard({
               const reached = i <= idx;
               return (
                 <View key={step.key} style={styles.step}>
-                  {i > 0 ? (
-                    <View style={[styles.line, { backgroundColor: i <= idx ? colors.success : colors.border }]} />
-                  ) : null}
+                  {i > 0 ? <View style={[styles.line, { backgroundColor: i <= idx ? colors.success : colors.border }]} /> : null}
                   <View style={[styles.dot, { backgroundColor: reached ? colors.success : colors.bg, borderColor: reached ? colors.success : colors.border }]}>
                     <Ionicons name={step.icon} size={13} color={reached ? "#fff" : colors.muted} />
                   </View>
@@ -351,7 +418,7 @@ function OrderCard({
           </View>
           {(o.status === "accepted" || o.status === "preparing") && left != null ? (
             <AppText size={13} weight="600" style={{ textAlign: "center" }}>
-              {left > 0 ? `About ${left} min left` : "Almost ready"}
+              {left > 0 ? `~${left} min left` : "Almost ready"}
             </AppText>
           ) : null}
         </View>
@@ -386,7 +453,7 @@ function OrderCard({
         <View style={{ flex: 1 }}>
           <AppText muted size={12}>
             {o.fulfilment === "delivery" ? "Delivery" : "Pickup"} · {payment(o)}
-            {Number(o.discount) > 0 ? ` · saved ${formatNaira(Number(o.discount))}` : ""}
+            {Number(o.discount) > 0 ? ` · −${formatNaira(Number(o.discount))}` : ""}
           </AppText>
         </View>
         <AppText weight="700" size={17}>
@@ -401,7 +468,7 @@ function OrderCard({
               {o.fulfilment === "delivery" ? "DELIVERY CODE" : "PICKUP CODE"}
             </AppText>
             <AppText muted size={12}>
-              Show it when your order arrives
+              Share at handover
             </AppText>
           </View>
           <AppText weight="700" size={26} style={{ letterSpacing: 6 }}>
@@ -409,23 +476,21 @@ function OrderCard({
           </AppText>
         </View>
       ) : null}
-      {o.payment_method === "card" && o.payment_status === "pending" && live ? (
-        <Button title="Pay now" compact onPress={onPay} />
-      ) : null}
+      {o.payment_method === "card" && o.payment_status === "pending" && live ? <Button title="Pay now" compact onPress={onPay} /> : null}
       {o.status === "ready" ? (
         <View style={styles.actions}>
-          <Button title={o.fulfilment === "delivery" ? "I received it" : "I collected it"} compact onPress={onReceived} style={{ flex: 1 }} />
+          <Button title={o.fulfilment === "delivery" ? "Received" : "Collected"} compact onPress={onReceived} style={{ flex: 1 }} />
           {o.issue_reported_at ? null : <Button title="Report" compact variant="secondary" onPress={onReport} style={{ flex: 1 }} />}
         </View>
       ) : null}
       {o.status === "ready" && o.issue_reported_at ? (
         <AppText muted size={12} style={{ textAlign: "center" }}>
-          Problem reported. The kitchen will deliver it or refund you. Contact support if nothing happens.
+          Issue reported.
         </AppText>
       ) : null}
       {o.payment_status !== "pending" ? (
         <Button
-          title="View receipt"
+          title="Receipt"
           compact
           variant="secondary"
           onPress={() => router.push({ pathname: "/receipt", params: { kind: "food", id: o.id } })}
@@ -434,7 +499,7 @@ function OrderCard({
       {o.status === "placed" ? <Button title="Cancel order" compact variant="danger" onPress={onCancel} /> : null}
       {done ? (
         <View style={styles.actions}>
-          <Button title="Rate" compact variant="secondary" onPress={review} style={{ flex: 1 }} />
+          {!reviewed ? <Button title="Rate" compact variant="secondary" onPress={review} style={{ flex: 1 }} /> : null}
           {o.payment_status === "paid" && !refundDeclined ? (
             <Button title="Refund" compact variant="danger" onPress={onRefund} style={{ flex: 1 }} />
           ) : null}
@@ -442,7 +507,7 @@ function OrderCard({
       ) : null}
       {done && refundDeclined && o.payment_status === "paid" ? (
         <AppText muted size={12} style={{ textAlign: "center" }}>
-          The kitchen declined your refund. Contact support if you need help.
+          Refund declined.
         </AppText>
       ) : null}
     </View>
@@ -462,4 +527,6 @@ const styles = StyleSheet.create({
   foot: { flexDirection: "row", alignItems: "center", gap: 10 },
   actions: { flexDirection: "row", gap: 10 },
   codeRow: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radii.md, paddingHorizontal: 14, paddingVertical: 10 },
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: { padding: 20, gap: 12, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
 });

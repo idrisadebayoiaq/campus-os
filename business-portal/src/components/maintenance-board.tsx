@@ -46,6 +46,8 @@ export function MaintenanceBoard({ requests }: { requests: MaintenanceRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [urgencyFilter, setUrgencyFilter] = useState("all");
+  const [nextStatus, setNextStatus] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   async function update(r: MaintenanceRow, status: string) {
@@ -58,17 +60,36 @@ export function MaintenanceBoard({ requests }: { requests: MaintenanceRow[] }) {
       p_note: note || null,
     });
     setBusy(null);
-    setMessage(error ? { ok: false, text: error.message } : { ok: true, text: `Updated. ${r.tenant} has been told.` });
+    setMessage(error ? { ok: false, text: error.message } : { ok: true, text: `Updated. ${r.tenant} was notified.` });
     if (!error) setNotes((n) => ({ ...n, [r.id]: "" }));
     router.refresh();
   }
 
+  const visible = requests.filter((r) => urgencyFilter === "all" || r.urgency === urgencyFilter);
+
   return (
     <div className="space-y-3">
+      <div>
+        <select
+          value={urgencyFilter}
+          onChange={(e) => setUrgencyFilter(e.target.value)}
+          aria-label="Filter by urgency"
+          className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+        >
+          <option value="all">All priorities ({requests.length})</option>
+          <option value="urgent">Urgent only</option>
+          <option value="normal">Normal</option>
+          <option value="low">Low</option>
+        </select>
+      </div>
       {message ? <p className={`text-sm ${message.ok ? "text-muted" : "text-red-600"}`}>{message.text}</p> : null}
-      {requests.map((r) => {
+      {!visible.length ? (
+        <p className="rounded-2xl border border-border px-4 py-8 text-center text-sm text-muted">No matching requests.</p>
+      ) : null}
+      {visible.map((r) => {
         const urgent = r.urgency === "urgent" && (r.status === "open" || r.status === "in_progress");
         const actions = ACTIONS[r.status] ?? [];
+        const picked = nextStatus[r.id] ?? actions[0]?.status ?? "";
         return (
           <article key={r.id} className="space-y-3 rounded-2xl border border-border p-4 text-sm">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -94,24 +115,32 @@ export function MaintenanceBoard({ requests }: { requests: MaintenanceRow[] }) {
             {actions.length ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Input
-                  className="!h-9 max-w-sm flex-1"
-                  placeholder="Note for the tenant (optional)"
+                  className="!h-10 max-w-sm flex-1"
+                  placeholder="Note for tenant (optional)"
                   maxLength={800}
                   value={notes[r.id] ?? ""}
                   onChange={(e) => setNotes((n) => ({ ...n, [r.id]: e.target.value }))}
                 />
-                {actions.map((a) => (
-                  <Button
-                    key={a.status}
-                    type="button"
-                    variant={a.primary ? "primary" : "secondary"}
-                    className="!h-9 !px-4"
-                    disabled={busy === r.id}
-                    onClick={() => update(r, a.status)}
-                  >
-                    {a.label}
-                  </Button>
-                ))}
+                <select
+                  value={picked}
+                  onChange={(e) => setNextStatus((s) => ({ ...s, [r.id]: e.target.value }))}
+                  aria-label="New status"
+                  className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+                >
+                  {actions.map((a) => (
+                    <option key={a.status} value={a.status}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  className="!h-10 !px-4"
+                  disabled={busy === r.id || !picked}
+                  onClick={() => update(r, picked)}
+                >
+                  {busy === r.id ? "Saving…" : "Update"}
+                </Button>
               </div>
             ) : null}
           </article>

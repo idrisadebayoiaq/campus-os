@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
   DAYS,
@@ -10,6 +10,7 @@ import {
   type HoursMap,
   type SetupStepKey,
 } from "@/lib/setup";
+import { callPaystack } from "@/components/billing-panels";
 import { LocationPicker, type PickedPlace } from "@/components/location-picker";
 import { Button, Field, Input } from "@/components/ui";
 
@@ -40,6 +41,7 @@ type Payment = {
   bank_name: string;
   account_number: string;
   bank_code: string | null;
+  is_verified?: boolean;
 } | null;
 
 type Campus = {
@@ -52,18 +54,18 @@ type Campus = {
 
 export function SetupWizard({
   business,
+  businessType,
   payment,
   campuses,
   campusId,
   userId,
-  studentSiteUrl,
 }: {
   business: Business;
+  businessType: string;
   payment: Payment;
   campuses: Campus[];
   campusId: string | null;
   userId: string;
-  studentSiteUrl: string;
 }) {
   const router = useRouter();
   const initialStep = (SETUP_STEPS.find((s) => s.key === business.setup_step)?.key ??
@@ -96,7 +98,11 @@ export function SetupWizard({
     );
   }, [campuses, campusQuery]);
 
-  const selectedCampusRow = campuses.find((c) => c.id === selectedCampus);
+  const activeCampusId = filteredCampuses.some((c) => c.id === selectedCampus)
+    ? selectedCampus
+    : (filteredCampuses[0]?.id ?? "");
+
+  const selectedCampusRow = campuses.find((c) => c.id === activeCampusId);
   const campusCenter =
     selectedCampusRow?.lat != null && selectedCampusRow?.lng != null
       ? { lat: selectedCampusRow.lat, lng: selectedCampusRow.lng }
@@ -115,16 +121,40 @@ export function SetupWizard({
   const [showWhatsapp, setShowWhatsapp] = useState(business.show_whatsapp_public);
   const [showEmail, setShowEmail] = useState(business.show_email_public);
 
+  const [banks, setBanks] = useState<{ name: string; code: string }[]>([]);
+  const [paystackConfigured, setPaystackConfigured] = useState<boolean | null>(null);
+  const [bankCode, setBankCode] = useState(payment?.bank_code ?? "");
+  const [accountNumber, setAccountNumber] = useState(payment?.account_number ?? "");
   const [accountName, setAccountName] = useState(payment?.account_name ?? "");
   const [bankName, setBankName] = useState(payment?.bank_name ?? "");
-  const [accountNumber, setAccountNumber] = useState(payment?.account_number ?? "");
-  const [bankCode, setBankCode] = useState(payment?.bank_code ?? "");
+  const [paymentVerified, setPaymentVerified] = useState(Boolean(payment?.is_verified));
+  const [changingBank, setChangingBank] = useState(!payment?.is_verified);
+  const [resolvedBank, setResolvedBank] = useState<{
+    account_name: string;
+    bank_name: string | null;
+    bank_code: string;
+    account_number: string;
+  } | null>(null);
+  const [bankBusy, setBankBusy] = useState(false);
+
   const [accepted, setAccepted] = useState(business.setup_complete);
 
   const stepIndex = useMemo(
     () => SETUP_STEPS.findIndex((s) => s.key === step),
     [step],
   );
+
+  useEffect(() => {
+    void (async () => {
+      const res = await callPaystack({ action: "banks" });
+      if (res.ok) {
+        setPaystackConfigured(true);
+        setBanks((res.data.banks as { name: string; code: string }[]) ?? []);
+      } else {
+        setPaystackConfigured(res.code === "not_configured" ? false : true);
+      }
+    })();
+  }, []);
 
   async function uploadImage(file: File, kind: "logo" | "cover") {
     const supabase = createClient();
@@ -139,9 +169,7 @@ export function SetupWizard({
 
   async function saveProfile() {
     if (!location) {
-      throw new Error(
-        "Enter your business address, or pick the spot on the map. If the map isn't loading, choose your campus and type the address.",
-      );
+      throw new Error("Select a business location.");
     }
     const supabase = createClient();
     const { error: updateError } = await supabase
@@ -153,7 +181,7 @@ export function SetupWizard({
           .split(",")
           .map((z) => z.trim())
           .filter(Boolean),
-        campus_id: selectedCampus || null,
+        campus_id: activeCampusId || null,
         address_text: location.label,
         lat: location.lat,
         lng: location.lng,
@@ -191,8 +219,83 @@ export function SetupWizard({
     if (updateError) throw updateError;
   }
 
+  async function resolveBank() {
+    setError(null);
+    const digits = accountNumber.replace(/\D/g, "");
+    if (!bankCode || digits.length !== 10) {
+      setError("Select your bank and enter a 10-digit account number.");
+      return;
+    }
+    setBankBusy(true);
+    setResolvedBank(null);
+    const res = await callPaystack({
+      action: "resolve-bank",
+      business_id: business.id,
+      bank_code: bankCode,
+      account_number: digits,
+    });
+    setBankBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setResolvedBank({
+      account_name: String(res.data.account_name),
+      bank_name: (res.data.bank_name as string | null) ?? banks.find((b) => b.code === bankCode)?.name ?? null,
+      bank_code: bankCode,
+      account_number: digits,
+    });
+  }
+
+  async function confirmBank() {
+    if (!resolvedBank) return;
+    setBankBusy(true);
+    setError(null);
+    const res = await callPaystack({
+      action: "verify-bank",
+      business_id: business.id,
+      bank_code: resolvedBank.bank_code,
+      account_number: resolvedBank.account_number,
+    });
+    if (!res.ok) {
+      setBankBusy(false);
+      setError(res.message);
+      return;
+    }
+    const confirmedName = String(res.data.account_name ?? resolvedBank.account_name);
+    const confirmedBank = resolvedBank.bank_name ?? banks.find((b) => b.code === resolvedBank.bank_code)?.name ?? "";
+    setAccountName(confirmedName);
+    setBankName(confirmedBank);
+    setAccountNumber(resolvedBank.account_number);
+    setBankCode(resolvedBank.bank_code);
+    setPaymentVerified(true);
+    setChangingBank(false);
+    setResolvedBank(null);
+    await createClient()
+      .from("business_profiles")
+      .update({ setup_step: "review" })
+      .eq("id", business.id);
+    setBankBusy(false);
+    setStep("review");
+  }
+
   async function savePayment() {
     const supabase = createClient();
+    if (paystackConfigured !== false) {
+      if (!paymentVerified || changingBank) {
+        throw new Error("Verify and confirm your payout bank account first.");
+      }
+      const { error: updateError } = await supabase
+        .from("business_profiles")
+        .update({ setup_step: "review" })
+        .eq("id", business.id);
+      if (updateError) throw updateError;
+      return;
+    }
+
+    if (!accountName.trim() || !bankName.trim() || !accountNumber.trim()) {
+      throw new Error("Complete all bank fields.");
+    }
     const { error: paymentError } = await supabase.from("business_payment_methods").upsert(
       {
         business_id: business.id,
@@ -217,8 +320,8 @@ export function SetupWizard({
     if (!accepted) {
       throw new Error("Accept the business rules to finish setup.");
     }
-    if (!accountName.trim() || !bankName.trim() || !accountNumber.trim()) {
-      throw new Error("Add payment details before finishing setup.");
+    if (!paymentVerified && (!accountName.trim() || !bankName.trim() || !accountNumber.trim())) {
+      throw new Error("Add and verify your payout bank account first.");
     }
     const supabase = createClient();
     const { error: updateError } = await supabase
@@ -261,6 +364,13 @@ export function SetupWizard({
     }
   }
 
+  const nextWorkspaceHref =
+    businessType === "tutor"
+      ? "/rooms"
+      : businessType === "food_vendor"
+        ? "/listings/menu"
+        : "/listings";
+
   return (
     <div className="space-y-8">
       <ol className="flex flex-wrap gap-2 text-sm">
@@ -290,21 +400,17 @@ export function SetupWizard({
                 required
               />
             </Field>
-            <Field label="Search campus">
+            <Field label="Filter campus">
               <Input
                 value={campusQuery}
                 onChange={(e) => setCampusQuery(e.target.value)}
-                placeholder="Campus name or city"
+                placeholder="Type campus name or city"
               />
             </Field>
-            <Field label={`Campus (${filteredCampuses.length} shown)`}>
+            <Field label={`Campus (${filteredCampuses.length})`}>
               <select
                 className="h-11 w-full rounded-md border border-border bg-bg px-3 text-sm outline-none focus:border-fg"
-                value={
-                  filteredCampuses.some((c) => c.id === selectedCampus)
-                    ? selectedCampus
-                    : filteredCampuses[0]?.id || ""
-                }
+                value={activeCampusId}
                 onChange={(e) => setSelectedCampus(e.target.value)}
                 required
               >
@@ -339,7 +445,7 @@ export function SetupWizard({
                 className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm outline-none focus:border-fg"
               />
             </Field>
-            <Field label="Logo image (optional)">
+            <Field label="Logo (optional)">
               <Input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -449,7 +555,7 @@ export function SetupWizard({
                 checked={showPhone}
                 onChange={(e) => setShowPhone(e.target.checked)}
               />
-              Show phone on public profile
+              Show phone publicly
             </label>
             <Field label="WhatsApp">
               <Input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} />
@@ -460,7 +566,7 @@ export function SetupWizard({
                 checked={showWhatsapp}
                 onChange={(e) => setShowWhatsapp(e.target.checked)}
               />
-              Show WhatsApp on public profile
+              Show WhatsApp publicly
             </label>
             <Field label="Email">
               <Input
@@ -475,42 +581,118 @@ export function SetupWizard({
                 checked={showEmail}
                 onChange={(e) => setShowEmail(e.target.checked)}
               />
-              Show email on public profile
+              Show email publicly
             </label>
           </>
         ) : null}
 
         {step === "payment" ? (
-          <>
+          <div className="space-y-4">
             <p className="text-sm text-muted">
-              Stored for payouts and subscriptions. Never shown on the student website.
+              Private payout account. Verified via Paystack.
             </p>
-            <Field label="Account name">
-              <Input
-                value={accountName}
-                onChange={(e) => setAccountName(e.target.value)}
-                required
-              />
-            </Field>
-            <Field label="Bank name">
-              <Input
-                value={bankName}
-                onChange={(e) => setBankName(e.target.value)}
-                required
-              />
-            </Field>
-            <Field label="Account number">
-              <Input
-                value={accountNumber}
-                onChange={(e) => setAccountNumber(e.target.value)}
-                required
-                inputMode="numeric"
-              />
-            </Field>
-            <Field label="Bank code (optional)">
-              <Input value={bankCode} onChange={(e) => setBankCode(e.target.value)} />
-            </Field>
-          </>
+            {paymentVerified && !changingBank ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4 text-sm">
+                <div>
+                  <p className="font-medium">{accountName}</p>
+                  <p className="text-muted">
+                    {bankName} · ••••{accountNumber.slice(-4)}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setChangingBank(true);
+                    setResolvedBank(null);
+                  }}
+                >
+                  Change bank
+                </Button>
+              </div>
+            ) : paystackConfigured === false ? (
+              <div className="space-y-4">
+                <Field label="Account name">
+                  <Input value={accountName} onChange={(e) => setAccountName(e.target.value)} required />
+                </Field>
+                <Field label="Bank name">
+                  <Input value={bankName} onChange={(e) => setBankName(e.target.value)} required />
+                </Field>
+                <Field label="Account number">
+                  <Input
+                    value={accountNumber}
+                    onChange={(e) => setAccountNumber(e.target.value)}
+                    required
+                    inputMode="numeric"
+                  />
+                </Field>
+                <Field label="Bank code (optional)">
+                  <Input value={bankCode} onChange={(e) => setBankCode(e.target.value)} />
+                </Field>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <Field label="Bank">
+                  <select
+                    value={bankCode}
+                    onChange={(e) => {
+                      setBankCode(e.target.value);
+                      setResolvedBank(null);
+                    }}
+                    className="h-11 w-full rounded-md border border-border bg-bg px-3 text-sm outline-none focus:border-fg"
+                    disabled={!banks.length}
+                  >
+                    <option value="">{banks.length ? "Select bank" : "Loading banks…"}</option>
+                    {banks.map((b) => (
+                      <option key={b.code} value={b.code}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="10-digit account number">
+                  <Input
+                    value={accountNumber}
+                    onChange={(e) => {
+                      setAccountNumber(e.target.value.replace(/\D/g, "").slice(0, 10));
+                      setResolvedBank(null);
+                    }}
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="0123456789"
+                  />
+                </Field>
+                {!resolvedBank ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={bankBusy || !banks.length || !bankCode || accountNumber.length !== 10}
+                    onClick={() => void resolveBank()}
+                  >
+                    {bankBusy ? "Checking…" : "Check account"}
+                  </Button>
+                ) : (
+                  <div className="space-y-3 rounded-2xl border border-border bg-surface p-4 text-sm">
+                    <p>
+                      <span className="font-semibold">{resolvedBank.account_name}</span>
+                      <span className="text-muted">
+                        {" "}
+                        · {resolvedBank.bank_name} · ••••{resolvedBank.account_number.slice(-4)}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" disabled={bankBusy} onClick={() => void confirmBank()}>
+                        {bankBusy ? "Saving…" : "Confirm & continue"}
+                      </Button>
+                      <Button type="button" variant="secondary" disabled={bankBusy} onClick={() => setResolvedBank(null)}>
+                        Change
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         ) : null}
 
         {step === "review" ? (
@@ -520,7 +702,7 @@ export function SetupWizard({
               <p className="mt-2 text-muted">{bio || "No bio yet"}</p>
               <p className="mt-2 text-muted">Zones: {zones || "—"}</p>
               <p className="mt-2 text-muted">
-                Payment: {accountName ? `${accountName} · ${bankName}` : "Missing"}
+                Payout bank: {accountName ? `${accountName} · ${bankName}` : "Missing"}
               </p>
             </div>
             <label className="flex items-start gap-2 text-sm">
@@ -532,29 +714,17 @@ export function SetupWizard({
                 disabled={done}
               />
               <span>
-                I confirm my public details are accurate and I accept the{" "}
+                I accept the{" "}
                 <a href="/business-rules" className="underline underline-offset-2">
                   business rules
-                </a>
-                . I understand listings stay unpublished until setup is complete.
+                </a>{" "}
+                and confirm my details are accurate.
               </span>
             </label>
             {done ? (
               <div className="rounded-md border border-border bg-surface p-4 text-sm">
                 <p className="font-medium text-success">Setup complete</p>
-                <p className="mt-2 text-muted">
-                  You can publish listings in the next phase. Public profile:
-                </p>
-                {business.slug ? (
-                  <a
-                    className="mt-2 inline-block underline underline-offset-2"
-                    href={`${studentSiteUrl}/businesses/${business.slug}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {studentSiteUrl}/businesses/{business.slug}
-                  </a>
-                ) : null}
+                <p className="mt-1 text-muted">Your business is ready to publish.</p>
               </div>
             ) : null}
           </div>
@@ -573,17 +743,24 @@ export function SetupWizard({
             </Button>
           ) : null}
           {!done || step !== "review" ? (
-            <Button type="submit" disabled={loading}>
-              {loading
-                ? "Saving…"
-                : step === "review"
-                  ? "Finish setup"
-                  : "Save and continue"}
-            </Button>
+            step === "payment" && paystackConfigured !== false && (!paymentVerified || changingBank) ? null : (
+              <Button type="submit" disabled={loading}>
+                {loading
+                  ? "Saving…"
+                  : step === "review"
+                    ? "Finish setup"
+                    : "Save and continue"}
+              </Button>
+            )
           ) : (
-            <Button type="button" variant="secondary" onClick={() => router.push("/dashboard")}>
-              Back to dashboard
-            </Button>
+            <>
+              <Button type="button" onClick={() => router.push(nextWorkspaceHref)}>
+                Go to listings
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => router.push("/dashboard")}>
+                Dashboard
+              </Button>
+            </>
           )}
         </div>
       </form>

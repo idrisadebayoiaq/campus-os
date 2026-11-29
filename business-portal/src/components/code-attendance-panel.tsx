@@ -88,7 +88,7 @@ export function CodeAttendancePanel({ classId }: { classId: string }) {
       setError(err.message);
       return;
     }
-    setDone(`Attendance closed. ${live?.present ?? 0} present, ${Number(data ?? 0)} marked absent.`);
+    setDone(`Attendance closed · ${Number(data ?? 0)} present.`);
     setSessionId(null);
     router.refresh();
   }
@@ -100,10 +100,7 @@ export function CodeAttendancePanel({ classId }: { classId: string }) {
     <div className="space-y-3 rounded-xl border border-border p-4">
       <div>
         <p className="font-medium">Code attendance</p>
-        <p className="text-sm text-muted">
-          Show or read out the code. Students type it in the app. It changes every 30 seconds, so it only works in
-          the room. Your class reps can run this from their phones too.
-        </p>
+        <p className="text-sm text-muted">Students enter this rotating 6-digit code in the app.</p>
       </div>
       {sessionId && live ? (
         <div className="space-y-3 text-center">

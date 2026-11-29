@@ -50,7 +50,7 @@ export function RoomQuizzesPanel({ roomId, quizzes }: { roomId: string; quizzes:
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Timed quizzes with automatic marking. You can draft questions from your notes with AI.</p>
+        <p className="text-sm text-muted">Timed quizzes with auto-grading.</p>
         <ButtonLink href={`/rooms/${roomId}/quizzes/new`}>New quiz</ButtonLink>
       </div>
       {error ? <p className="text-sm text-danger">{error}</p> : null}

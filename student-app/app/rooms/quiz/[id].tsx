@@ -349,12 +349,9 @@ export default function QuizScreen() {
       ) : null}
       {!result ? (
         <Panel>
-          <AppText>{quiz.instructions || "Read each question carefully."}</AppText>
+          {quiz.instructions ? <AppText>{quiz.instructions}</AppText> : null}
           <AppText muted size={13}>
-            {quiz.duration_min} minutes · {quiz.attempts_allowed} attempt{quiz.attempts_allowed === 1 ? "" : "s"} · {used} used
-          </AppText>
-          <AppText muted size={13}>
-            The timer starts when you press Start and cannot be paused.
+            {quiz.duration_min} min · {quiz.attempts_allowed} attempt{quiz.attempts_allowed === 1 ? "" : "s"} · {used} used
           </AppText>
         </Panel>
       ) : null}

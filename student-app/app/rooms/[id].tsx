@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Image, Linking, Pressable, Share, StyleSheet, Switch, View } from "react-native";
+import { Image, Pressable, Share, StyleSheet, Switch, View } from "react-native";
 import { WEB_URL } from "@/src/components/community/post-card";
 import {
   ClassesSection,
@@ -12,7 +12,8 @@ import {
   QuizzesSection,
   ReviewsSection,
 } from "@/src/components/community/room-sections";
-import { Notice, PageShell, Panel, Pill, ScrollChips } from "@/src/components/page";
+import { Notice, PageShell, Panel, Pill } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { Avatar, AppText, Button } from "@/src/components/ui";
 import {
   categoryLabel,
@@ -34,8 +35,8 @@ import { radii } from "@/src/theme/tokens";
 
 const AUDIENCE: Record<string, string> = {
   everyone: "Open to everyone",
-  school: "Students of one school",
-  campus: "Students of one campus",
+  school: "One school",
+  campus: "One campus",
   department: "One department",
   level: "One level",
   prep: "Exam-prep students",
@@ -84,10 +85,14 @@ export default function RoomScreen() {
     if (paid && user) {
       const bal = await walletBalance(user.id);
       const ok = await new Promise<boolean>((resolve) =>
-        notify("Join with your wallet?", `Monthly fee: ${naira(room.price)}\n\nBalance now: ${naira(bal)}\nBalance after: ${bal >= Number(room.price) ? naira(bal - Number(room.price)) : "Not enough, add money first"}`, [
-          { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-          { text: "Pay and join", onPress: () => resolve(true) },
-        ]),
+        notify(
+          "Join with wallet?",
+          `Monthly: ${naira(room.price)}\nBalance: ${naira(bal)}`,
+          [
+            { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+            { text: "Pay & join", onPress: () => resolve(true) },
+          ],
+        ),
       );
       if (!ok) return;
     }
@@ -96,14 +101,20 @@ export default function RoomScreen() {
     try {
       const r = await rpc<{ status: "joined" | "waitlist"; position?: number }>("room_join", { p_room: room.id });
       if (r.status === "waitlist") {
-        toast.success("You are on the waitlist", `Position ${r.position ?? 1}. We will tell you when a seat opens.`);
+        toast.success("Waitlisted", `Position ${r.position ?? 1}.`);
       } else {
-        toast.success("You joined", paid ? "Your wallet was charged." : "Welcome to the room.");
+        toast.success("Joined room");
       }
       await load();
     } catch (e) {
       const msg = errorText(e);
-      notify("Couldn't join", msg, /wallet|balance|insufficient/i.test(msg) ? [{ text: "Top up wallet", onPress: () => router.push("/wallet" as never) }, { text: "Close", style: "cancel" }] : undefined);
+      notify(
+        "Couldn't join",
+        msg,
+        /wallet|balance|insufficient/i.test(msg)
+          ? [{ text: "Top up wallet", onPress: () => router.push("/wallet" as never) }, { text: "Close", style: "cancel" }]
+          : undefined,
+      );
     } finally {
       setBusy(false);
     }
@@ -115,18 +126,20 @@ export default function RoomScreen() {
     const doLeave = async () => {
       try {
         await rpc("room_leave", { p_room: room.id });
-        toast.success(waiting ? "You left the waitlist" : "You left the room");
+        toast.success(waiting ? "Left waitlist" : "Left room");
         await load();
       } catch (e) {
         toast.error("Couldn't leave", errorText(e));
       }
     };
     const paidUntil =
-      !waiting && room.billing === "monthly" && room.me.period_end && new Date(room.me.period_end).getTime() > Date.now() ? room.me.period_end : null;
+      !waiting && room.billing === "monthly" && room.me.period_end && new Date(room.me.period_end).getTime() > Date.now()
+        ? room.me.period_end
+        : null;
     if (paidUntil && room.me.auto_renew) {
       notify(
         `Leave ${room.title}?`,
-        `You paid until ${formatWhen(paidUntil)}. Stop renewing to keep your access until then, or leave now. Leaving now does not refund the rest of the month.`,
+        `Paid until ${formatWhen(paidUntil)}. Stop renewing or leave now.`,
         [
           { text: "Stay", style: "cancel" },
           { text: "Stop renewing", onPress: () => void setAutoRenew(false) },
@@ -136,12 +149,8 @@ export default function RoomScreen() {
       return;
     }
     notify(
-      waiting ? "Leave the waitlist?" : `Leave ${room.title}?`,
-      paidUntil
-        ? `You lose access now. The rest of the month (until ${formatWhen(paidUntil)}) is not refunded.`
-        : waiting
-          ? "You will lose your place in the queue."
-          : "You can rejoin any time.",
+      waiting ? "Leave waitlist?" : `Leave ${room.title}?`,
+      paidUntil ? `Paid until ${formatWhen(paidUntil)} (not refunded).` : undefined,
       [
         { text: "Stay", style: "cancel" },
         { text: "Leave", style: "destructive", onPress: () => void doLeave() },
@@ -152,15 +161,15 @@ export default function RoomScreen() {
   async function refund() {
     if (!room) return;
     const hours = Number(room.me.refund_hours ?? 24);
-    notify("Ask for a refund?", `You can do this within ${hours} hours of paying, before you attend a class. You will leave the room.`, [
-      { text: "Keep room", style: "cancel" },
+    notify("Request refund?", `Available within ${hours}h before attending a class.`, [
+      { text: "Cancel", style: "cancel" },
       {
-        text: "Refund me",
+        text: "Refund",
         style: "destructive",
         onPress: async () => {
           try {
             await rpc("room_request_refund", { p_room: room.id });
-            toast.success("Refunded", "The money is back in your wallet.");
+            toast.success("Refunded to wallet");
             await load();
           } catch (e) {
             toast.error("Couldn't refund", errorText(e));
@@ -175,32 +184,41 @@ export default function RoomScreen() {
     try {
       await rpc("set_room_auto_renew", { p_room: room.id, p_on: on });
       setRoom({ ...room, me: { ...room.me, auto_renew: on } });
-      if (!on && room.me.period_end) toast.success("Renewal stopped", `You keep access until ${formatWhen(room.me.period_end)}.`);
+      if (!on && room.me.period_end) toast.success("Renewal stopped", `Access until ${formatWhen(room.me.period_end)}.`);
     } catch (e) {
-      toast.error("Couldn't change that", errorText(e));
+      toast.error("Couldn't update", errorText(e));
     }
   }
 
   async function joinLive() {
     if (!live) return;
     try {
-      const r = await rpc<{ join_url: string }>("join_room_session", { p_session: live.id });
-      await Linking.openURL(r.join_url);
+      const r = await rpc<{ room_name: string; mode: string; title: string }>("join_room_session", { p_session: live.id });
+      router.push({
+        pathname: "/live/[room]",
+        params: {
+          room: r.room_name,
+          mode: r.mode === "voice" ? "voice" : "video",
+          title: r.title || live.title,
+        },
+      });
     } catch (e) {
-      toast.error("Couldn't join the class", errorText(e));
+      toast.error("Couldn't join class", errorText(e));
     }
   }
 
   async function shareRoom() {
     if (!room) return;
-    await Share.share({ message: `Join "${room.title}" on CampusOS\n${WEB_URL}/r/${room.slug}${room.invite_code ? `\nInvite code: ${room.invite_code}` : ""}` });
+    await Share.share({
+      message: `Join "${room.title}" on CampusOS\n${WEB_URL}/r/${room.slug}${room.invite_code ? `\nCode: ${room.invite_code}` : ""}`,
+    });
   }
 
   if (loading) return <PageShell title="Room" loading>{null}</PageShell>;
   if (error || !room) {
     return (
       <PageShell title="Room">
-        <Notice tone="danger">{error ?? "This room is not available."}</Notice>
+        <Notice tone="danger">{error ?? "Room not available."}</Notice>
       </PageShell>
     );
   }
@@ -224,7 +242,7 @@ export default function RoomScreen() {
 
   const footer = member ? (
     <View style={{ gap: 10 }}>
-      {live ? <Button title={`Join live class: ${live.title}`} onPress={joinLive} /> : null}
+      {live ? <Button title={`Join live: ${live.title}`} onPress={joinLive} /> : null}
       {room.conversation_id ? (
         <Button
           title="Open room chat"
@@ -237,25 +255,25 @@ export default function RoomScreen() {
     <View style={{ gap: 8 }}>
       {room.me.offer_until || (!room.full && room.status === "published") ? (
         <>
-          {room.me.offer_until ? <Notice tone="success">A seat is yours until {formatWhen(room.me.offer_until)}. Join before then to keep it.</Notice> : null}
+          {room.me.offer_until ? <Notice tone="success">Seat held until {formatWhen(room.me.offer_until)}.</Notice> : null}
           <Button title={room.billing === "free" ? "Join room" : `Join · ${naira(room.price)}/month`} loading={busy} onPress={join} />
         </>
       ) : (
         <Button
-          title={`You are on the waitlist${room.me.waitlist_position ? ` · number ${room.me.waitlist_position}` : ""}`}
+          title={`On waitlist${room.me.waitlist_position ? ` · #${room.me.waitlist_position}` : ""}`}
           variant="secondary"
           disabled
         />
       )}
-      <Button title="Leave the waitlist" variant="ghost" compact onPress={leave} />
+      <Button title="Leave waitlist" variant="ghost" compact onPress={leave} />
     </View>
   ) : room.problem ? (
     <Notice tone="warn">{room.problem}</Notice>
   ) : room.status !== "published" ? (
-    <Notice tone="warn">This room is not taking new members right now.</Notice>
+    <Notice tone="warn">Room is not open for new members.</Notice>
   ) : (
     <Button
-      title={room.full ? "Join the waitlist" : room.billing === "free" ? "Join room" : `Join · ${naira(room.price)}/month`}
+      title={room.full ? "Join waitlist" : room.billing === "free" ? "Join room" : `Join · ${naira(room.price)}/month`}
       loading={busy}
       onPress={join}
     />
@@ -266,7 +284,11 @@ export default function RoomScreen() {
   return (
     <PageShell title={room.title} onRefresh={load} footer={footer}>
       <View style={[styles.cover, { backgroundColor: colors.soft }]}>
-        {room.cover_url ? <Image source={{ uri: room.cover_url }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : <Ionicons name="school-outline" size={48} color={colors.accent} />}
+        {room.cover_url ? (
+          <Image source={{ uri: room.cover_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        ) : (
+          <Ionicons name="school-outline" size={48} color={colors.accent} />
+        )}
       </View>
 
       <View style={{ gap: 8 }}>
@@ -298,7 +320,7 @@ export default function RoomScreen() {
         </View>
       </View>
 
-      <ScrollChips options={tabs} value={tab} onChange={setTab} />
+      <Select label="Section" value={tab} options={tabs} onChange={setTab} />
 
       {tab === "about" ? (
         <View style={{ gap: 12 }}>
@@ -312,7 +334,7 @@ export default function RoomScreen() {
             </View>
           ) : null}
           <Panel>
-            <AppText weight="700">Who can join</AppText>
+            <AppText weight="700">Audience</AppText>
             <AppText size={14}>
               {AUDIENCE[room.audience_type] ?? "Everyone"}
               {room.level ? ` · ${room.level} level` : ""}
@@ -320,62 +342,56 @@ export default function RoomScreen() {
           </Panel>
           {room.rules ? (
             <Panel>
-              <AppText weight="700">Room rules</AppText>
+              <AppText weight="700">Rules</AppText>
               <AppText size={14}>{room.rules}</AppText>
-            </Panel>
-          ) : null}
-          {room.schedule.length ? (
-            <Panel>
-              <AppText weight="700">Classes</AppText>
-              <AppText size={14}>{room.schedule.length} scheduled slot{room.schedule.length === 1 ? "" : "s"} per week. See the Classes tab.</AppText>
             </Panel>
           ) : null}
 
           {member ? (
             <>
               <Panel>
-                <AppText weight="700">Your membership</AppText>
+                <AppText weight="700">Membership</AppText>
                 {room.status === "paused" ? (
-                  <Notice tone="warn">The tutor has paused this room for now. Your access and chat are safe.</Notice>
+                  <Notice tone="warn">Room paused by tutor.</Notice>
                 ) : room.status === "closed" ? (
-                  <Notice tone="warn">This room has closed. You will not be charged again.</Notice>
+                  <Notice tone="warn">Room closed.</Notice>
                 ) : null}
                 {room.billing === "monthly" && room.me.period_end ? (
                   <>
                     <AppText size={14}>
                       {room.me.sub_status === "past_due"
-                        ? `Your renewal failed. Add ${naira(room.price)} to your wallet to keep your seat.`
-                        : room.me.auto_renew
-                          ? `Paid until ${formatWhen(room.me.period_end)}`
-                          : `Paid until ${formatWhen(room.me.period_end)}. Your access ends then.`}
+                        ? `Renewal failed · top up ${naira(room.price)}`
+                        : `Paid until ${formatWhen(room.me.period_end)}`}
                     </AppText>
                     {room.me.sub_status === "past_due" ? (
                       <Button title="Top up wallet" variant="secondary" compact onPress={() => router.push("/wallet" as never)} />
                     ) : null}
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
                       <AppText size={14} style={{ flex: 1 }}>
-                        Renew automatically from my wallet
+                        Auto-renew
                       </AppText>
                       <Switch value={!!room.me.auto_renew} onValueChange={setAutoRenew} trackColor={{ true: colors.accent }} />
                     </View>
                   </>
                 ) : (
-                  <AppText size={14}>You are in this room.</AppText>
+                  <AppText size={14}>Active member</AppText>
                 )}
-                {room.me.can_refund ? <Button title="Ask for a refund" variant="secondary" compact onPress={refund} /> : null}
+                {room.me.can_refund ? <Button title="Request refund" variant="secondary" compact onPress={refund} /> : null}
               </Panel>
               <View style={{ flexDirection: "row", gap: 10 }}>
-                <Button title="Share room" variant="secondary" compact onPress={shareRoom} style={{ flex: 1 }} />
-                {room.me.status === "active" && room.me.role !== "owner" ? <Button title="Leave room" variant="danger" compact onPress={leave} style={{ flex: 1 }} /> : null}
+                <Button title="Share" variant="secondary" compact onPress={shareRoom} style={{ flex: 1 }} />
+                {room.me.status === "active" && room.me.role !== "owner" ? (
+                  <Button title="Leave" variant="danger" compact onPress={leave} style={{ flex: 1 }} />
+                ) : null}
               </View>
               {room.invite_code ? (
                 <AppText muted size={12} style={{ textAlign: "center" }}>
-                  Invite code: {room.invite_code}
+                  Code: {room.invite_code}
                 </AppText>
               ) : null}
               <Pressable onPress={() => router.push("/study/notes" as never)}>
                 <AppText size={13} style={{ color: colors.accent, textAlign: "center" }}>
-                  Turn room files into flashcards and practice questions
+                  Open AI study notes →
                 </AppText>
               </Pressable>
             </>
@@ -397,4 +413,3 @@ export default function RoomScreen() {
 const styles = StyleSheet.create({
   cover: { height: 160, borderRadius: radii.md, overflow: "hidden", alignItems: "center", justifyContent: "center" },
 });
-

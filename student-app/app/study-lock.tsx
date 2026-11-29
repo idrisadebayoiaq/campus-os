@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { AppText, Button, Input } from "@/src/components/ui";
-import { Group, ListRow, PageShell, ScrollChips, Section } from "@/src/components/page";
+import { Group, ListRow, PageShell, Section } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
 import { scheduleLocal } from "@/src/lib/push";
@@ -15,12 +16,15 @@ import { radii } from "@/src/theme/tokens";
 type Past = { id: string; label: string | null; minutes: number; started_at: string; ends_at: string };
 
 const PRESETS = [
+  { value: "15", label: "15m" },
   { value: "30", label: "30m" },
+  { value: "45", label: "45m" },
   { value: "60", label: "1h" },
   { value: "90", label: "1h 30m" },
   { value: "120", label: "2h" },
   { value: "180", label: "3h" },
   { value: "240", label: "4h" },
+  { value: "360", label: "6h" },
 ];
 
 const LOCKED: { icon: keyof typeof Ionicons.glyphMap; label: string }[] = [
@@ -139,7 +143,13 @@ export default function StudyLockScreen() {
         </View>
       </View>
 
-      <ScrollChips options={PRESETS} value={String(minutes)} onChange={(v) => setMinutes(Number(v))} />
+      <Select
+        label="Preset duration"
+        value={PRESETS.some((p) => Number(p.value) === minutes) ? String(minutes) : null}
+        placeholder={formatMinutes(minutes)}
+        options={PRESETS}
+        onChange={(v) => setMinutes(Number(v))}
+      />
 
       <Input value={label} onChangeText={setLabel} maxLength={60} placeholder="What are you studying? (optional)" />
 

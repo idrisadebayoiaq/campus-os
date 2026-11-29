@@ -15,8 +15,8 @@ export type RequestRow = {
   student_id: string;
   provider_note: string | null;
   property_units:
-    | { title: string; properties: { id: string; title: string; business_id: string } | { id: string; title: string; business_id: string }[] }
-    | { title: string; properties: { id: string; title: string; business_id: string } | { id: string; title: string; business_id: string }[] }[]
+    | { title: string; rent_base?: number | null; rent_period?: string | null; properties: { id: string; title: string; business_id: string } | { id: string; title: string; business_id: string }[] }
+    | { title: string; rent_base?: number | null; rent_period?: string | null; properties: { id: string; title: string; business_id: string } | { id: string; title: string; business_id: string }[] }[]
     | null;
 };
 
@@ -34,6 +34,8 @@ const PERIODS = [
   { value: "year", label: "per year" },
   { value: "session", label: "per session" },
   { value: "semester", label: "per semester" },
+  { value: "term", label: "per term" },
+  { value: "quarter", label: "per quarter" },
   { value: "month", label: "per month" },
 ];
 
@@ -87,6 +89,14 @@ export function InspectionBoard({
   const [moving, setMoving] = useState<string | null>(null);
   const [slotId, setSlotId] = useState("");
   const [note, setNote] = useState<Record<string, string>>({});
+  const [filter, setFilter] = useState("all");
+
+  const filtered = requests.filter((r) => {
+    if (filter === "action") return ["requested", "accepted", "rescheduled"].includes(r.status);
+    if (filter === "completed") return r.status === "completed";
+    if (filter === "closed") return ["declined", "cancelled", "no_show"].includes(r.status);
+    return true;
+  });
 
   async function updateStatus(id: string, status: string) {
     setError(null);
@@ -149,8 +159,24 @@ export function InspectionBoard({
   return (
     <div className="space-y-3">
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      <div>
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          aria-label="Filter viewing requests"
+          className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+        >
+          <option value="all">All requests ({requests.length})</option>
+          <option value="action">Needs action</option>
+          <option value="completed">Completed</option>
+          <option value="closed">Declined / Cancelled</option>
+        </select>
+      </div>
       <div className="divide-y divide-border rounded-md border border-border">
-        {requests.map((req) => {
+        {!filtered.length ? (
+          <p className="px-4 py-8 text-center text-sm text-muted">No matching viewing requests.</p>
+        ) : null}
+        {filtered.map((req) => {
           const unit = Array.isArray(req.property_units) ? req.property_units[0] : req.property_units;
           const property = Array.isArray(unit?.properties) ? unit?.properties[0] : unit?.properties;
           const student = students[req.student_id];
@@ -179,7 +205,11 @@ export function InspectionBoard({
                 (() => {
                   const mineOffers = offers.filter((o) => o.inspection_id === req.id);
                   const current = mineOffers[0];
-                  const f = offerForm[req.id] ?? { amount: "", period: "year", start: "" };
+                  const f = offerForm[req.id] ?? {
+                    amount: unit?.rent_base != null ? String(unit.rent_base) : "",
+                    period: unit?.rent_period || "year",
+                    start: "",
+                  };
                   const set = (patch: Partial<typeof f>) => setOfferForm((s) => ({ ...s, [req.id]: { ...f, ...patch } }));
                   return (
                     <div className="space-y-2 rounded-md border border-border p-3">
@@ -201,9 +231,7 @@ export function InspectionBoard({
                       ) : null}
                       {!current || ["declined", "cancelled", "refunded"].includes(current.status) ? (
                         <div className="space-y-2">
-                          <p className="text-muted">
-                            Send the student an offer for this room. They pay from their wallet and move in. The platform percentage is taken off and the rest goes to your balance.
-                          </p>
+                          <p className="text-muted">Send an offer for this room:</p>
                           <div className="flex flex-wrap items-center gap-2">
                             <input
                               value={f.amount}

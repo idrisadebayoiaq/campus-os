@@ -86,7 +86,7 @@ export default async function SchoolStudentsPage({
       <div className="space-y-6 py-10">
         <PageHeader
           title="Students"
-          description={`Everyone who signed up with ${(inst as { name?: string } | null)?.name || "your school"}. Appoint student leaders from here.`}
+          description={(inst as { name?: string } | null)?.name || "Your school"}
         />
 
         <form className="flex flex-wrap items-end gap-2" action="/school/students">

@@ -47,7 +47,7 @@ export function DealsManager({
   const [error, setError] = useState<string | null>(null);
   const now = Date.now();
 
-  async function add(form: FormData) {
+  async function add(formEl: HTMLFormElement, form: FormData) {
     const supabase = createClient();
     const ends = new Date(String(form.get("ends_at")));
     const base = {
@@ -73,6 +73,7 @@ export function DealsManager({
           };
     const { error: err } = await supabase.from("promotions").insert(row);
     setError(err ? (err.message.includes("promotions_code_unique") ? "That code is already in use." : err.message) : null);
+    if (!err) formEl.reset();
     router.refresh();
   }
 
@@ -135,7 +136,7 @@ export function DealsManager({
         </div>
       ) : (
         <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted">
-          No deals yet. A special pins a dish at a lower price on your menu; a code gives a discount at checkout.
+          No deals yet.
         </p>
       )}
 
@@ -143,27 +144,20 @@ export function DealsManager({
         className="grid gap-3 rounded-2xl border border-border p-4 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
-          const form = new FormData(e.currentTarget);
-          void add(form);
+          const formEl = e.currentTarget;
+          const form = new FormData(formEl);
+          void add(formEl, form);
         }}
       >
-        <div className="flex gap-2 sm:col-span-2">
-          {(
-            [
-              ["special", "Today's special"],
-              ["discount_code", "Discount code"],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setKind(k)}
-              className={`rounded-full px-4 py-1.5 text-sm font-medium ${kind === k ? "bg-accent text-on-accent" : "border border-border"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as "special" | "discount_code")}
+          aria-label="Deal type"
+          className="h-11 rounded-2xl border border-border bg-bg px-3 text-sm sm:col-span-2"
+        >
+          <option value="special">Today&apos;s special</option>
+          <option value="discount_code">Discount code</option>
+        </select>
         <Input name="title" placeholder={kind === "special" ? "e.g. Friday jollof deal" : "e.g. Freshers welcome"} required className="sm:col-span-2" />
         {kind === "special" ? (
           <>

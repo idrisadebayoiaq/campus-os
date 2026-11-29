@@ -67,7 +67,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Reviews & reports"
-          description={avg ? `Average ${avg} from ${reviews.length} verified reviews.` : "Verified reviews from students who ordered, viewed, enquired or rented from you."}
+          description={avg ? `Average ★ ${avg} (${reviews.length} reviews).` : "Student reviews and reports."}
         />
         <div className="flex gap-2">
           <Link href="/reviews" className={tabClass(!showReports)}>

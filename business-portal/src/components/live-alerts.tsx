@@ -29,7 +29,7 @@ function beep() {
   }
 }
 
-/** Live alerts for new orders, enquiries, viewings and more: toast, sound and browser notification. */
+/** Live alerts for business/portal notifications: toast, sound and browser notification. */
 export function LiveAlerts({ userId }: { userId: string }) {
   const router = useRouter();
   const [alerts, setAlerts] = useState<Alert[]>([]);
@@ -54,7 +54,14 @@ export function LiveAlerts({ userId }: { userId: string }) {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` },
         (payload) => {
-          const row = payload.new as { id: string; title: string; body: string | null; link: string | null };
+          const row = payload.new as {
+            id: string;
+            title: string;
+            body: string | null;
+            link: string | null;
+            app_audience?: string | null;
+          };
+          if (row.app_audience && row.app_audience !== "business" && row.app_audience !== "all") return;
           setAlerts((a) => [...a.slice(-3), { id: row.id, title: row.title, body: row.body, link: row.link }]);
           setTimeout(() => dismiss(row.id), 9000);
           if (!mutedRef.current) beep();
@@ -108,7 +115,7 @@ export function LiveAlerts({ userId }: { userId: string }) {
                 className="min-w-0 text-left"
                 onClick={() => {
                   dismiss(a.id);
-                  if (a.link) router.push(a.link);
+                  if (a.link && a.link.startsWith("/")) router.push(a.link);
                 }}
               >
                 <p className="font-semibold">{a.title}</p>

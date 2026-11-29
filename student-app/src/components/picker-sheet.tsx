@@ -40,9 +40,11 @@ export function DropdownField({
   const colors = useTheme();
   return (
     <View style={{ gap: 6 }}>
-      <AppText size={13} weight="600">
-        {label}
-      </AppText>
+      {label ? (
+        <AppText size={13} weight="600">
+          {label}
+        </AppText>
+      ) : null}
       <Pressable
         onPress={onPress}
         disabled={disabled}
@@ -185,7 +187,104 @@ export function PickerSheet({
   );
 }
 
+export type SelectOption<T extends string = string> = { value: T; label: string; sub?: string };
+
+/**
+ * A dropdown: shows the current choice and opens a sheet to pick another.
+ * `compact` renders a small pill for filter bars (e.g. "Category ▾").
+ */
+export function Select<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = "Choose",
+  title,
+  compact,
+  searchable,
+  disabled,
+}: {
+  label?: string;
+  value: T | null | undefined;
+  options: SelectOption<T>[];
+  onChange: (value: T) => void;
+  placeholder?: string;
+  title?: string;
+  compact?: boolean;
+  /** Defaults to on for long lists (more than 8 choices). */
+  searchable?: boolean;
+  disabled?: boolean;
+}) {
+  const colors = useTheme();
+  const [open, setOpen] = useState(false);
+  const current = options.find((o) => o.value === value);
+  const sheet = (
+    <PickerSheet
+      visible={open}
+      title={title ?? label ?? placeholder}
+      items={options.map((o) => ({ id: o.value, label: o.label, sub: o.sub }))}
+      selectedId={value ?? null}
+      searchable={searchable ?? options.length > 8}
+      onSelect={(item) => {
+        setOpen(false);
+        onChange(item.id as T);
+      }}
+      onClose={() => setOpen(false)}
+    />
+  );
+
+  if (compact) {
+    return (
+      <>
+        <Pressable
+          onPress={() => setOpen(true)}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel={`${label ?? placeholder}: ${current?.label ?? placeholder}`}
+          style={[
+            styles.pill,
+            {
+              backgroundColor: current ? colors.accentSoft : colors.surface,
+              borderColor: current ? colors.accent : colors.border,
+              opacity: disabled ? 0.55 : 1,
+            },
+          ]}
+        >
+          <AppText size={13} weight="600" numberOfLines={1}>
+            {current?.label ?? label ?? placeholder}
+          </AppText>
+          <Ionicons name="chevron-down" size={14} color={colors.fg} />
+        </Pressable>
+        {sheet}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <DropdownField
+        label={label ?? ""}
+        value={current?.label}
+        placeholder={placeholder}
+        onPress={() => setOpen(true)}
+        disabled={disabled}
+      />
+      {sheet}
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    alignSelf: "flex-start",
+  },
   field: {
     flexDirection: "row",
     alignItems: "center",

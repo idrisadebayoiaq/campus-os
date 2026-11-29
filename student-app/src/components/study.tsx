@@ -12,10 +12,10 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Select } from "@/src/components/picker-sheet";
 import {
   AppText,
   Button,
-  Chip,
   Field,
   Input,
   Screen,
@@ -337,16 +337,14 @@ export function AddForm({
       {fields.map((f) => (
         <Field key={f.key} label={f.required ? `${f.label} *` : f.label}>
           {f.type === "select" ? (
-            <View style={styles.wrap}>
-              {f.options?.map((o) => (
-                <Chip
-                  key={String(o.value)}
-                  label={o.label}
-                  active={values[f.key] === String(o.value)}
-                  onPress={() => setValues((v) => ({ ...v, [f.key]: String(o.value) }))}
-                />
-              ))}
-            </View>
+            <Select
+              value={values[f.key] || null}
+              options={(f.options ?? []).map((o) => ({ value: String(o.value), label: o.label }))}
+              onChange={(val) => setValues((v) => ({ ...v, [f.key]: val }))}
+              placeholder={f.placeholder || `Choose ${f.label.toLowerCase()}`}
+              title={f.label}
+              searchable={(f.options?.length ?? 0) > 8}
+            />
           ) : f.type === "date" || f.type === "datetime" || f.type === "time" ? (
             <DateTimeField
               mode={f.type}

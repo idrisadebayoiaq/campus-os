@@ -130,10 +130,6 @@ export function AppointOfficeButton({
           <Input name="term_ends_on" type="date" />
         </Field>
       </div>
-      <p className="text-xs text-muted">
-        They get a notification and must accept before the badge shows. They can post up to 3 announcements a day to
-        the students their office covers.
-      </p>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       <div className="flex gap-2">
         <Button type="submit" disabled={busy || title.trim().length < 2}>

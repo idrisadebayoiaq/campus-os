@@ -11,6 +11,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText } from "@/src/components/ui";
+import { PickerSheet } from "@/src/components/picker-sheet";
 import { useAuth } from "@/src/lib/auth";
 import { useTenancy } from "@/src/lib/tenancy";
 import {
@@ -44,6 +45,7 @@ export default function SettingsScreen() {
   const { hasActiveHome } = useTenancy();
   const { preference, setPreference } = useThemeControls();
   const [signingOut, setSigningOut] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
 
   const themeLabel =
     preference === "system"
@@ -51,12 +53,6 @@ export default function SettingsScreen() {
       : preference === "dark"
         ? "Dark"
         : "Light";
-
-  function cycleTheme() {
-    const order: ThemePreference[] = ["system", "light", "dark"];
-    const next = order[(order.indexOf(preference) + 1) % order.length];
-    setPreference(next);
-  }
 
   const groups: SettingsGroup[] = [
     {
@@ -144,7 +140,7 @@ export default function SettingsScreen() {
           title: "Theme",
           icon: "contrast-outline",
           status: themeLabel,
-          onPress: cycleTheme,
+          onPress: () => setThemeOpen(true),
         },
       ],
     },
@@ -294,6 +290,22 @@ export default function SettingsScreen() {
           </AppText>
         </Pressable>
       </ScrollView>
+      <PickerSheet
+        visible={themeOpen}
+        title="Theme"
+        searchable={false}
+        items={[
+          { id: "system", label: "System" },
+          { id: "light", label: "Light" },
+          { id: "dark", label: "Dark" },
+        ]}
+        selectedId={preference}
+        onSelect={(item) => {
+          setPreference(item.id as ThemePreference);
+          setThemeOpen(false);
+        }}
+        onClose={() => setThemeOpen(false)}
+      />
     </View>
   );
 }

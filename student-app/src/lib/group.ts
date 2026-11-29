@@ -30,6 +30,78 @@ export type ChatInfo = {
 
 export type CommonGroup = { id: string; name: string; avatar_url: string | null; members: number };
 
+export type SpaceSession = { id: string; title: string | null; mode: "voice" | "video"; at: string; status: "scheduled" | "live" };
+
+export type ClassRole = "lecturer" | "co_lecturer" | "ta" | "class_rep" | "assistant_rep" | "student";
+
+export type ClassSpace = {
+  type: "class";
+  id: string;
+  course_code: string;
+  course_title: string | null;
+  level: string | null;
+  semester: string | null;
+  academic_session: string | null;
+  department: string | null;
+  school: string | null;
+  is_active: boolean;
+  join_code: string | null;
+  my_role: ClassRole;
+  enrolled: number;
+  team: { user_id: string; role: ClassRole; name: string; avatar_url: string | null }[];
+  timetable: { day: number; start: string; end: string; venue: string | null }[];
+  next_session: SpaceSession | null;
+  counts: { announcements: number; materials: number; assignments_open: number; past_questions: number };
+};
+
+export type RoomSpace = {
+  type: "room";
+  id: string;
+  title: string;
+  summary: string | null;
+  cover_url: string | null;
+  category: string;
+  subject: string | null;
+  level: string | null;
+  format: "live" | "chat_only" | "mixed";
+  billing: "free" | "monthly";
+  price: number;
+  capacity: number | null;
+  status: "draft" | "published" | "paused" | "closed";
+  member_count: number;
+  rating_avg: number;
+  rating_count: number;
+  chat_policy: "all" | "admins";
+  invite_code: string | null;
+  my_role: "owner" | "admin" | "member";
+  tutor: { id: string; name: string; logo_url: string | null; slug: string | null; verified: boolean; tutor_level: string | null } | null;
+  admins: string[];
+  renews_at: string | null;
+  next_session: SpaceSession | null;
+};
+
+export type SpaceInfo = ClassSpace | RoomSpace;
+
+export const loadSpaceInfo = (id: string) => rpc<SpaceInfo | null>("space_info", { p_conversation: id });
+
+export const CLASS_ROLE_LABEL: Record<ClassRole, string> = {
+  lecturer: "Lecturer",
+  co_lecturer: "Co-lecturer",
+  ta: "TA",
+  class_rep: "Class rep",
+  assistant_rep: "Asst. rep",
+  student: "",
+};
+
+export const ROOM_CATEGORY_LABEL: Record<string, string> = {
+  exam_prep: "Exam prep",
+  course: "Course",
+  skill: "Skill",
+  language: "Language",
+  career: "Career",
+  other: "Other",
+};
+
 export const loadChatInfo = (id: string) => rpc<ChatInfo | null>("group_info", { p_conversation: id });
 
 export const groupsInCommon = (userId: string) => rpc<CommonGroup[]>("groups_in_common", { p_user: userId });

@@ -60,7 +60,7 @@ export default async function RequestsPage() {
   return (
     <Container>
       <div className="space-y-8 py-8 sm:py-12">
-        <PageHeader title="Payment requests" description="Ask a student to pay rent, a deposit or a fee. They pay from their CampusOS wallet and the money goes to your balance." />
+        <PageHeader title="Payment requests" description="Request rent, deposits, or service fees." />
         {list.map((b) => (
           <section key={b.id} className="space-y-4 rounded-3xl border border-border p-5 sm:p-7">
             <h2 className="text-lg font-semibold">{b.display_name}</h2>

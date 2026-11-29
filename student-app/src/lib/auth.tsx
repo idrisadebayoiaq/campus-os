@@ -38,11 +38,11 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const beforeSignOut: (() => Promise<void>)[] = [];
+const beforeSignOut = new Set<() => Promise<void>>();
 
 /** Runs while the session is still valid, just before signing out. */
 export function onBeforeSignOut(fn: () => Promise<void>) {
-  beforeSignOut.push(fn);
+  beforeSignOut.add(fn);
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -121,71 +121,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 location_label: profile.location?.label ?? null,
                 location_lat: profile.location?.lat ?? null,
                 location_lng: profile.location?.lng ?? null,
+                marketing_opt_in: marketing,
+                terms_accepted: true,
+                consent_version: CONSENT_VERSION,
               },
             },
           });
           if (error) return { error: error.message };
-          if (data.user) {
-            // Best-effort profile rows — never block signup on these.
-            const uid = data.user.id;
-            const now = new Date().toISOString();
-            const writes = [
-              () =>
-                supabase.from("profiles").upsert({
-                  id: uid,
-                  full_name: fullName,
-                  first_name: firstName,
-                  last_name: lastName,
-                  preferred_name: preferredName,
-                }),
-              () => supabase.from("student_profiles").upsert({ user_id: uid }),
-              () =>
-                supabase
-                  .from("student_preferences")
-                  .upsert({ user_id: uid, interests: [] }),
-              () =>
-                supabase.from("notification_preferences").upsert({
-                  user_id: uid,
-                  academic_reminders: true,
-                  lecture_alerts: true,
-                  examination_alerts: true,
-                  housing_alerts: true,
-                  food_order_updates: true,
-                  marketing_email: marketing,
-                  updated_at: now,
-                }),
-              () =>
-                supabase.from("user_consents").insert(
-                  [
-                    { purpose: "terms_of_service", granted: true },
-                    { purpose: "privacy_notice", granted: true },
-                    ...(marketing ? [{ purpose: "marketing", granted: true }] : []),
-                  ].map((c) => ({
-                    user_id: uid,
-                    version: CONSENT_VERSION,
-                    ...c,
-                  })),
-                ),
-              () =>
-                supabase.from("onboarding_progress").upsert({
-                  user_id: uid,
-                  current_step: "status",
-                  setup_tasks: [
-                    "add_courses",
-                    "add_timetable",
-                    "set_housing_budget",
-                    "set_study_goal",
-                  ],
-                }),
-            ];
-            for (const write of writes) {
-              try {
-                await write();
-              } catch {
-                /* ignore individual write failures */
-              }
-            }
-          }
           return {
             error: null,
             needsConfirm: !data.session,
@@ -197,7 +139,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
       async signOut() {
-        await Promise.all(beforeSignOut.map((fn) => fn().catch(() => undefined)));
+        await Promise.all([...beforeSignOut].map((fn) => fn().catch(() => undefined)));
         try {
           await supabase.auth.signOut();
         } catch {

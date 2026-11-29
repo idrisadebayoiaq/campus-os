@@ -83,7 +83,7 @@ export function RoomDebatesPanel({ roomId, debates, speakers, members }: { roomI
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Pick a motion and two sides. Speakers get timed turns, and everyone else votes at the end.</p>
+        <p className="text-sm text-muted">Timed debate with audience voting.</p>
         <Button onClick={() => setCreating((v) => !v)}>{creating ? "Close" : "New debate"}</Button>
       </div>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
@@ -106,22 +106,23 @@ export function RoomDebatesPanel({ roomId, debates, speakers, members }: { roomI
           </div>
           <div className="space-y-2">
             <p className="text-sm font-medium">Speakers</p>
-            {!members.length ? <p className="text-sm text-muted">Students appear here once they join the room.</p> : null}
+            {!members.length ? <p className="text-sm text-muted">No members yet.</p> : null}
             {members.map((m) => (
               <div key={m.user_id} className="flex items-center justify-between gap-3 rounded-xl bg-surface px-3 py-2 text-sm">
                 <span>{m.name}</span>
-                <div className="flex gap-1">
-                  {(["for", "against"] as const).map((side) => (
-                    <button
-                      key={side}
-                      type="button"
-                      onClick={() => setSides((s) => ({ ...s, [m.user_id]: s[m.user_id] === side ? undefined : side }))}
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${sides[m.user_id] === side ? "bg-accent text-on-accent" : "border border-border"}`}
-                    >
-                      {side === "for" ? "For" : "Against"}
-                    </button>
-                  ))}
-                </div>
+                <select
+                  value={sides[m.user_id] ?? ""}
+                  onChange={(e) => {
+                    const val = e.target.value as "" | "for" | "against";
+                    setSides((s) => ({ ...s, [m.user_id]: val || undefined }));
+                  }}
+                  aria-label={`Role for ${m.name}`}
+                  className="h-9 rounded-xl border border-border bg-bg px-3 text-xs font-medium"
+                >
+                  <option value="">Audience</option>
+                  <option value="for">For</option>
+                  <option value="against">Against</option>
+                </select>
               </div>
             ))}
           </div>

@@ -45,7 +45,7 @@ export default async function MenuPage() {
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Menu"
-          description="Switch dishes in or out of stock, change prices, and add sizes or extras. Changes show in the student app straight away."
+          description="Manage stock, prices, and dish options."
         />
         <div className="flex flex-wrap gap-3">
           {ready[0] ? <ButtonLink href={`/listings/food/new?business=${ready[0].id}`}>Add menu item</ButtonLink> : null}

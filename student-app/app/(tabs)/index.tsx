@@ -55,35 +55,13 @@ type QuickAction = {
   href: Href;
 };
 
-/** Large 4-up shortcuts under the hero cards (OPay-style). */
 const PRIMARY_ACTIONS: QuickAction[] = [
-  {
-    key: "assignments",
-    title: "Assignments",
-    icon: "checkbox-outline",
-    href: "/study/assignments",
-  },
-  {
-    key: "classes",
-    title: "Classes",
-    icon: "school-outline",
-    href: "/study/classes",
-  },
-  {
-    key: "courses",
-    title: "Courses",
-    icon: "book-outline",
-    href: "/study/courses",
-  },
-  {
-    key: "cgpa",
-    title: "CGPA",
-    icon: "stats-chart-outline",
-    href: "/study/cgpa",
-  },
+  { key: "assignments", title: "Tasks", icon: "checkbox-outline", href: "/study/assignments" },
+  { key: "classes", title: "Classes", icon: "school-outline", href: "/study/classes" },
+  { key: "courses", title: "Courses", icon: "book-outline", href: "/study/courses" },
+  { key: "cgpa", title: "CGPA", icon: "stats-chart-outline", href: "/study/cgpa" },
 ];
 
-/** Smaller utility grid — exclude calendar/timetable (hero) and primary actions. */
 const UTILITY_EXCLUDE = new Set([
   "calendar",
   "timetable",
@@ -102,30 +80,10 @@ const UTILITY_ACTIONS: QuickAction[] = [
     icon: t.icon,
     href: `/study/${t.href}` as Href,
   })),
-  {
-    key: "housing",
-    title: "Housing",
-    icon: "home-outline",
-    href: "/(tabs)/housing",
-  },
-  {
-    key: "market",
-    title: "Market",
-    icon: "storefront-outline",
-    href: "/(tabs)/marketplace",
-  },
-  {
-    key: "inbox",
-    title: "Chat",
-    icon: "chatbubbles-outline",
-    href: "/(tabs)/inbox",
-  },
-  {
-    key: "more",
-    title: "More",
-    icon: "grid-outline",
-    href: "/(tabs)/study",
-  },
+  { key: "housing", title: "Housing", icon: "home-outline", href: "/(tabs)/housing" },
+  { key: "market", title: "Market", icon: "storefront-outline", href: "/(tabs)/marketplace" },
+  { key: "inbox", title: "Chat", icon: "chatbubbles-outline", href: "/(tabs)/inbox" },
+  { key: "more", title: "Study", icon: "grid-outline", href: "/(tabs)/study" },
 ];
 
 function dayLabel(dayOffset: number, dayOfWeek: number) {
@@ -153,6 +111,7 @@ function StudentHome() {
   const { user } = useAuth();
   const colors = useTheme();
   const [name, setName] = useState("Student");
+  const [campusLabel, setCampusLabel] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [timetable, setTimetable] = useState<TimetableRow[]>([]);
@@ -172,6 +131,7 @@ function StudentHome() {
       void (async () => {
         const campus = await getStudentCampus(supabase, user.id);
         if (!campus) return;
+        setCampusLabel(campus.institutionName || campus.campusName);
         const { data } = await supabase
           .from("promotions")
           .select(
@@ -204,6 +164,7 @@ function StudentHome() {
         .from("notifications")
         .select("id", { count: "exact", head: true })
         .eq("user_id", user.id)
+        .in("app_audience", ["student", "all"])
         .eq("is_read", false)
         .then(({ count }) => setUnreadNotifications(count ?? 0));
     }, [user]),
@@ -211,28 +172,15 @@ function StudentHome() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [
-      { data: profile },
-      ttRes,
-      gradesRes,
-      coursesRes,
-      tasksRes,
-      calRes,
-    ] = await Promise.all([
+    const [{ data: profile }, ttRes, gradesRes, coursesRes, tasksRes, calRes] = await Promise.all([
       supabase
         .from("profiles")
         .select("preferred_name, first_name, full_name, avatar_url")
         .eq("id", user.id)
         .maybeSingle(),
       supabase.from("timetable_entries").select("*").eq("user_id", user.id),
-      supabase
-        .from("grade_entries")
-        .select("credit_units, grade, grade_point")
-        .eq("user_id", user.id),
-      supabase
-        .from("student_courses")
-        .select("id", { count: "exact", head: true })
-        .eq("user_id", user.id),
+      supabase.from("grade_entries").select("credit_units, grade, grade_point").eq("user_id", user.id),
+      supabase.from("student_courses").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase
         .from("academic_tasks")
         .select("id", { count: "exact", head: true })
@@ -256,20 +204,14 @@ function StudentHome() {
 
     let rows = (ttRes.data as TimetableRow[]) || [];
     if (ttRes.error || !rows.length) {
-      const cached = await getCached<TimetableRow[]>(
-        scopedKey("study:timetable", user.id),
-        [],
-      );
+      const cached = await getCached<TimetableRow[]>(scopedKey("study:timetable", user.id), []);
       if (cached.length) rows = cached;
     }
     setTimetable(rows);
 
     let events = (calRes.data as CalendarEvent[]) || [];
     if (calRes.error || !events.length) {
-      const cached = await getCached<CalendarEvent[]>(
-        scopedKey("study:calendar", user.id),
-        [],
-      );
+      const cached = await getCached<CalendarEvent[]>(scopedKey("study:calendar", user.id), []);
       if (cached.length) events = cached;
     }
     setCalendarEvents(events);
@@ -281,11 +223,7 @@ function StudentHome() {
       setCredits(calc.credits);
     } else {
       const cachedGrades = await getCached<
-        {
-          credit_units: number | null;
-          grade: string;
-          grade_point?: number | null;
-        }[]
+        { credit_units: number | null; grade: string; grade_point?: number | null }[]
       >(scopedKey("study:grades", user.id), []);
       const calc = calcCgpa(cachedGrades);
       setCgpa(calc.cgpa);
@@ -302,19 +240,12 @@ function StudentHome() {
   }, [load]);
 
   const next = useMemo(() => getNextClass(timetable), [timetable]);
-  const nextEvent = useMemo(
-    () => pickNextCalendarEvent(calendarEvents),
-    [calendarEvents],
-  );
-  const hasTimetable = timetable.length > 0;
+  const nextEvent = useMemo(() => pickNextCalendarEvent(calendarEvents), [calendarEvents]);
 
   return (
     <Screen padded={false} tabClearance>
       <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingBottom: TAB_BAR_CLEARANCE + 24 },
-        ]}
+        contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE + 24 }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -327,7 +258,6 @@ function StudentHome() {
           />
         }
       >
-        {/* Header — OPay-style greeting + actions */}
         <View style={styles.header}>
           <Pressable
             onPress={() => router.push("/(tabs)/profile")}
@@ -337,18 +267,20 @@ function StudentHome() {
             <Avatar uri={avatarUrl} label={name} size={40} />
             <View style={{ flex: 1, gap: 1 }}>
               <AppText size={18} weight="700" numberOfLines={1}>
-                Hi, {name.toUpperCase()}
+                Hi, {name}
               </AppText>
-              <AppText muted size={12} numberOfLines={1}>
-                CampusOS Student
-              </AppText>
+              {campusLabel ? (
+                <AppText muted size={12} numberOfLines={1}>
+                  {campusLabel}
+                </AppText>
+              ) : null}
             </View>
           </Pressable>
           <View style={styles.headerActions}>
             <Pressable
               onPress={() => router.push("/support")}
               style={[styles.iconBtn, { backgroundColor: colors.surface }]}
-              accessibilityLabel="Help"
+              accessibilityLabel="Support"
             >
               <Ionicons name="headset-outline" size={18} color={colors.fg} />
             </Pressable>
@@ -356,23 +288,12 @@ function StudentHome() {
               onPress={() => router.push("/notifications")}
               style={[styles.iconBtn, { backgroundColor: colors.surface }]}
               accessibilityLabel={
-                unreadNotifications
-                  ? `Notifications, ${unreadNotifications} unread`
-                  : "Notifications"
+                unreadNotifications ? `Notifications, ${unreadNotifications} unread` : "Notifications"
               }
             >
-              <Ionicons
-                name="notifications-outline"
-                size={18}
-                color={colors.fg}
-              />
+              <Ionicons name="notifications-outline" size={18} color={colors.fg} />
               {unreadNotifications ? (
-                <View
-                  style={[
-                    styles.badge,
-                    { backgroundColor: colors.danger, borderColor: colors.bg },
-                  ]}
-                >
+                <View style={[styles.badge, { backgroundColor: colors.danger, borderColor: colors.bg }]}>
                   <AppText size={10} weight="700" style={{ color: "#fff", lineHeight: 12 }}>
                     {unreadNotifications > 9 ? "9+" : unreadNotifications}
                   </AppText>
@@ -382,182 +303,114 @@ function StudentHome() {
           </View>
         </View>
 
-        {/* 1) Primary card — Calendar */}
         <Pressable
           onPress={() => router.push("/study/calendar")}
           style={[styles.heroCard, { backgroundColor: colors.accent }]}
         >
           <View style={styles.heroTop}>
-            <View
-              style={[
-                styles.heroBadge,
-                { backgroundColor: "rgba(60,49,91,0.14)" },
-              ]}
-            >
+            <View style={[styles.heroBadge, { backgroundColor: "rgba(60,49,91,0.14)" }]}>
               <Ionicons name="calendar" size={14} color={colors.onAccent} />
-              <AppText
-                size={11}
-                weight="700"
-                style={{ color: colors.onAccent }}
-              >
+              <AppText size={11} weight="700" style={{ color: colors.onAccent }}>
                 CALENDAR
               </AppText>
             </View>
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={colors.onAccent}
-            />
-          </View>
-
-          {nextEvent ? (
-            <>
-              <AppText
-                size={22}
-                weight="700"
-                style={{ color: colors.onAccent }}
-                numberOfLines={2}
-              >
-                {nextEvent.title}
-              </AppText>
-              <AppText
-                size={13}
-                style={{ color: colors.onAccent, opacity: 0.85 }}
-              >
-                {formatDate(nextEvent.starts_at)}
-                {nextEvent.ends_at
-                  ? ` → ${formatDate(nextEvent.ends_at)}`
-                  : ""}
-              </AppText>
-            </>
-          ) : (
-            <>
-              <AppText
-                size={22}
-                weight="700"
-                style={{ color: colors.onAccent }}
-              >
-                Academic calendar
-              </AppText>
-              <AppText
-                size={13}
-                style={{ color: colors.onAccent, opacity: 0.85 }}
-              >
-                Add semester dates, deadlines and breaks
-              </AppText>
-            </>
-          )}
-
-          <View style={styles.heroFooter}>
-            <AppText
-              size={12}
-              weight="600"
-              style={{ color: colors.onAccent, opacity: 0.9 }}
-            >
-              {assignmentCount
-                ? `${assignmentCount} open assignment${assignmentCount === 1 ? "" : "s"}`
-                : "Tap to view or set up"}
-            </AppText>
-            <View
-              style={[
-                styles.heroPlus,
-                { backgroundColor: colors.onAccent },
-              ]}
-            >
-              <Ionicons name="add" size={18} color={colors.accent} />
+            <View style={styles.heroRight}>
+              {assignmentCount > 0 ? (
+                <View style={[styles.heroBadge, { backgroundColor: "rgba(60,49,91,0.14)" }]}>
+                  <AppText size={11} weight="700" style={{ color: colors.onAccent }}>
+                    {assignmentCount} due
+                  </AppText>
+                </View>
+              ) : null}
+              <Ionicons name="chevron-forward" size={18} color={colors.onAccent} />
             </View>
           </View>
+
+          <AppText size={20} weight="700" style={{ color: colors.onAccent }} numberOfLines={2}>
+            {nextEvent ? nextEvent.title : "Academic calendar"}
+          </AppText>
+          <AppText size={13} style={{ color: colors.onAccent, opacity: 0.85 }} numberOfLines={1}>
+            {nextEvent
+              ? `${formatDate(nextEvent.starts_at)}${nextEvent.ends_at ? ` – ${formatDate(nextEvent.ends_at)}` : ""}`
+              : "Tap to add dates"}
+          </AppText>
         </Pressable>
 
-        {/* Small wallet card — balance only, opens the wallet */}
-        <Pressable
-          onPress={() => router.push("/wallet")}
-          style={[styles.slimCard, { backgroundColor: colors.surface, minHeight: 56 }]}
-          accessibilityLabel="Open wallet"
-        >
-          <View style={[styles.slimIcon, { backgroundColor: colors.soft }]}>
-            <Ionicons name="wallet-outline" size={18} color={colors.fg} />
-          </View>
-          <View style={{ flex: 1, gap: 1 }}>
-            <AppText muted size={11} weight="600">
-              WALLET BALANCE
-            </AppText>
-            <AppText weight="700" size={18}>
+        <View style={styles.glanceRow}>
+          <Pressable
+            onPress={() => router.push("/wallet")}
+            style={[styles.glanceCard, { backgroundColor: colors.surface }]}
+            accessibilityLabel="Open wallet"
+          >
+            <View style={styles.glanceHead}>
+              <AppText muted size={11} weight="700">
+                WALLET
+              </AppText>
+              <Pressable
+                onPress={toggleBalance}
+                hitSlop={10}
+                accessibilityLabel={balanceHidden ? "Show balance" : "Hide balance"}
+              >
+                <Ionicons
+                  name={balanceHidden ? "eye-off-outline" : "eye-outline"}
+                  size={16}
+                  color={colors.muted}
+                />
+              </Pressable>
+            </View>
+            <AppText weight="700" size={18} numberOfLines={1}>
               {walletBalance == null ? "—" : maskNaira(walletBalance, balanceHidden)}
             </AppText>
-          </View>
-          <Pressable
-            onPress={toggleBalance}
-            hitSlop={10}
-            style={{ padding: 4 }}
-            accessibilityLabel={balanceHidden ? "Show balance" : "Hide balance"}
-          >
-            <Ionicons name={balanceHidden ? "eye-off-outline" : "eye-outline"} size={20} color={colors.muted} />
+            <AppText muted size={12}>
+              Top up & send
+            </AppText>
           </Pressable>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-        </Pressable>
 
-        {/* 2) Slim card — next class from timetable */}
+          <Pressable
+            onPress={() => router.push("/study/cgpa")}
+            style={[styles.glanceCard, { backgroundColor: colors.surface }]}
+            accessibilityLabel="Open CGPA"
+          >
+            <View style={styles.glanceHead}>
+              <AppText muted size={11} weight="700">
+                STANDING
+              </AppText>
+              <Ionicons name="chevron-forward" size={15} color={colors.muted} />
+            </View>
+            <AppText weight="700" size={18} numberOfLines={1}>
+              {cgpa != null ? `${cgpa.toFixed(2)} CGPA` : "— CGPA"}
+            </AppText>
+            <AppText muted size={12} numberOfLines={1}>
+              {credits}u · {courseCount} courses
+            </AppText>
+          </Pressable>
+        </View>
+
         <Pressable
           onPress={() => router.push("/study/timetable")}
           style={[styles.slimCard, { backgroundColor: colors.surface }]}
         >
-          <View
-            style={[styles.slimIcon, { backgroundColor: colors.soft }]}
-          >
+          <View style={[styles.slimIcon, { backgroundColor: colors.accentSoft }]}>
             <Ionicons name="time-outline" size={18} color={colors.fg} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
-            <AppText muted size={11} weight="600">
+            <AppText muted size={11} weight="700">
               NEXT CLASS
             </AppText>
             {next ? (
-              <>
-                <AppText weight="700" size={14} numberOfLines={1}>
-                  {next.row.course_code}
-                  {next.row.course_title
-                    ? ` · ${next.row.course_title}`
-                    : ""}
-                </AppText>
-                <AppText muted size={12} numberOfLines={1}>
-                  {dayLabel(next.dayOffset, next.row.day_of_week)} ·{" "}
-                  {next.row.start_time}
-                  {next.row.end_time ? `–${next.row.end_time}` : ""}
-                  {next.row.venue ? ` · ${next.row.venue}` : ""}
-                </AppText>
-              </>
+              <AppText weight="700" size={14} numberOfLines={1}>
+                {next.row.course_code} · {dayLabel(next.dayOffset, next.row.day_of_week)} {next.row.start_time}
+                {next.row.venue ? ` · ${next.row.venue}` : ""}
+              </AppText>
             ) : (
               <AppText weight="600" size={13}>
-                {hasTimetable
-                  ? "No upcoming class — view full timetable"
-                  : "Set up your timetable"}
+                {timetable.length ? "View timetable" : "Add timetable"}
               </AppText>
             )}
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </Pressable>
 
-        {/* Progress strip — OPay “business / sales” style */}
-        <Pressable
-          onPress={() => router.push("/study/cgpa")}
-          style={[styles.slimCard, { backgroundColor: colors.surface }]}
-        >
-          <View style={{ flex: 1, gap: 2 }}>
-            <AppText muted size={11} weight="600">
-              ACADEMIC STANDING
-            </AppText>
-            <AppText weight="600" size={13}>
-              CGPA {cgpa != null ? cgpa.toFixed(2) : "—"}
-              {" · "}
-              {credits} units · {courseCount} courses
-            </AppText>
-          </View>
-          <AppText muted size={12} weight="600">
-            Details ›
-          </AppText>
-        </Pressable>
-
-        {/* Large 4-column quick actions */}
         <View style={styles.primaryGrid}>
           {PRIMARY_ACTIONS.map((action) => (
             <Pressable
@@ -565,18 +418,10 @@ function StudentHome() {
               onPress={() => router.push(action.href)}
               style={({ pressed }) => [
                 styles.primaryTile,
-                {
-                  backgroundColor: colors.surface,
-                  opacity: pressed ? 0.88 : 1,
-                },
+                { backgroundColor: colors.surface, opacity: pressed ? 0.88 : 1 },
               ]}
             >
-              <View
-                style={[
-                  styles.primaryIcon,
-                  { backgroundColor: colors.accentSoft },
-                ]}
-              >
+              <View style={[styles.primaryIcon, { backgroundColor: colors.accentSoft }]}>
                 <Ionicons name={action.icon} size={22} color={colors.fg} />
               </View>
               <AppText weight="600" size={12} numberOfLines={1}>
@@ -586,23 +431,14 @@ function StudentHome() {
           ))}
         </View>
 
-        {/* Smaller utility icon grid */}
         <View style={styles.utilityGrid}>
           {UTILITY_ACTIONS.map((action) => (
             <Pressable
               key={action.key}
               onPress={() => router.push(action.href)}
-              style={({ pressed }) => [
-                styles.utilityTile,
-                { opacity: pressed ? 0.75 : 1 },
-              ]}
+              style={({ pressed }) => [styles.utilityTile, { opacity: pressed ? 0.75 : 1 }]}
             >
-              <View
-                style={[
-                  styles.utilityIcon,
-                  { backgroundColor: colors.surface },
-                ]}
-              >
+              <View style={[styles.utilityIcon, { backgroundColor: colors.surface }]}>
                 <Ionicons name={action.icon} size={20} color={colors.fg} />
               </View>
               <AppText size={11} weight="500" numberOfLines={1}>
@@ -614,12 +450,18 @@ function StudentHome() {
 
         {deals.length ? (
           <View style={{ gap: 8 }}>
-            <AppText weight="700" size={16} style={{ paddingHorizontal: 20 }}>
+            <AppText weight="700" size={15} style={{ paddingHorizontal: 20 }}>
               Deals near you
             </AppText>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}
+            >
               {deals.map((d) => {
-                const biz = Array.isArray(d.business_profiles) ? d.business_profiles[0] : d.business_profiles;
+                const biz = Array.isArray(d.business_profiles)
+                  ? d.business_profiles[0]
+                  : d.business_profiles;
                 const item = Array.isArray(d.menu_items) ? d.menu_items[0] : d.menu_items;
                 return (
                   <Pressable
@@ -627,9 +469,6 @@ function StudentHome() {
                     onPress={() => router.push(`/explore/business/${d.business_id}`)}
                     style={[styles.dealCard, { backgroundColor: colors.surface }]}
                   >
-                    <AppText size={11} weight="700" muted>
-                      TODAY'S SPECIAL
-                    </AppText>
                     <AppText weight="700" size={14} numberOfLines={1}>
                       {item?.name ?? d.title}
                     </AppText>
@@ -639,11 +478,9 @@ function StudentHome() {
                     <AppText weight="700" size={14}>
                       {formatNaira(Number(d.special_price ?? 0))}
                       {item ? (
-                        <AppText size={12} muted>
+                        <AppText size={12} muted style={{ textDecorationLine: "line-through" }}>
                           {"  "}
-                          <AppText size={12} muted style={{ textDecorationLine: "line-through" }}>
-                            {formatNaira(Number(item.price))}
-                          </AppText>
+                          {formatNaira(Number(item.price))}
                         </AppText>
                       ) : null}
                     </AppText>
@@ -654,17 +491,11 @@ function StudentHome() {
           </View>
         ) : null}
 
-        {/* Promo / task card — AI Study */}
         <Pressable
           onPress={() => router.push("/study/ai")}
           style={[styles.promoCard, { backgroundColor: colors.heroBg }]}
         >
-          <View
-            style={[
-              styles.promoIcon,
-              { backgroundColor: "rgba(255,255,255,0.14)" },
-            ]}
-          >
+          <View style={[styles.promoIcon, { backgroundColor: "rgba(255,255,255,0.14)" }]}>
             <Ionicons name="sparkles" size={20} color={colors.heroFg} />
           </View>
           <View style={{ flex: 1, gap: 2 }}>
@@ -672,19 +503,14 @@ function StudentHome() {
               AI Study
             </AppText>
             <AppText size={12} style={{ color: colors.heroMuted }}>
-              Ask questions, get practice, study step-by-step
+              Tutor & practice
             </AppText>
           </View>
-          <View
-            style={[
-              styles.claimBtn,
-              { backgroundColor: colors.accent },
-            ]}
-          >
+          <View style={[styles.claimBtn, { backgroundColor: colors.accent }]}>
             <AppText size={12} weight="700" style={{ color: colors.onAccent }}>
               Open
             </AppText>
-    </View>
+          </View>
         </Pressable>
       </ScrollView>
     </Screen>
@@ -699,20 +525,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  greeting: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
+  greeting: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
   headerActions: { flexDirection: "row", gap: 8 },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute",
     top: -2,
@@ -728,37 +543,39 @@ const styles = StyleSheet.create({
   heroCard: {
     marginHorizontal: 20,
     borderRadius: radii.lg,
-    padding: 18,
-    gap: 8,
-    minHeight: 148,
+    padding: 16,
+    gap: 6,
   },
   heroTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 4,
+    marginBottom: 2,
   },
+  heroRight: { flexDirection: "row", alignItems: "center", gap: 6 },
   heroBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: radii.pill,
   },
-  heroFooter: {
-    marginTop: "auto",
-    paddingTop: 8,
+  glanceRow: {
+    marginHorizontal: 20,
+    flexDirection: "row",
+    gap: 10,
+  },
+  glanceCard: {
+    flex: 1,
+    borderRadius: radii.md,
+    padding: 14,
+    gap: 4,
+  },
+  glanceHead: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-  },
-  heroPlus: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
   },
   slimCard: {
     marginHorizontal: 20,
@@ -768,11 +585,10 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    minHeight: 64,
   },
   slimIcon: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
@@ -791,9 +607,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
+    width: 46,
+    height: 46,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -806,12 +622,12 @@ const styles = StyleSheet.create({
     width: "25%",
     alignItems: "center",
     gap: 6,
-    paddingVertical: 10,
+    paddingVertical: 8,
     paddingHorizontal: 4,
   },
   utilityIcon: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
@@ -825,16 +641,12 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   promoIcon: {
-    width: 44,
-    height: 44,
+    width: 42,
+    height: 42,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
   },
-  dealCard: { width: 170, borderRadius: radii.md, padding: 12, gap: 3 },
-  claimBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-  },
+  dealCard: { width: 165, borderRadius: radii.md, padding: 12, gap: 3 },
+  claimBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill },
 });

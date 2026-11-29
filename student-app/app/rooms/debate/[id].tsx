@@ -103,14 +103,13 @@ export default function DebateScreen() {
 
       {debate.status === "live" && current ? (
         <Panel>
-          <Pill label={current.side === "for" ? "For the motion" : "Against the motion"} tone={current.side === "for" ? "success" : "danger"} />
+          <Pill label={current.side === "for" ? "For" : "Against"} tone={current.side === "for" ? "success" : "danger"} />
           <AppText size={20} weight="700">
-            {current.user_id === me ? "Your turn to speak" : `${nameOf(current.user_id)} is speaking`}
+            {current.user_id === me ? "Your turn" : `${nameOf(current.user_id)} speaking`}
           </AppText>
           <AppText size={40} weight="700">
             {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")}
           </AppText>
-          {current.user_id === me ? <AppText muted size={13}>Your mic opens in the live class. Speak clearly and keep to the time.</AppText> : null}
         </Panel>
       ) : null}
 

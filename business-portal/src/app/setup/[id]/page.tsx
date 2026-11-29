@@ -36,7 +36,7 @@ export default async function SetupPage({
 
   const { data: payment } = await supabase
     .from("business_payment_methods")
-    .select("account_name, bank_name, account_number, bank_code")
+    .select("account_name, bank_name, account_number, bank_code, is_verified")
     .eq("business_id", id)
     .maybeSingle();
 
@@ -56,20 +56,18 @@ export default async function SetupPage({
       <div className="mx-auto max-w-2xl space-y-8 py-8 sm:py-12">
         <PageHeader
           title={`Setup · ${business.display_name}`}
-          description={`${businessTypeLabel(business.business_type)} — complete all steps before publishing listings.`}
+          description={`${businessTypeLabel(business.business_type)} · complete setup before publishing`}
         />
         <SetupWizard
           business={{
             ...business,
             hours,
           }}
+          businessType={business.business_type}
           payment={payment}
           campuses={campuses ?? []}
           campusId={business.campus_id}
           userId={user.id}
-          studentSiteUrl={
-            process.env.NEXT_PUBLIC_STUDENT_URL || "http://localhost:3000"
-          }
         />
       </div>
     </Container>

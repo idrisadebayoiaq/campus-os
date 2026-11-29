@@ -4,13 +4,13 @@ import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
-  ScrollView,
   SectionList,
   StyleSheet,
   View,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
@@ -168,6 +168,7 @@ export default function NotificationsScreen() {
       .from("notifications")
       .update({ is_read: true })
       .eq("user_id", user.id)
+      .in("app_audience", ["student", "all"])
       .eq("is_read", false);
   }
 
@@ -190,7 +191,7 @@ export default function NotificationsScreen() {
 
   function clearAll() {
     if (!user || !rows.length) return;
-    notify("Clear all notifications?", "They'll be removed from this list.", [
+    notify("Clear notifications?", undefined, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Clear all",
@@ -201,6 +202,7 @@ export default function NotificationsScreen() {
             .from("notifications")
             .delete()
             .eq("user_id", user.id)
+            .in("app_audience", ["student", "all"])
             .then(({ error: delErr }) => {
               if (delErr) {
                 setError(delErr.message);
@@ -245,30 +247,18 @@ export default function NotificationsScreen() {
         </View>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.tabs}>
-        {TABS.map((t) => {
-          const active = tab === t.key;
-          const n = unreadBy(t.key);
-          return (
-            <Pressable
-              key={t.key}
-              onPress={() => setTab(t.key)}
-              style={[styles.tab, { backgroundColor: active ? colors.inverseBg : colors.surface }]}
-            >
-              <AppText size={13} weight="600" style={{ color: active ? colors.inverseFg : colors.fg }}>
-                {t.label}
-              </AppText>
-              {n ? (
-                <View style={[styles.tabBadge, { backgroundColor: colors.success }]}>
-                  <AppText size={10} weight="700" style={{ color: "#fff" }}>
-                    {n > 99 ? "99+" : n}
-                  </AppText>
-                </View>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <View style={styles.filterBar}>
+        <Select
+          compact
+          title="Filter notifications"
+          value={tab}
+          options={TABS.map((t) => {
+            const n = unreadBy(t.key);
+            return { value: t.key, label: n ? `${t.label} (${n})` : t.label };
+          })}
+          onChange={setTab}
+        />
+      </View>
 
       {loading ? (
         <View style={styles.center}>
@@ -361,20 +351,9 @@ export default function NotificationsScreen() {
                 <Ionicons name="notifications-outline" size={30} color={colors.muted} />
               </View>
               <AppText size={17} weight="700">
-                You’re all caught up
-              </AppText>
-              <AppText muted size={13} style={{ textAlign: "center", maxWidth: 280 }}>
-                Updates on viewings, orders, classes, and support replies will show
-                up here.
+                No notifications
               </AppText>
             </View>
-          }
-          ListFooterComponent={
-            rows.length ? (
-              <AppText muted size={12} style={{ textAlign: "center", marginTop: 16 }}>
-                Tap ✕ to remove a notification, or use the bin to clear all.
-              </AppText>
-            ) : undefined
           }
         />
       )}
@@ -397,16 +376,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  tabs: { paddingHorizontal: 16, gap: 8, paddingBottom: 6 },
-  tab: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: radii.pill,
-  },
-  tabBadge: { minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: "center", justifyContent: "center" },
+  filterBar: { paddingHorizontal: 16, paddingBottom: 8 },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   sectionLabel: { marginTop: 16, marginBottom: 8, marginLeft: 4 },
   item: {

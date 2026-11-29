@@ -44,6 +44,7 @@ export function MarketOrderList({ orders }: { orders: MarketOrderRow[] }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [filter, setFilter] = useState("all");
 
   async function rpc(id: string, fn: string, args: Record<string, unknown>) {
     setBusy(id);
@@ -100,12 +101,33 @@ export function MarketOrderList({ orders }: { orders: MarketOrderRow[] }) {
     }
   }
 
-  if (!orders.length) return <p className="text-sm text-muted">No paid orders yet. When a student pays for a listing, it shows up here.</p>;
+  if (!orders.length) return <p className="text-sm text-muted">No paid orders yet.</p>;
+
+  const shown = orders.filter((o) => {
+    if (filter === "action") return ["awaiting_seller", "accepted", "seller_confirmed"].includes(o.status);
+    if (filter === "completed") return ["completed", "resolved"].includes(o.status);
+    if (filter === "closed") return ["disputed", "cancelled", "declined", "expired"].includes(o.status);
+    return true;
+  });
 
   return (
     <div className="space-y-3">
+      <div>
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          aria-label="Filter orders"
+          className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+        >
+          <option value="all">All orders ({orders.length})</option>
+          <option value="action">In progress</option>
+          <option value="completed">Completed</option>
+          <option value="closed">Disputed / Closed</option>
+        </select>
+      </div>
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {orders.map((o) => (
+      {!shown.length ? <p className="text-sm text-muted">No matching orders.</p> : null}
+      {shown.map((o) => (
         <div key={o.id} className="space-y-3 rounded-2xl border border-border p-4 text-sm">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>

@@ -15,12 +15,12 @@ export type PlanCardState = {
 };
 
 export const PLAN_BENEFITS: { title: string; body: string }[] = [
-  { title: "Send payment requests", body: "Ask students for rent, deposits, agent and service fees. They pay from their CampusOS wallet and you are paid out to your bank." },
-  { title: "Green Premium badge", body: "Your name carries the Premium badge across the student app, your listings and your business page, so students trust you faster." },
-  { title: "Insights and analytics", body: "See views, saves, chats, enquiries, orders and revenue over time to know what is working." },
-  { title: "Team members", body: "Invite managers and staff to run the business with you." },
-  { title: "Higher ranking", body: "Premium businesses show above others in student search and lists." },
-  { title: "Priority support", body: "Your support tickets are moved to the front of the queue." },
+  { title: "Payment requests", body: "Request rent, deposits and service fees directly from students." },
+  { title: "Green Premium badge", body: "Shown across listings and your business profile." },
+  { title: "Insights & analytics", body: "Track views, saves, orders and revenue." },
+  { title: "Team members", body: "Invite managers and staff with scoped access." },
+  { title: "Higher ranking", body: "Priority placement in student search results." },
+  { title: "Priority support", body: "Tickets go to the front of the queue." },
 ];
 
 function money(n: number) {
@@ -185,7 +185,7 @@ export function PlanCard({
             </Button>
           </div>
           <p className="text-xs text-muted">
-            You enter your card on Paystack&apos;s secure page (Mastercard, Visa, Verve). CampusOS never sees your card number. Your card is saved for renewal, and you can switch that off any time.
+            Processed securely via Paystack. Auto-renew can be switched off anytime.
           </p>
 
           {state.card ? (

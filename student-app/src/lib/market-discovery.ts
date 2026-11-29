@@ -16,10 +16,14 @@ export type MarketplaceChip =
   | "electronics"
   | "fashion"
   | "books"
+  | "home"
+  | "print"
+  | "sports"
+  | "beauty"
   | "other";
 
 export const BUSINESS_CHIPS: { key: BusinessChip; label: string }[] = [
-  { key: "all", label: "All" },
+  { key: "all", label: "All categories" },
   { key: "food", label: "Food" },
   { key: "barber", label: "Barber" },
   { key: "tailor", label: "Tailor" },
@@ -29,12 +33,16 @@ export const BUSINESS_CHIPS: { key: BusinessChip; label: string }[] = [
 ];
 
 export const MARKETPLACE_CHIPS: { key: MarketplaceChip; label: string }[] = [
-  { key: "all", label: "All" },
+  { key: "all", label: "All categories" },
   { key: "goods", label: "Goods" },
   { key: "services", label: "Services" },
-  { key: "electronics", label: "Electronics" },
-  { key: "fashion", label: "Fashion" },
+  { key: "electronics", label: "Electronics & phones" },
   { key: "books", label: "Books" },
+  { key: "fashion", label: "Fashion" },
+  { key: "home", label: "Room & home" },
+  { key: "print", label: "Print" },
+  { key: "sports", label: "Sports" },
+  { key: "beauty", label: "Beauty" },
   { key: "other", label: "Other" },
 ];
 
@@ -60,25 +68,28 @@ const BUSINESS_KEYWORDS: Record<Exclude<BusinessChip, "all">, string[]> = {
   other: [],
 };
 
-const MARKETPLACE_KEYWORDS: Record<Exclude<MarketplaceChip, "all">, string[]> =
-  {
-    goods: ["goods", "item", "product", "sell"],
-    services: ["service", "repair", "fix"],
-    electronics: [
-      "phone",
-      "laptop",
-      "electronics",
-      "gadget",
-      "charger",
-      "earpod",
-      "iphone",
-      "android",
-      "tablet",
-    ],
-    fashion: ["fashion", "cloth", "shoe", "bag", "wear", "sneaker"],
-    books: ["book", "textbook", "note", "handout", "pdf"],
-    other: [],
-  };
+const MARKETPLACE_KEYWORDS: Record<Exclude<MarketplaceChip, "all">, string[]> = {
+  goods: ["goods", "item", "product", "sell"],
+  services: ["service", "repair", "fix"],
+  electronics: [
+    "phone",
+    "laptop",
+    "electronics",
+    "gadget",
+    "charger",
+    "earpod",
+    "iphone",
+    "android",
+    "tablet",
+  ],
+  fashion: ["fashion", "cloth", "shoe", "bag", "wear", "sneaker"],
+  books: ["book", "textbook", "note", "handout", "pdf"],
+  home: ["room", "home", "essentials", "fan", "mattress", "desk", "chair", "kettle", "pot"],
+  print: ["print", "photocopy", "stationery"],
+  sports: ["sport", "jersey", "boot", "gym"],
+  beauty: ["beauty", "skin", "perfume", "hair"],
+  other: [],
+};
 
 export function inferBusinessChipFromQuery(query: string): BusinessChip | null {
   const q = query.trim().toLowerCase();
@@ -121,14 +132,12 @@ export function businessTypeLabel(type: string | null | undefined) {
   }
 }
 
-export function resolveBusinessChip(
-  biz: {
-    business_type?: string | null;
-    display_name?: string | null;
-    bio?: string | null;
-    discovery_tags?: string[] | null;
-  },
-): BusinessChip {
+export function resolveBusinessChip(biz: {
+  business_type?: string | null;
+  display_name?: string | null;
+  bio?: string | null;
+  discovery_tags?: string[] | null;
+}): BusinessChip {
   const tags = (biz.discovery_tags || []).map((t) => t.toLowerCase());
   const blob = `${biz.display_name || ""} ${biz.bio || ""} ${tags.join(" ")}`.toLowerCase();
 
@@ -142,40 +151,7 @@ export function resolveBusinessChip(
       return chip;
     }
   }
-  if (biz.business_type === "campus_service") return "other";
-  if (biz.business_type === "marketplace_seller") return "other";
   return "other";
-}
-
-export function matchesBusinessFilter(
-  biz: {
-    business_type?: string | null;
-    display_name?: string | null;
-    bio?: string | null;
-    discovery_tags?: string[] | null;
-  },
-  chip: BusinessChip,
-  query: string,
-) {
-  const resolved = resolveBusinessChip(biz);
-  if (chip !== "all" && resolved !== chip) {
-    // Food chip also includes food_vendor always
-    if (!(chip === "food" && biz.business_type === "food_vendor")) return false;
-  }
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const intent = inferBusinessChipFromQuery(q);
-  if (intent && intent !== "other") {
-    // When intent maps to a chip, require that chip match OR text match
-    if (resolved === intent) return true;
-  }
-  const blob = `${biz.display_name || ""} ${biz.bio || ""} ${(biz.discovery_tags || []).join(" ")}`.toLowerCase();
-  const intentWords =
-    intent && intent !== "all" ? BUSINESS_KEYWORDS[intent] || [] : [];
-  return (
-    blob.includes(q) ||
-    intentWords.some((w: string) => q.includes(w) && blob.includes(w))
-  );
 }
 
 export function filterBusinesses<
@@ -202,7 +178,6 @@ export function filterBusinesses<
       }
     }
     if (!q) return true;
-    // Drop pure intent words from substring requirement when chip already applied
     const blob = `${biz.display_name || ""} ${biz.bio || ""} ${(biz.discovery_tags || []).join(" ")}`.toLowerCase();
     const intentWords =
       intent && intent !== "all" ? BUSINESS_KEYWORDS[intent] || [] : [];
@@ -234,10 +209,9 @@ export function filterListings<
     const blob = `${title} ${kind} ${category}`;
 
     if (effective === "goods" && kind && kind !== "goods") return false;
-    if (effective === "services" && kind && kind !== "service" && kind !== "services")
-      return false;
+    if (effective === "services" && kind && kind !== "service" && kind !== "services") return false;
     if (effective === "electronics") {
-      if (!MARKETPLACE_KEYWORDS.electronics.some((w) => blob.includes(w)) && !category.includes("electron"))
+      if (!MARKETPLACE_KEYWORDS.electronics.some((w) => blob.includes(w)) && !category.includes("electron") && !category.includes("phone"))
         return false;
     }
     if (effective === "fashion") {
@@ -248,12 +222,31 @@ export function filterListings<
       if (!MARKETPLACE_KEYWORDS.books.some((w) => blob.includes(w)) && !category.includes("book"))
         return false;
     }
+    if (effective === "home") {
+      if (!MARKETPLACE_KEYWORDS.home.some((w) => blob.includes(w)) && !category.includes("home") && !category.includes("room"))
+        return false;
+    }
+    if (effective === "print") {
+      if (!MARKETPLACE_KEYWORDS.print.some((w) => blob.includes(w)) && !category.includes("print"))
+        return false;
+    }
+    if (effective === "sports") {
+      if (!MARKETPLACE_KEYWORDS.sports.some((w) => blob.includes(w)) && !category.includes("sport"))
+        return false;
+    }
+    if (effective === "beauty") {
+      if (!MARKETPLACE_KEYWORDS.beauty.some((w) => blob.includes(w)) && !category.includes("beauty"))
+        return false;
+    }
     if (effective === "other" && chip === "other") {
-      // keep items that don't match specialty chips
       const specialty =
         MARKETPLACE_KEYWORDS.electronics.some((w) => blob.includes(w)) ||
         MARKETPLACE_KEYWORDS.fashion.some((w) => blob.includes(w)) ||
-        MARKETPLACE_KEYWORDS.books.some((w) => blob.includes(w));
+        MARKETPLACE_KEYWORDS.books.some((w) => blob.includes(w)) ||
+        MARKETPLACE_KEYWORDS.home.some((w) => blob.includes(w)) ||
+        MARKETPLACE_KEYWORDS.print.some((w) => blob.includes(w)) ||
+        MARKETPLACE_KEYWORDS.sports.some((w) => blob.includes(w)) ||
+        MARKETPLACE_KEYWORDS.beauty.some((w) => blob.includes(w));
       if (specialty) return false;
     }
 

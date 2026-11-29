@@ -1,12 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, router } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { FlatList, Modal, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DateTimeField, fromPickerString, toPickerString } from "@/src/components/date-time-picker";
 import { DropdownField, PickerSheet } from "@/src/components/picker-sheet";
 import { StudyShell } from "@/src/components/study";
-import { AppText, Button, Field, Input } from "@/src/components/ui";
-import { EXAMS, EXAM_SUBJECTS, isIsoDate } from "@/src/lib/exams";
+import { AppText, Button, Field, Input, SearchBar } from "@/src/components/ui";
+import { EXAMS, EXAM_SUBJECTS, examLabel, isIsoDate } from "@/src/lib/exams";
 import { notify, toast } from "@/src/lib/feedback";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
@@ -29,6 +30,81 @@ function campusesOf(s: School | null | undefined): SchoolCampus[] {
   return Array.isArray(s.campuses) ? s.campuses : [s.campuses];
 }
 
+function MultiSelectSheet({
+  visible,
+  title,
+  items,
+  selected,
+  searchable = false,
+  onToggle,
+  onClose,
+}: {
+  visible: boolean;
+  title: string;
+  items: { id: string; label: string }[];
+  selected: string[];
+  searchable?: boolean;
+  onToggle: (id: string) => void;
+  onClose: () => void;
+}) {
+  const colors = useTheme();
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState("");
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return q ? items.filter((i) => i.label.toLowerCase().includes(q)) : items;
+  }, [items, query]);
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} />
+      <View style={[styles.sheet, { backgroundColor: colors.bg, paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.grab, { backgroundColor: colors.border }]} />
+        <View style={styles.titleRow}>
+          <AppText size={18} weight="700" style={{ flex: 1 }}>
+            {title}
+          </AppText>
+          <Pressable onPress={onClose} hitSlop={10}>
+            <AppText size={15} weight="700" style={{ color: colors.accent }}>
+              Done
+            </AppText>
+          </Pressable>
+        </View>
+        {searchable ? (
+          <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
+            <SearchBar value={query} onChangeText={setQuery} placeholder="Search…" />
+          </View>
+        ) : null}
+        <FlatList
+          data={shown}
+          keyExtractor={(i) => i.id}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}
+          renderItem={({ item }) => {
+            const on = selected.includes(item.id);
+            return (
+              <Pressable
+                onPress={() => onToggle(item.id)}
+                style={[
+                  styles.row,
+                  {
+                    backgroundColor: on ? colors.accentSoft : colors.surface,
+                    borderColor: on ? colors.accent : "transparent",
+                  },
+                ]}
+              >
+                <AppText weight="600" size={15} style={{ flex: 1 }}>
+                  {item.label}
+                </AppText>
+                <Ionicons name={on ? "checkbox" : "square-outline"} size={22} color={on ? colors.accent : colors.muted} />
+              </Pressable>
+            );
+          }}
+        />
+      </View>
+    </Modal>
+  );
+}
+
 export default function ExamGoalsScreen() {
   const colors = useTheme();
   const { isExamPrep, goals, loading, refresh } = useStudentKind();
@@ -38,6 +114,8 @@ export default function ExamGoalsScreen() {
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolId, setSchoolId] = useState("");
   const [campusId, setCampusId] = useState("");
+  const [examsOpen, setExamsOpen] = useState(false);
+  const [subjectsOpen, setSubjectsOpen] = useState(false);
   const [schoolOpen, setSchoolOpen] = useState(false);
   const [campusOpen, setCampusOpen] = useState(false);
   const [course, setCourse] = useState("");
@@ -68,7 +146,6 @@ export default function ExamGoalsScreen() {
     };
   }, []);
 
-  // Once the schools load, find the school that owns the saved campus.
   useEffect(() => {
     if (!campusId || schoolId) return;
     const owner = schools.find((s) => campusesOf(s).some((c) => c.id === campusId));
@@ -130,62 +207,32 @@ export default function ExamGoalsScreen() {
   function admitted() {
     notify(
       "Switch to a school account?",
-      "Next, pick the school that admitted you with your department and level. Your classes, timetable and CGPA tools will appear, and your Premium price changes to the school rate. This can't be undone.",
+      "Select your admitting school, department, and level. This can't be undone.",
       [
         { text: "Not yet", style: "cancel" },
         {
-          text: "Yes, I'm admitted",
+          text: "Continue",
           onPress: () => router.push({ pathname: "/onboarding", params: { mode: "admitted" } }),
         },
       ],
     );
   }
 
-  const chip = (on: boolean) => ({
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: on ? colors.accent : colors.border,
-    backgroundColor: on ? colors.accentSoft : colors.surface,
-  });
-
   return (
-    <StudyShell title="Exam goals" subtitle="We use this for your countdown, plan and tutor">
-      <View style={{ gap: 8 }}>
-        <AppText weight="700">Exams</AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {EXAMS.map((e) => {
-            const on = exams.includes(e.key);
-            return (
-              <Pressable key={e.key} onPress={() => toggle(exams, setExams, e.key)} style={chip(on)}>
-                <AppText size={13} weight={on ? "700" : "500"}>
-                  {e.label}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+    <StudyShell title="Exam goals">
+      <DropdownField
+        label="Exams"
+        value={exams.length ? exams.map(examLabel).join(", ") : null}
+        placeholder="Select exams"
+        onPress={() => setExamsOpen(true)}
+      />
 
-      <View style={{ gap: 8 }}>
-        <AppText weight="700">Subjects</AppText>
-        <AppText muted size={12}>
-          Tap the subjects you are writing.
-        </AppText>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {EXAM_SUBJECTS.map((s) => {
-            const on = subjects.includes(s);
-            return (
-              <Pressable key={s} onPress={() => toggle(subjects, setSubjects, s)} style={chip(on)}>
-                <AppText size={13} weight={on ? "700" : "500"}>
-                  {s}
-                </AppText>
-              </Pressable>
-            );
-          })}
-        </View>
-      </View>
+      <DropdownField
+        label="Subjects"
+        value={subjects.length ? (subjects.length <= 3 ? subjects.join(", ") : `${subjects.length} selected`) : null}
+        placeholder="Select subjects"
+        onPress={() => setSubjectsOpen(true)}
+      />
 
       <DateTimeField
         label="Exam date"
@@ -196,28 +243,26 @@ export default function ExamGoalsScreen() {
         minimumDate={new Date()}
         clearable
       />
-      <View style={{ gap: 12 }}>
+
+      <DropdownField
+        label="Target school (optional)"
+        value={school?.name}
+        placeholder={schools.length ? "Choose a school" : "Loading schools…"}
+        disabled={schools.length === 0}
+        onPress={() => setSchoolOpen(true)}
+      />
+
+      {school ? (
         <DropdownField
-          label="School you want (optional)"
-          value={school?.name}
-          placeholder={schools.length ? "Choose a school" : "Loading schools…"}
-          disabled={schools.length === 0}
-          onPress={() => setSchoolOpen(true)}
+          label="Campus"
+          value={campus ? [campus.name, campus.city].filter(Boolean).join(" · ") : null}
+          placeholder="Choose a campus"
+          disabled={schoolCampuses.length <= 1}
+          onPress={() => setCampusOpen(true)}
         />
-        {school ? (
-          <DropdownField
-            label="Campus"
-            value={campus ? [campus.name, campus.city].filter(Boolean).join(" · ") : null}
-            placeholder="Choose a campus"
-            disabled={schoolCampuses.length <= 1}
-            onPress={() => setCampusOpen(true)}
-          />
-        ) : null}
-        <AppText muted size={12}>
-          Pick a school to see houses and marketplace items around it before you resume.
-        </AppText>
-      </View>
-      <Field label="Course you want" hint="Optional">
+      ) : null}
+
+      <Field label="Target course" hint="Optional">
         <Input placeholder="e.g. Medicine and Surgery" value={course} onChangeText={setCourse} />
       </Field>
 
@@ -231,16 +276,33 @@ export default function ExamGoalsScreen() {
 
       <Button title="Save goals" onPress={() => void save()} loading={saving} />
 
-      <View style={{ backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, gap: 10, marginTop: 8 }}>
+      <View style={{ backgroundColor: colors.surface, borderRadius: radii.lg, padding: 16, gap: 10, marginTop: 4 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Ionicons name="school-outline" size={18} color={colors.fg} />
           <AppText weight="700">Got admitted?</AppText>
         </View>
-        <AppText muted size={13}>
-          Switch to a school account to set up your campus, courses and timetable.
-        </AppText>
-        <Button title="I have been admitted" variant="secondary" onPress={admitted} />
+        <Button title="Switch to school account" variant="secondary" onPress={admitted} />
       </View>
+
+      <MultiSelectSheet
+        visible={examsOpen}
+        title="Select exams"
+        items={EXAMS.map((e) => ({ id: e.key, label: e.label }))}
+        selected={exams}
+        onToggle={(k) => toggle(exams, setExams, k)}
+        onClose={() => setExamsOpen(false)}
+      />
+
+      <MultiSelectSheet
+        visible={subjectsOpen}
+        title="Select subjects"
+        searchable
+        items={EXAM_SUBJECTS.map((s) => ({ id: s, label: s }))}
+        selected={subjects}
+        onToggle={(k) => toggle(subjects, setSubjects, k)}
+        onClose={() => setSubjectsOpen(false)}
+      />
+
       <PickerSheet
         visible={schoolOpen}
         title="Choose a school"
@@ -254,8 +316,9 @@ export default function ExamGoalsScreen() {
           setSchoolOpen(false);
         }}
         onClose={() => setSchoolOpen(false)}
-        emptyText="No school matches. Try the abbreviation or the city."
+        emptyText="No matching school."
       />
+
       <PickerSheet
         visible={campusOpen}
         title="Choose a campus"
@@ -275,3 +338,19 @@ export default function ExamGoalsScreen() {
     </StudyShell>
   );
 }
+
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.45)" },
+  sheet: { maxHeight: "80%", borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingTop: 8 },
+  grab: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, marginBottom: 8 },
+  titleRow: { flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingBottom: 10 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderWidth: 1.5,
+    borderRadius: radii.md,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+});

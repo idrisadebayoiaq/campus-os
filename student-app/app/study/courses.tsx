@@ -6,19 +6,29 @@ export default function CoursesScreen() {
   return (
     <CrudScreen<Course>
       title="Courses"
-      subtitle="Your modules this semester"
+      subtitle="Your modules"
       table="student_courses"
       cacheKey={CACHE_KEYS.courses}
       fields={[
         { key: "code", label: "Course code", placeholder: "CSC 201", required: true },
         { key: "title", label: "Title", placeholder: "Data Structures", required: true },
         { key: "units", label: "Credit units", type: "number", placeholder: "3" },
-        { key: "semester", label: "Semester", placeholder: "First" },
+        {
+          key: "semester",
+          label: "Semester",
+          type: "select",
+          defaultValue: "First",
+          options: [
+            { label: "First", value: "First" },
+            { label: "Second", value: "Second" },
+            { label: "Summer", value: "Summer" },
+          ],
+        },
       ]}
       addLabel="Add course"
       transformDraft={(d) => ({ ...d, code: String(d.code).toUpperCase() })}
       emptyTitle="No courses yet"
-      emptyBody="Add your courses to use them across timetable, grades and flashcards."
+      emptyBody="Add your semester courses."
       renderItem={(c) => ({
         title: c.code,
         subtitle: c.title,

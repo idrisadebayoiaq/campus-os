@@ -30,7 +30,7 @@ export default async function TeamPage() {
       <div className="space-y-10 py-8 sm:py-12">
         <PageHeader
           title="Team"
-          description="Let your cashier, kitchen staff or agent handle day-to-day work without sharing your login. Managers run listings, rooms, tenants, maintenance and reviews. Staff handle orders, messages and viewings. Only you can see money, payouts, the plan and the team."
+          description="Invite managers and staff. Only owners manage payouts, plan and team."
         />
         {teams.map(({ business, members }) => (
           <section key={business.id} className="space-y-3">

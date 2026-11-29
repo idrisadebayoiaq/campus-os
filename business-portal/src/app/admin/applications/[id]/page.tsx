@@ -35,6 +35,17 @@ export default async function AdminApplicationDetailPage({
     .eq("application_id", id)
     .order("created_at", { ascending: false });
 
+  const docUrls: Record<string, string> = {};
+  const docPaths = (docs ?? []).map((d) => d.storage_path).filter(Boolean);
+  if (docPaths.length) {
+    const { data: signed } = await supabase.storage
+      .from("application-docs")
+      .createSignedUrls(docPaths, 3600);
+    for (const s of signed ?? []) {
+      if (s.path && s.signedUrl) docUrls[s.path] = s.signedUrl;
+    }
+  }
+
   return (
     <Container>
       <div className="mx-auto max-w-3xl space-y-8 py-8 sm:py-12">
@@ -94,19 +105,31 @@ export default async function AdminApplicationDetailPage({
             <p className="text-sm text-muted">No documents uploaded.</p>
           ) : (
             <ul className="space-y-2 text-sm">
-              {docs.map((doc) => (
-                <li key={doc.id} className="rounded-md border border-border px-3 py-2">
-                  <span className="font-medium">{doc.doc_type}</span>
-                  <span className="text-muted"> · {doc.file_name}</span>
-                  <span className="block text-xs text-muted">{doc.storage_path}</span>
-                </li>
-              ))}
+              {docs.map((doc) => {
+                const url = doc.storage_path ? docUrls[doc.storage_path] : undefined;
+                return (
+                  <li key={doc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border px-3 py-2">
+                    <div>
+                      <span className="font-medium">{doc.doc_type}</span>
+                      <span className="text-muted"> · {doc.file_name}</span>
+                    </div>
+                    {url ? (
+                      <a
+                        href={url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-semibold text-accent underline underline-offset-2"
+                      >
+                        Open document
+                      </a>
+                    ) : (
+                      <span className="text-xs text-muted">Unavailable</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
-          <p className="text-xs text-muted">
-            Private storage paths are listed for staff. Download via Supabase Storage
-            dashboard or signed URLs in a later hardening pass.
-          </p>
         </div>
 
         <AdminApplicationActions applicationId={app.id} />

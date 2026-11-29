@@ -261,7 +261,7 @@ export type Person = {
 };
 
 export const REPLY_POLICIES = [
-  { value: "everyone", label: "Everyone can reply" },
+  { value: "everyone", label: "Everyone" },
   { value: "followers", label: "People I follow" },
   { value: "connections", label: "My connections" },
   { value: "mentioned", label: "Only people I mention" },
@@ -291,3 +291,88 @@ export async function callAi<T = Record<string, unknown>>(body: Record<string, u
   }
   return data as T;
 }
+
+/* ------------------------------ feed ------------------------------ */
+
+export type FeedKind = "for_you" | "following" | "school" | "official" | "bookmarks";
+
+export const AUDIENCES = [
+  { value: "public", label: "Everyone" },
+  { value: "school", label: "My school" },
+  { value: "followers", label: "My followers" },
+];
+
+export const audienceLabel = (a: string) => AUDIENCES.find((x) => x.value === a)?.label ?? "Everyone";
+
+export const REPORT_REASONS = [
+  { value: "spam", label: "Spam" },
+  { value: "harassment", label: "Bullying or harassment" },
+  { value: "abuse", label: "Hate or abuse" },
+  { value: "scam", label: "Scam or fake" },
+  { value: "adult", label: "Nudity or sexual content" },
+  { value: "misinformation", label: "False information" },
+  { value: "other", label: "Something else" },
+];
+
+export type SocialContext = {
+  institution_id: string | null;
+  school_name: string | null;
+  space: "main" | "prep";
+  can_post_official: boolean;
+  official_institution_id: string | null;
+  posting_enabled: boolean;
+  require_approval: boolean;
+  restricted_until: string | null;
+};
+
+let contextCache: { key: string; at: number; value: Promise<SocialContext> } | null = null;
+
+/** Who I am in the community (school, posting rules). Cached for a few minutes. */
+export function socialContext(userId: string, force = false): Promise<SocialContext> {
+  if (!force && contextCache && contextCache.key === userId && Date.now() - contextCache.at < 5 * 60_000) return contextCache.value;
+  const value = rpc<SocialContext>("social_context");
+  contextCache = { key: userId, at: Date.now(), value };
+  value.catch(() => {
+    if (contextCache?.value === value) contextCache = null;
+  });
+  return value;
+}
+
+export type FeedEvent = { type: "created"; post: Post } | { type: "changed"; post: Post } | { type: "removed"; id: string };
+
+const feedListeners = new Set<(e: FeedEvent) => void>();
+
+/** Lets every open feed react to a new, edited or deleted post. */
+export function onFeedEvent(fn: (e: FeedEvent) => void) {
+  feedListeners.add(fn);
+  return () => {
+    feedListeners.delete(fn);
+  };
+}
+
+export function emitFeedEvent(e: FeedEvent) {
+  feedListeners.forEach((fn) => fn(e));
+}
+
+export const EDIT_WINDOW_MS = 30 * 60_000;
+
+export function canEditPost(p: Post, me: string | null | undefined) {
+  return !!me && p.author.id === me && p.kind !== "repost" && p.status !== "removed" && Date.now() - new Date(p.created_at).getTime() < EDIT_WINDOW_MS;
+}
+
+export function compactCount(n: number) {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, "")}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+}
+
+/** Exact @handle lookup; null when the profile isn't reachable. */
+export function profileIdByHandle(handle: string) {
+  return rpc<string | null>("profile_id_by_handle", { p_handle: handle });
+}
+
+export const ROOM_PRICES = [
+  { value: "any", label: "All prices" },
+  { value: "free", label: "Free" },
+  { value: "paid", label: "Paid" },
+];

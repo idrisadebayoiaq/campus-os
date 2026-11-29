@@ -89,7 +89,7 @@ export default async function ListingsPage() {
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Listings"
-          description="Publish only after CampusOS setup is complete. Everything stays campus-scoped."
+          description="Your campus-scoped properties, menu items, and listings."
         />
 
         {housing.length ? (
@@ -158,7 +158,7 @@ export default async function ListingsPage() {
                       href={`/listings/food/${item.id}`}
                       className="underline underline-offset-2"
                     >
-                      Photos & videos
+                      Edit & photos
                     </Link>
                   </span>
                 </div>
@@ -206,7 +206,7 @@ export default async function ListingsPage() {
                       {item.price != null ? `₦${Number(item.price).toLocaleString()}` : "Ask"} · {item.status}
                     </span>
                     <Link href={`/listings/market/${item.id}`} className="underline underline-offset-2">
-                      Photos & videos
+                      Edit & photos
                     </Link>
                   </span>
                 </div>

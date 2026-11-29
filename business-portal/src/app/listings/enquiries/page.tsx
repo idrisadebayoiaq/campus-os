@@ -86,7 +86,7 @@ export default async function EnquiriesPage() {
       <div className="space-y-8 py-8 sm:py-12">
         <PageHeader
           title="Enquiries"
-          description="Questions students sent about your listings, grouped by listing. Reply fast to rank higher."
+          description="Questions students sent about your listings."
         />
         <EnquiryBoard
           userId={user.id}

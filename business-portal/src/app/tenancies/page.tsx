@@ -92,7 +92,7 @@ export default async function TenanciesPage() {
         <div className="flex flex-wrap items-end justify-between gap-3">
           <PageHeader
             title="Tenants"
-            description="Track who lives where, send rent reminders and receipts, and share a move-in checklist."
+            description="Track tenancies, rent receipts, and move-in checklists."
           />
           <ButtonLink href="/maintenance" variant="secondary">
             Maintenance requests

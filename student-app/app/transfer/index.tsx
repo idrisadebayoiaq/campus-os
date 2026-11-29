@@ -1,8 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
-import { ChipRow, Notice, PageShell, Section } from "@/src/components/page";
+import { StyleSheet, View } from "react-native";
+import { Notice, PageShell, Section } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
@@ -71,19 +72,18 @@ export default function TransferScreen() {
   return (
     <PageShell
       title="Send money"
-      subtitle="To another student's OS Wallet"
       loading={loading}
-      footer={<Button title="Confirm" onPress={next} disabled={tried && !!problem} />}
+      footer={<Button title="Continue" onPress={next} disabled={tried && !!problem} />}
     >
       <View style={[styles.balance, { backgroundColor: colors.surface }]}>
         <Ionicons name="wallet-outline" size={20} color={colors.fg} />
         <AppText size={14} style={{ flex: 1 }}>
-          Wallet balance
+          Balance
         </AppText>
         <AppText weight="700">{maskNaira(balance, hidden)}</AppText>
       </View>
 
-      <Section title="Beneficiary">
+      <Section title="Recipient">
         <View style={[styles.bank, { backgroundColor: colors.inputBg, borderColor: colors.inputBorder }]}>
           <View style={[styles.bankIcon, { backgroundColor: colors.heroBg }]}>
             <AppText size={12} weight="700" style={{ color: colors.heroFg }}>
@@ -98,49 +98,41 @@ export default function TransferScreen() {
           </View>
           <Ionicons name="lock-closed-outline" size={16} color={colors.muted} />
         </View>
+        {recent.length ? (
+          <Select
+            label="Recent recipient"
+            value={recent.some((r) => r.account_number === digits) ? digits : null}
+            options={recent.map((r) => ({
+              value: r.account_number,
+              label: titleName(r.account_name),
+              sub: formatAccount(r.account_number),
+            }))}
+            placeholder="Pick recent or type below"
+            onChange={setAccount}
+          />
+        ) : null}
         <Input
           value={account}
           onChangeText={(t) => setAccount(t.replace(/\D/g, "").slice(0, 10))}
           keyboardType="number-pad"
           maxLength={10}
-          placeholder="Account number (10 digits)"
+          placeholder="10-digit account number"
         />
-        {recent.length ? (
-          <View style={{ gap: 6 }}>
-            <AppText size={12} muted weight="600">
-              Recent
-            </AppText>
-            {recent.map((r) => (
-              <Pressable
-                key={r.account_number}
-                onPress={() => setAccount(r.account_number)}
-                style={[styles.recent, { backgroundColor: digits === r.account_number ? colors.accentSoft : colors.surface }]}
-              >
-                <View style={[styles.avatar, { backgroundColor: colors.accentSoft }]}>
-                  <AppText weight="700">{r.account_name.slice(0, 1)}</AppText>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <AppText weight="600" numberOfLines={1}>
-                    {titleName(r.account_name)}
-                  </AppText>
-                  <AppText size={12} muted>
-                    {formatAccount(r.account_number)}
-                  </AppText>
-                </View>
-                {digits === r.account_number ? <Ionicons name="checkmark-circle" size={20} color={colors.fg} /> : null}
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
       </Section>
 
       <Section title="Amount">
+        <Select
+          label="Quick amount"
+          value={PRESETS.includes(value) ? String(value) : null}
+          options={PRESETS.map((p) => ({ value: String(p), label: formatNaira(p) }))}
+          placeholder="Select preset"
+          onChange={setAmount}
+        />
         <Input value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="₦0.00" />
-        <ChipRow options={PRESETS.map((p) => ({ value: String(p), label: formatNaira(p) }))} value={amount} onChange={setAmount} />
-        <Input value={note} onChangeText={setNote} maxLength={120} placeholder="Note (optional), e.g. Lunch money" />
+        <Input value={note} onChangeText={setNote} maxLength={120} placeholder="Note (optional)" />
         {value > 0 && value <= balance ? (
           <AppText size={13} muted>
-            You'll have {maskNaira(balance - value, hidden)} left after this transfer.
+            After transfer: {maskNaira(balance - value, hidden)}
           </AppText>
         ) : null}
       </Section>
@@ -148,7 +140,7 @@ export default function TransferScreen() {
       {tried && problem ? <Notice tone="danger">{problem}</Notice> : null}
       {me ? (
         <AppText size={12} muted>
-          Free · arrives instantly · limit {formatNaira(me.max)} per transfer and {formatNaira(me.daily_max)} a day. OS Wallet money can't be sent to other banks.
+          Free · Instant · Limit {formatNaira(me.max)}/transfer · {formatNaira(me.daily_max)}/day
         </AppText>
       ) : null}
     </PageShell>
@@ -159,6 +151,4 @@ const styles = StyleSheet.create({
   balance: { flexDirection: "row", alignItems: "center", gap: 10, borderRadius: radii.md, padding: 14 },
   bank: { flexDirection: "row", alignItems: "center", gap: 12, borderWidth: 1.5, borderRadius: radii.sm, paddingHorizontal: 14, height: 60 },
   bankIcon: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
-  recent: { flexDirection: "row", alignItems: "center", gap: 12, borderRadius: radii.md, padding: 12 },
-  avatar: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
 });

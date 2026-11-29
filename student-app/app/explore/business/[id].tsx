@@ -12,9 +12,10 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, EmptyState, Screen } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
-import { formatNaira } from "@/src/lib/campus";
+import { formatNaira, unitTotal } from "@/src/lib/campus";
 import {
   addToCart,
   cartCount,
@@ -28,13 +29,7 @@ import { businessTypeLabel } from "@/src/lib/market-discovery";
 import { startBusinessChat } from "@/src/lib/messaging";
 import { forget, recall, remember } from "@/src/lib/screen-cache";
 import { supabase } from "@/src/lib/supabase";
-import {
-  levelLabel,
-  loadBizMeta,
-  replyLabel,
-  trackEvent,
-  type BizMeta,
-} from "@/src/lib/trust";
+import { levelLabel, loadBizMeta, replyLabel, trackEvent, type BizMeta } from "@/src/lib/trust";
 import { isStudentVerified, verificationGateMessage } from "@/src/lib/verification";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -44,6 +39,7 @@ type Biz = {
   display_name: string;
   business_type: string | null;
   bio: string | null;
+  address_text?: string | null;
   logo_url: string | null;
   cover_url: string | null;
   phone: string | null;
@@ -58,6 +54,9 @@ type GroupRow = { id: string; name: string; required: boolean; multi: boolean; m
 type MenuItem = {
   id: string;
   name: string;
+  category?: string | null;
+  description?: string | null;
+  prep_minutes?: number | null;
   price: number | null;
   image_url: string | null;
   in_stock: boolean | null;
@@ -65,6 +64,17 @@ type MenuItem = {
 };
 type Special = { id: string; title: string; menu_item_id: string; special_price: number; ends_at: string };
 type Offer = { id: string; title: string; price: number | null; image_url: string | null };
+type HousingOffer = {
+  id: string;
+  title: string;
+  rent_base: number | null;
+  fee_agent: number | null;
+  fee_agreement: number | null;
+  fee_caution: number | null;
+  fee_service: number | null;
+  rent_period: string | null;
+  properties: { title: string; address_public?: string | null } | { title: string; address_public?: string | null }[] | null;
+};
 type Review = { id: string; rating: number; comment: string | null; business_reply: string | null; created_at: string };
 
 type Snapshot = {
@@ -72,6 +82,7 @@ type Snapshot = {
   menu: MenuItem[];
   specials: Special[];
   offers: Offer[];
+  units: HousingOffer[];
   reviews: Review[];
   meta: BizMeta | null;
 };
@@ -88,8 +99,10 @@ export default function BusinessDetailScreen() {
   const [menu, setMenu] = useState<MenuItem[]>(snap?.menu ?? []);
   const [specials, setSpecials] = useState<Special[]>(snap?.specials ?? []);
   const [offers, setOffers] = useState<Offer[]>(snap?.offers ?? []);
+  const [units, setUnits] = useState<HousingOffer[]>(snap?.units ?? []);
   const [reviews, setReviews] = useState<Review[]>(snap?.reviews ?? []);
   const [meta, setMeta] = useState<BizMeta | null>(snap?.meta ?? null);
+  const [menuCategory, setMenuCategory] = useState("all");
   const [loading, setLoading] = useState(!snap);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -109,7 +122,7 @@ export default function BusinessDetailScreen() {
       const { data, error } = await supabase
         .from("business_profiles")
         .select(
-          "id, display_name, business_type, bio, logo_url, cover_url, phone, whatsapp, show_phone_public, show_whatsapp_public, verification_label",
+          "id, display_name, business_type, bio, address_text, logo_url, cover_url, phone, whatsapp, show_phone_public, show_whatsapp_public, verification_label",
         )
         .eq("id", id)
         .maybeSingle();
@@ -122,12 +135,12 @@ export default function BusinessDetailScreen() {
       }
       const row = data as Biz;
       setBiz(row);
-      // The page can draw now; the rest fills in as it arrives.
       setLoading(false);
       const isFoodBiz = data.business_type === "food_vendor";
+      const isHousingBiz = data.business_type === "housing_provider";
       trackEvent(supabase, user?.id, "view", "business", id);
 
-      const next: Snapshot = { biz: row, menu: [], specials: [], offers: [], reviews: [], meta: null };
+      const next: Snapshot = { biz: row, menu: [], specials: [], offers: [], units: [], reviews: [], meta: null };
       const tasks: PromiseLike<void>[] = [
         loadBizMeta(supabase, [id], { checkOpen: isFoodBiz ? [id] : [] }).then((metaMap) => {
           next.meta = metaMap[id] ?? null;
@@ -150,13 +163,13 @@ export default function BusinessDetailScreen() {
           supabase
             .from("menu_items")
             .select(
-              "id, name, price, image_url, in_stock, menu_option_groups(id, name, required, multi, sort_order, menu_options(id, name, price_delta, in_stock, sort_order))",
+              "id, name, category, description, prep_minutes, price, image_url, in_stock, menu_option_groups(id, name, required, multi, sort_order, menu_options(id, name, price_delta, in_stock, sort_order))",
             )
             .eq("business_id", id)
             .eq("is_published", true)
             .order("sort_order")
             .order("name")
-            .limit(60)
+            .limit(80)
             .then(({ data: items }) => {
               next.menu = (items as unknown as MenuItem[]) || [];
               if (!cancelled) setMenu(next.menu);
@@ -174,6 +187,21 @@ export default function BusinessDetailScreen() {
               if (!cancelled) setSpecials(next.specials);
             }),
         );
+      } else if (isHousingBiz) {
+        tasks.push(
+          supabase
+            .from("property_units")
+            .select("id, title, rent_base, fee_agent, fee_agreement, fee_caution, fee_service, rent_period, properties!inner(title, address_public, business_id, is_published)")
+            .eq("properties.business_id", id)
+            .eq("properties.is_published", true)
+            .eq("is_published", true)
+            .eq("status", "available")
+            .limit(40)
+            .then(({ data: unitRows }) => {
+              next.units = (unitRows as unknown as HousingOffer[]) || [];
+              if (!cancelled) setUnits(next.units);
+            }),
+        );
       } else {
         tasks.push(
           supabase
@@ -181,6 +209,7 @@ export default function BusinessDetailScreen() {
             .select("id, title, price, image_url")
             .eq("business_id", id)
             .eq("status", "active")
+            .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
             .limit(40)
             .then(({ data: listings }) => {
               next.offers = (listings as Offer[]) || [];
@@ -201,7 +230,7 @@ export default function BusinessDetailScreen() {
   function onAdd(item: MenuItem) {
     if (!biz) return;
     if (closed) {
-      setStatus("This kitchen isn't taking orders right now.");
+      setStatus("Kitchen is closed right now.");
       return;
     }
     const groups = item.menu_option_groups ?? [];
@@ -276,6 +305,19 @@ export default function BusinessDetailScreen() {
     }
   }
 
+  const menuCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const m of menu) {
+      if (m.category?.trim()) set.add(m.category.trim());
+    }
+    return ["all", ...Array.from(set)];
+  }, [menu]);
+
+  const shownMenu = useMemo(
+    () => (menuCategory === "all" ? menu : menu.filter((m) => (m.category?.trim() || "Other") === menuCategory)),
+    [menu, menuCategory],
+  );
+
   if (loading) {
     return (
       <Screen>
@@ -289,12 +331,13 @@ export default function BusinessDetailScreen() {
   if (!biz) {
     return (
       <Screen>
-        <EmptyState title="Not found" description="This business is unavailable." />
+        <EmptyState title="Not found" description="Unavailable." />
       </Screen>
     );
   }
 
   const isFood = biz.business_type === "food_vendor";
+  const isHousing = biz.business_type === "housing_provider";
   const cover = biz.cover_url || biz.logo_url;
   const level = meta ? levelLabel(meta.level) : null;
   const reply = meta ? replyLabel(meta.replyMinutes) : null;
@@ -317,15 +360,20 @@ export default function BusinessDetailScreen() {
           <AppText weight="600" numberOfLines={1}>
             {m.name}
           </AppText>
-          {special ? (
-            <AppText size={11} style={{ color: colors.success }} weight="700">
-              Today&apos;s special
-            </AppText>
-          ) : hasOptions ? (
-            <AppText size={11} muted>
-              Choose options
+          {m.description ? (
+            <AppText size={11} muted numberOfLines={1}>
+              {m.description}
             </AppText>
           ) : null}
+          <AppText size={11} muted>
+            {[
+              special ? "Special" : null,
+              hasOptions ? "Options" : null,
+              m.prep_minutes ? `~${m.prep_minutes}m` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </AppText>
         </View>
         <View style={{ alignItems: "flex-end", gap: 4 }}>
           <View style={{ alignItems: "flex-end" }}>
@@ -365,7 +413,7 @@ export default function BusinessDetailScreen() {
               style={[styles.addBtn, { backgroundColor: closed ? colors.border : colors.inverseBg }]}
             >
               <AppText size={12} weight="700" style={{ color: colors.inverseFg }}>
-                {qty > 0 ? `Add · ${qty} in cart` : "Add"}
+                {qty > 0 ? `Add · ${qty}` : "Add"}
               </AppText>
             </Pressable>
           )}
@@ -401,6 +449,11 @@ export default function BusinessDetailScreen() {
                 {businessTypeLabel(biz.business_type)}
                 {meta?.rating != null ? ` · ★ ${meta.rating.toFixed(1)} (${meta.reviews})` : ""}
               </AppText>
+              {biz.address_text ? (
+                <AppText muted size={12} numberOfLines={1}>
+                  {biz.address_text}
+                </AppText>
+              ) : null}
             </View>
           </View>
 
@@ -408,7 +461,7 @@ export default function BusinessDetailScreen() {
             {isFood ? (
               <View style={[styles.pill, { backgroundColor: closed ? colors.danger : colors.success }]}>
                 <AppText size={11} weight="700" style={{ color: "#fff" }}>
-                  {meta?.open === false ? "Closed now" : "Open now"}
+                  {meta?.open === false ? "Closed" : "Open"}
                 </AppText>
               </View>
             ) : null}
@@ -468,7 +521,7 @@ export default function BusinessDetailScreen() {
 
           {closed ? (
             <View style={[styles.notice, { backgroundColor: colors.surface }]}>
-              <AppText size={13}>This kitchen isn&apos;t taking orders right now. You can still browse the menu or message them.</AppText>
+              <AppText size={13}>Closed right now.</AppText>
             </View>
           ) : null}
 
@@ -481,16 +534,58 @@ export default function BusinessDetailScreen() {
             </View>
           ) : null}
 
-          <AppText weight="700" size={16}>
-            {isFood ? "Menu" : "Available"}
-          </AppText>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <AppText weight="700" size={16}>
+              {isFood ? "Menu" : isHousing ? "Available rooms" : "Available"}
+            </AppText>
+            {isFood && menuCategories.length > 2 ? (
+              <Select
+                compact
+                title="Category"
+                value={menuCategory}
+                options={menuCategories.map((c) => ({ value: c, label: c === "all" ? "All dishes" : c }))}
+                onChange={setMenuCategory}
+              />
+            ) : null}
+          </View>
 
-          {(isFood ? menu : offers).length === 0 ? (
+          {(isFood ? shownMenu : isHousing ? units : offers).length === 0 ? (
             <AppText muted size={13}>
               Nothing listed yet
             </AppText>
           ) : isFood ? (
-            menu.map(renderMenuRow)
+            shownMenu.map(renderMenuRow)
+          ) : isHousing ? (
+            units.map((u) => {
+              const prop = Array.isArray(u.properties) ? u.properties[0] : u.properties;
+              return (
+                <Pressable
+                  key={u.id}
+                  onPress={() => router.push(`/housing/${u.id}`)}
+                  style={[styles.offerRow, { backgroundColor: colors.surface }]}
+                >
+                  <View style={[styles.offerThumb, { backgroundColor: colors.accentSoft, alignItems: "center", justifyContent: "center" }]}>
+                    <Ionicons name="bed-outline" size={20} color={colors.fg} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <AppText weight="600" numberOfLines={1}>
+                      {u.title}
+                    </AppText>
+                    <AppText muted size={12} numberOfLines={1}>
+                      {[prop?.title, prop?.address_public].filter(Boolean).join(" · ")}
+                    </AppText>
+                  </View>
+                  <View style={{ alignItems: "flex-end" }}>
+                    <AppText weight="700" size={13}>
+                      {formatNaira(unitTotal(u))}
+                    </AppText>
+                    <AppText muted size={11}>
+                      /{u.rent_period || "year"}
+                    </AppText>
+                  </View>
+                </Pressable>
+              );
+            })
           ) : (
             offers.map((o) => (
               <Pressable
@@ -534,9 +629,6 @@ export default function BusinessDetailScreen() {
                   ) : null}
                 </View>
               ))}
-              <AppText size={11} muted>
-                Reviews come only from students who ordered, visited or enquired.
-              </AppText>
             </View>
           ) : null}
 

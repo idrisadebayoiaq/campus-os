@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,9 +11,10 @@ import {
   StyleSheet,
   View,
 } from "react-native";
-import { AppText, Button, Chip, Field, Input, Screen } from "@/src/components/ui";
+import { AppText, Button, Field, Input, Screen } from "@/src/components/ui";
+import { Segmented } from "@/src/components/page";
 import { LocationPicker } from "@/src/components/location-picker";
-import { DropdownField, PickerSheet, type PickerItem } from "@/src/components/picker-sheet";
+import { DropdownField, PickerSheet, Select, type PickerItem } from "@/src/components/picker-sheet";
 import { useAuth } from "@/src/lib/auth";
 import { toast } from "@/src/lib/feedback";
 import {
@@ -57,7 +59,19 @@ const TERTIARY_TYPES = [
 
 type Department = { id: string; name: string; faculty: string | null };
 
-const LEVELS = ["100", "200", "300", "400", "500", "600"];
+const LEVEL_OPTIONS = [
+  { value: "100", label: "100 Level" },
+  { value: "200", label: "200 Level" },
+  { value: "300", label: "300 Level" },
+  { value: "400", label: "400 Level" },
+  { value: "500", label: "500 Level" },
+  { value: "600", label: "600 Level" },
+  { value: "ND1", label: "ND 1" },
+  { value: "ND2", label: "ND 2" },
+  { value: "HND1", label: "HND 1" },
+  { value: "HND2", label: "HND 2" },
+  { value: "Postgraduate", label: "Postgraduate" },
+];
 
 /** Schools closer than this to the student are listed first as "near me". */
 const NEAR_KM = 80;
@@ -338,6 +352,7 @@ export default function OnboardingScreen() {
         is_complete: true,
         updated_at: new Date().toISOString(),
       });
+      await AsyncStorage.setItem(`campusos.hasCampus.${user.id}`, "1").catch(() => undefined);
 
       await refreshKind();
       if (added > 0) toast.success(`${added} class${added === 1 ? "" : "es"} added from your department`);
@@ -380,13 +395,17 @@ export default function OnboardingScreen() {
         </AppText>
       )}
       {home && nearItems.length > 0 ? (
-        <View style={styles.chips}>
-          <Chip label={`Near me (${nearItems.length})`} active={!showAll} onPress={() => setShowAll(false)} />
-          <Chip label={`All schools (${allItems.length})`} active={showAll} onPress={() => setShowAll(true)} />
-        </View>
+        <Segmented
+          value={showAll ? "all" : "near"}
+          onChange={(v) => setShowAll(v === "all")}
+          options={[
+            { value: "near", label: `Near me (${nearItems.length})` },
+            { value: "all", label: `All (${allItems.length})` },
+          ]}
+        />
       ) : home ? (
         <AppText muted size={12}>
-          No listed schools within {NEAR_KM} km. Showing every school, closest first.
+          Showing all schools, closest first.
         </AppText>
       ) : null}
     </View>
@@ -404,14 +423,12 @@ export default function OnboardingScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={{ gap: 6 }}>
-            <AppText size={30} weight="700">
-              {admittedMode ? "Congratulations!" : "Pick your school"}
+          <View style={{ gap: 4 }}>
+            <AppText size={28} weight="700">
+              {admittedMode ? "Select your school" : "Pick your school"}
             </AppText>
-            <AppText muted size={15}>
-              {admittedMode
-                ? "Which school admitted you? Choose it with your department and level, and we'll set up your classes."
-                : "Housing, study tools and listings are scoped to the school you attend."}
+            <AppText muted size={14}>
+              {admittedMode ? "Choose your school, department and level." : "Sets your campus feed and classes."}
             </AppText>
           </View>
 
@@ -419,21 +436,17 @@ export default function OnboardingScreen() {
             <Ionicons name="location" size={18} color={colors.fg} />
             <View style={{ flex: 1 }}>
               <AppText size={12} muted>
-                {locating
-                  ? "Finding schools near you…"
-                  : home
-                    ? "Showing schools near"
-                    : "Turn on location to see schools near you"}
+                {locating ? "Finding nearby schools…" : "Near"}
               </AppText>
               <AppText size={14} weight="600" numberOfLines={1}>
-                {home?.label || "No location set"}
+                {home?.label || "Location not set"}
               </AppText>
             </View>
             {locating ? (
               <ActivityIndicator color={colors.fg} />
             ) : (
               <Pressable onPress={() => setPicking(true)} hitSlop={8}>
-                <AppText size={13} weight="700" style={{ color: colors.fg, opacity: 0.8 }}>
+                <AppText size={13} weight="700" style={{ color: colors.accent }}>
                   {home ? "Change" : "Set"}
                 </AppText>
               </Pressable>
@@ -450,11 +463,6 @@ export default function OnboardingScreen() {
           {locNote ? (
             <AppText muted size={13}>
               {locNote}
-            </AppText>
-          ) : null}
-          {home ? (
-            <AppText muted size={12} style={{ marginTop: -6 }}>
-              Not studying in this city? Tap Change, or open the school list and choose All schools.
             </AppText>
           ) : null}
 
@@ -478,12 +486,7 @@ export default function OnboardingScreen() {
           </View>
 
           <View style={[styles.card, { backgroundColor: colors.surface }]}>
-            <View style={{ gap: 4 }}>
-              <AppText weight="700">{admittedMode ? "Department and level" : "Academic details (optional)"}</AppText>
-              <AppText muted size={12}>
-                Your department's classes and lecturers are added for you.
-              </AppText>
-            </View>
+            <AppText weight="700">{admittedMode ? "Department and level" : "Academic details (optional)"}</AppText>
             {departments.length > 0 && !typingDept ? (
               <>
                 <DropdownField
@@ -499,8 +502,8 @@ export default function OnboardingScreen() {
                     setDepartmentId("");
                   }}
                 >
-                  <AppText size={12} weight="600" style={{ color: colors.fg, opacity: 0.75 }}>
-                    My department isn't listed
+                  <AppText size={12} weight="600" style={{ color: colors.accent }}>
+                    My department isn&apos;t listed
                   </AppText>
                 </Pressable>
               </>
@@ -517,19 +520,13 @@ export default function OnboardingScreen() {
                 />
               </Field>
             )}
-            <Field label="Level">
-              <View style={styles.chips}>
-                {LEVELS.map((l) => (
-                  <Chip key={l} label={l} active={academicLevel === l} onPress={() => setAcademicLevel(l)} />
-                ))}
-              </View>
-              <Input
-                placeholder="Other, e.g. ND1 or HND2"
-                value={LEVELS.includes(academicLevel) ? "" : academicLevel}
-                onChangeText={setAcademicLevel}
-                style={{ backgroundColor: colors.bg }}
-              />
-            </Field>
+            <Select
+              label="Level"
+              value={academicLevel || null}
+              options={LEVEL_OPTIONS}
+              placeholder="Select level"
+              onChange={setAcademicLevel}
+            />
           </View>
 
           {error ? (

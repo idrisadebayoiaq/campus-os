@@ -3,7 +3,8 @@ import * as ImagePicker from "expo-image-picker";
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { ChipRow, Group, ListRow, PageShell, Section, Segmented } from "@/src/components/page";
+import { Group, ListRow, PageShell, Section, Segmented } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, Avatar, Button, Field, Input, PasswordInput } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { actionSheet, notify } from "@/src/lib/feedback";
@@ -12,7 +13,19 @@ import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
-const LEVELS = ["100", "200", "300", "400", "500", "600"].map((v) => ({ value: v, label: `${v}L` }));
+const LEVELS = [
+  { value: "100", label: "100L" },
+  { value: "200", label: "200L" },
+  { value: "300", label: "300L" },
+  { value: "400", label: "400L" },
+  { value: "500", label: "500L" },
+  { value: "600", label: "600L" },
+  { value: "ND1", label: "ND1" },
+  { value: "ND2", label: "ND2" },
+  { value: "HND1", label: "HND1" },
+  { value: "HND2", label: "HND2" },
+  { value: "Postgraduate", label: "Postgraduate" },
+];
 
 function sessions() {
   const y = new Date().getFullYear();
@@ -77,7 +90,8 @@ export default function ProfileEditScreen() {
       setPhone(p?.phone || "");
       setAvatarUrl(p?.avatar_url || null);
       setBlockers((b.data as string[] | null) ?? []);
-      setLevel(String(s?.academic_level ?? "").replace(/l$/i, ""));
+      const rawLevel = String(s?.academic_level ?? "").trim();
+      setLevel(/^\d+l$/i.test(rawLevel) ? rawLevel.slice(0, -1) : rawLevel);
       setDepartment(String(s?.department_name ?? ""));
       setProgramme(String(s?.programme_name ?? ""));
       setSession(String(s?.academic_session ?? ""));
@@ -249,7 +263,7 @@ export default function ProfileEditScreen() {
           <Field label="Preferred name">
             <Input value={preferredName} onChangeText={setPreferredName} placeholder="Optional" />
           </Field>
-          <Field label="Phone" hint="Never shown publicly.">
+          <Field label="Phone">
             <Input value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="0801 234 5678" />
           </Field>
           <Field label="Email">
@@ -261,18 +275,14 @@ export default function ProfileEditScreen() {
       {!isExamPrep ? (
         <Section title="Studies">
           <View style={[styles.card, { backgroundColor: colors.surface }]}>
-            <Field label="Level">
-              <ChipRow options={LEVELS} value={level} onChange={setLevel} />
-            </Field>
+            <Select label="Level" value={level || null} options={LEVELS} placeholder="Select level" onChange={setLevel} />
             <Field label="Programme">
               <Input value={programme} onChangeText={setProgramme} placeholder="e.g. Computer Science" />
             </Field>
             <Field label="Department">
               <Input value={department} onChangeText={setDepartment} />
             </Field>
-            <Field label="Session">
-              <ChipRow options={sessionOptions} value={session} onChange={setSession} />
-            </Field>
+            <Select label="Session" value={session || null} options={sessionOptions} placeholder="Select session" onChange={setSession} />
             <Field label="Semester">
               <Segmented
                 options={[

@@ -44,7 +44,7 @@ export default async function AdminSchoolsPage({ searchParams }: { searchParams:
       <div className="mx-auto max-w-2xl space-y-8 py-10">
         <PageHeader
           title="Register schools"
-          description="Only CampusOS staff can register schools and link school authority accounts. Authorities must sign up on the portal first."
+          description="Verify school authority requests and link institutions."
         />
         <section className="space-y-3">
           <h2 className="text-lg font-medium">
@@ -54,7 +54,7 @@ export default async function AdminSchoolsPage({ searchParams }: { searchParams:
             (requests as SchoolRequestRow[]).map((r) => <SchoolRequestReview key={r.id} request={r} />)
           ) : (
             <p className="rounded-xl border border-border px-4 py-6 text-sm text-muted">
-              No school requests waiting. When someone signs up as a school authority and sends a request, it shows here.
+              No school requests waiting.
             </p>
           )}
         </section>

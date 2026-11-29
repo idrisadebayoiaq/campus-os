@@ -154,18 +154,23 @@ export function EnquiryBoard({
                     {tab === "open" ? (
                       <>
                         {quickReplies.length ? (
-                          <div className="flex flex-wrap gap-2">
-                            {quickReplies.map((q) => (
-                              <button
-                                key={q.id}
-                                type="button"
-                                disabled={busy === e.id}
-                                onClick={() => setDrafts((d) => ({ ...d, [e.id]: q.body }))}
-                                className="rounded-full border border-border px-3 py-1 text-xs hover:bg-surface"
-                              >
-                                {q.label}
-                              </button>
-                            ))}
+                          <div>
+                            <select
+                              value=""
+                              aria-label="Insert quick reply"
+                              onChange={(ev) => {
+                                const found = quickReplies.find((q) => q.id === ev.target.value);
+                                if (found) setDrafts((d) => ({ ...d, [e.id]: found.body }));
+                              }}
+                              className="h-9 rounded-full border border-border bg-bg px-3 text-xs"
+                            >
+                              <option value="">Insert quick reply…</option>
+                              {quickReplies.map((q) => (
+                                <option key={q.id} value={q.id}>
+                                  {q.label}
+                                </option>
+                              ))}
+                            </select>
                           </div>
                         ) : null}
                         <div className="flex flex-wrap gap-2">
@@ -197,7 +202,7 @@ export function EnquiryBoard({
 
       <section className="space-y-3 rounded-2xl border border-border p-4">
         <h2 className="font-medium">Quick replies</h2>
-        <p className="text-sm text-muted">Saved answers you can drop into any reply, e.g. “Yes, it&apos;s still available.”</p>
+        <p className="text-sm text-muted">Saved replies you can insert into any enquiry.</p>
         {quickReplies.map((q) => (
           <div key={q.id} className="flex items-start justify-between gap-3 text-sm">
             <p>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { DateTimeField } from "@/src/components/date-time-picker";
-import { Empty, Notice, PageShell, ScrollChips } from "@/src/components/page";
+import { Empty, Notice, PageShell } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { TxGrouped } from "@/src/components/tx-rows";
 import { AppText, Button } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
@@ -143,8 +144,10 @@ export default function TransactionsScreen() {
       </View>
 
       <View style={{ gap: 10 }}>
-        <ScrollChips options={TYPE_FILTERS} value={type} onChange={setType} />
-        <ScrollChips options={DATE_FILTERS} value={range} onChange={setRange} />
+        <View style={styles.filters}>
+          <Select compact title="Type" value={type} options={TYPE_FILTERS} onChange={setType} />
+          <Select compact title="Period" value={range} options={DATE_FILTERS} onChange={setRange} />
+        </View>
         {range === "custom" ? (
           <View style={styles.dates}>
             <View style={{ flex: 1 }}>
@@ -178,5 +181,6 @@ export default function TransactionsScreen() {
 const styles = StyleSheet.create({
   summary: { borderRadius: radii.xl, padding: 18, flexDirection: "row", alignItems: "center", gap: 16 },
   divider: { width: 1, alignSelf: "stretch" },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   dates: { flexDirection: "row", gap: 10 },
 });

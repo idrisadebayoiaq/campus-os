@@ -78,6 +78,7 @@ export function MediaGallery({
   index,
   onIndexChange,
   placeholderColor = "#3C315B",
+  fit = "cover",
 }: {
   items: GalleryItem[];
   height?: number;
@@ -85,6 +86,7 @@ export function MediaGallery({
   index: number;
   onIndexChange: (next: number) => void;
   placeholderColor?: string;
+  fit?: "cover" | "contain";
 }) {
   const listRef = useRef<FlatList<GalleryItem>>(null);
   const current = useRef(index);
@@ -119,6 +121,7 @@ export function MediaGallery({
         showsHorizontalScrollIndicator={false}
         keyExtractor={(item, i) => `${item.url}-${i}`}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+        initialScrollIndex={index > 0 && index < items.length ? index : undefined}
         onMomentumScrollEnd={onScrollEnd}
         initialNumToRender={2}
         windowSize={3}
@@ -126,7 +129,7 @@ export function MediaGallery({
           item.kind === "video" ? (
             <VideoSlide url={item.url} width={width} height={height} active={i === index} />
           ) : (
-            <Image source={{ uri: item.url }} style={{ width, height }} resizeMode="cover" />
+            <Image source={{ uri: item.url }} style={{ width, height }} resizeMode={fit} />
           )
         }
       />

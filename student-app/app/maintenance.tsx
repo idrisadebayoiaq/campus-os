@@ -1,7 +1,8 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { ChipRow, Empty, Group, ListRow, Notice, PageShell, Pill, Section, type Tone } from "@/src/components/page";
+import { Empty, Group, ListRow, Notice, PageShell, Pill, Section, type Tone } from "@/src/components/page";
+import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Field, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
@@ -106,7 +107,7 @@ export default function MaintenanceScreen() {
     setTitle("");
     setDetails("");
     setUrgency("normal");
-    notify("Request sent", "Your agent has been told. You'll get a notification when they update it.");
+    notify("Request sent", "Your agent was notified.");
     void load();
   }
 
@@ -159,7 +160,14 @@ export default function MaintenanceScreen() {
           </AppText>
         ) : null}
         {r.status === "open" || r.status === "in_progress" ? (
-          <Button title="Cancel request" variant="ghost" compact loading={busy === r.id} onPress={() => cancel(r)} style={{ alignSelf: "flex-start", paddingHorizontal: 0 }} />
+          <Button
+            title="Cancel request"
+            variant="ghost"
+            compact
+            loading={busy === r.id}
+            onPress={() => cancel(r)}
+            style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
+          />
         ) : null}
       </View>
     );
@@ -168,7 +176,6 @@ export default function MaintenanceScreen() {
   return (
     <PageShell
       title="Repairs"
-      subtitle="Report a problem in your room"
       loading={loading || tenancyLoading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -177,8 +184,8 @@ export default function MaintenanceScreen() {
       }}
     >
       {tenancy ? (
-        <Section title="Report a problem" hint="Your agent and their managers are notified straight away.">
-          <ChipRow options={CATEGORIES} value={category} onChange={setCategory} />
+        <Section title="Report a problem">
+          <Select label="Category" value={category} options={CATEGORIES} onChange={setCategory} />
           <Field label="What's wrong?">
             <Input value={title} onChangeText={setTitle} maxLength={120} placeholder="e.g. Kitchen tap is leaking" />
           </Field>
@@ -188,20 +195,18 @@ export default function MaintenanceScreen() {
               onChangeText={setDetails}
               maxLength={1500}
               multiline
-              placeholder="Where it is, since when, best time to come in"
-              style={{ minHeight: 96, textAlignVertical: "top", paddingTop: 12 }}
+              placeholder="Location or best time to visit"
+              style={{ minHeight: 88, textAlignVertical: "top", paddingTop: 12 }}
             />
           </Field>
-          <Field label="How urgent?">
-            <ChipRow options={URGENCY} value={urgency} onChange={setUrgency} />
-          </Field>
+          <Select label="Urgency" value={urgency} options={URGENCY} onChange={setUrgency} />
           {urgency === "urgent" ? (
-            <Notice tone="warn">For fire, gas or a break-in, call emergency services first, then message your agent.</Notice>
+            <Notice tone="warn">For fire, gas, or break-ins, call emergency services first.</Notice>
           ) : null}
           <Button title="Send request" loading={busy === "new"} disabled={title.trim().length < 3} onPress={() => void send()} />
         </Section>
       ) : (
-        <Notice>You can report repairs once you have an active tenancy. Your agent adds you as a tenant when you move in.</Notice>
+        <Notice>Repairs unlock once you have an active tenancy.</Notice>
       )}
 
       {active.length ? (
@@ -216,7 +221,7 @@ export default function MaintenanceScreen() {
         </Section>
       ) : null}
 
-      {!rows.length && tenancy ? <Empty icon="construct-outline" title="No repair requests" body="Anything broken? Report it above and track it here." /> : null}
+      {!rows.length && tenancy ? <Empty icon="construct-outline" title="No repair requests" /> : null}
 
       {!tenancy && !rows.length ? (
         <Group>

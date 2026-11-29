@@ -174,7 +174,9 @@ export default function ProfileScreen() {
     ]);
   }
 
-  const studyLine = [bits.level ? `${bits.level.replace(/l$/i, "")}L` : null, bits.programme || null]
+  const cleanLevel = bits.level.replace(/l$/i, "").trim();
+  const formattedLevel = cleanLevel ? (/^\d+$/.test(cleanLevel) ? `${cleanLevel}L` : cleanLevel) : null;
+  const studyLine = [formattedLevel, bits.programme || null]
     .filter(Boolean)
     .join(" · ");
   const go = (href: Href) => () => router.push(href);
@@ -295,8 +297,8 @@ export default function ProfileScreen() {
         <MenuGroup title="Activity">
           <ListRow icon="receipt-outline" title="Transaction history" onPress={go("/transactions")} />
           <ListRow icon="card-outline" title="Payments" onPress={go("/payments")} />
-          <ListRow icon="paper-plane-outline" title="Send money" subtitle="To any student's OS Wallet account" onPress={go("/transfer")} />
-          <ListRow icon="pricetag-outline" title="My listings" subtitle="Sell things you no longer use" onPress={go("/my-listings")} />
+          <ListRow icon="paper-plane-outline" title="Send money" onPress={go("/transfer")} />
+          <ListRow icon="pricetag-outline" title="My listings" onPress={go("/my-listings")} />
           {!isExamPrep ? <ListRow icon="star-outline" title="Rate & review" onPress={go("/review")} /> : null}
         </MenuGroup>
 

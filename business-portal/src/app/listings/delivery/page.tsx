@@ -38,7 +38,7 @@ export default async function DeliveryPage() {
       <div className="space-y-10 py-8 sm:py-12">
         <PageHeader
           title="Delivery"
-          description="Choose how far you deliver and what you charge. Students outside every zone can still pick up."
+          description="Set delivery zones and fees."
         />
         {kitchens.map((k) => (
           <section key={k.id} className="space-y-3">

@@ -10,6 +10,7 @@ import { RoomQuizzesPanel } from "@/components/room-quizzes-panel";
 import { RoomReviewsPanel } from "@/components/room-reviews-panel";
 import { RoomSchedulePanel } from "@/components/room-schedule-panel";
 import { RoomStatusBar } from "@/components/room-status-bar";
+import { RouteSelect } from "@/components/room-tab-select";
 import { Container } from "@/components/ui";
 import { ROOM_COLUMNS, type RoomRow } from "@/lib/rooms";
 import { roomLimits, schoolLists } from "@/lib/rooms-server";
@@ -66,19 +67,11 @@ export default async function RoomPage({
 
         <RoomStatusBar room={room} planOk={Boolean(planOk)} />
 
-        <nav className="-mx-1 flex gap-1 overflow-x-auto pb-1">
-          {TABS.map((t) => (
-            <Link
-              key={t.key}
-              href={`/rooms/${id}?tab=${t.key}`}
-              className={`whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium ${
-                tab === t.key ? "bg-accent text-on-accent" : "text-muted hover:bg-surface hover:text-fg"
-              }`}
-            >
-              {t.label}
-            </Link>
-          ))}
-        </nav>
+        <RouteSelect
+          label="Section"
+          value={tab}
+          options={TABS.map((t) => ({ value: t.key, label: t.label, href: `/rooms/${id}?tab=${t.key}` }))}
+        />
 
         {tab === "overview" ? <Overview room={room} planOk={Boolean(planOk)} /> : null}
         {tab === "classes" ? <ClassesTab room={room} /> : null}
@@ -107,10 +100,15 @@ async function Overview({ room, planOk }: { room: RoomRow; planOk: boolean }) {
 async function ClassesTab({ room }: { room: RoomRow }) {
   const supabase = await createClient();
   const [{ data: schedule }, { data: sessions }] = await Promise.all([
-    supabase.from("room_schedule").select("id, title, weekday, on_date, start_time, duration_min, mode").eq("room_id", room.id).eq("active", true).order("weekday"),
+    supabase
+      .from("room_schedule")
+      .select("id, title, weekday, on_date, start_time, duration_min, mode")
+      .eq("room_id", room.id)
+      .eq("active", true)
+      .order("weekday"),
     supabase
       .from("room_sessions")
-      .select("id, title, mode, scheduled_at, ends_at, status, join_url, notes")
+      .select("id, title, mode, scheduled_at, ends_at, status, room_name, join_url, notes")
       .eq("room_id", room.id)
       .gte("scheduled_at", new Date(Date.now() - 14 * 86400_000).toISOString())
       .order("scheduled_at", { ascending: false })
@@ -134,7 +132,11 @@ async function MembersTab({ room }: { room: RoomRow }) {
 
 async function FilesTab({ room }: { room: RoomRow }) {
   const supabase = await createClient();
-  const { data } = await supabase.from("room_files").select("id, name, path, mime, size_bytes, created_at").eq("room_id", room.id).order("created_at", { ascending: false });
+  const { data } = await supabase
+    .from("room_files")
+    .select("id, name, path, mime, size_bytes, created_at")
+    .eq("room_id", room.id)
+    .order("created_at", { ascending: false });
   return <RoomFilesPanel roomId={room.id} files={(data ?? []) as never} />;
 }
 
@@ -167,14 +169,20 @@ async function DebatesTab({ room }: { room: RoomRow }) {
       roomId={room.id}
       debates={(debates ?? []) as never}
       speakers={(speakers ?? []) as never}
-      members={((members ?? []) as { user_id: string; name: string; role: string; status: string }[]).filter((m) => m.status === "active" && m.role !== "owner")}
+      members={((members ?? []) as { user_id: string; name: string; role: string; status: string }[]).filter(
+        (m) => m.status === "active" && m.role !== "owner",
+      )}
     />
   );
 }
 
 async function GroupsTab({ room }: { room: RoomRow }) {
   const supabase = await createClient();
-  const { data: groups } = await supabase.from("room_groups").select("id, name, description, max_members, created_at").eq("room_id", room.id).order("created_at");
+  const { data: groups } = await supabase
+    .from("room_groups")
+    .select("id, name, description, max_members, created_at")
+    .eq("room_id", room.id)
+    .order("created_at");
   const ids = (groups ?? []).map((g) => g.id as string);
   const { data: counts } = ids.length ? await supabase.from("room_group_members").select("group_id").in("group_id", ids) : { data: [] };
   const sizes: Record<string, number> = {};

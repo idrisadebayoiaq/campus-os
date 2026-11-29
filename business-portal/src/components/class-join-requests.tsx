@@ -34,10 +34,7 @@ export function ClassJoinRequests({ classId, requests }: { classId: string; requ
   if (!requests.length) return null;
   return (
     <section className="space-y-3">
-      <div>
-        <h2 className="text-lg font-medium">Waiting for approval · {requests.length}</h2>
-        <p className="text-sm text-muted">These students used the join code. They get into the class and its chat once you approve.</p>
-      </div>
+      <h2 className="text-lg font-medium">Join requests · {requests.length}</h2>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       <ul className="divide-y divide-border rounded-xl border border-border">
         {requests.map((r) => (

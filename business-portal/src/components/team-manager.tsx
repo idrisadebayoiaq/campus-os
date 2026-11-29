@@ -97,8 +97,7 @@ export function TeamManager({ businessId, members }: { businessId: string; membe
           Add
         </Button>
         <p className="text-xs text-muted sm:col-span-3">
-          Staff handle orders, viewings and chats. Managers can also edit the menu, slots, deals and delivery. Only you
-          manage the team, payouts and refunds.
+          Staff handle orders, viewings and chats. Managers also edit listings and deals.
         </p>
       </form>
     </div>

@@ -113,7 +113,7 @@ export default function SupportAssistantScreen() {
             CampusOS Assistant
           </AppText>
           <AppText muted size={12} numberOfLines={1}>
-            Replies instantly · can pass you to a person
+            Instant · escalates to support
           </AppText>
         </View>
         <Pressable

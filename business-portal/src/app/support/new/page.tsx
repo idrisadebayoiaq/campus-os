@@ -28,8 +28,7 @@ export default async function NewTicketPage({
           </Link>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight">Chat with support</h1>
           <p className="mt-1 text-sm text-muted">
-            A person on the CampusOS support team will reply in the ticket chat. You&apos;ll get a
-            notification when they do.
+            We&apos;ll notify you here when our team replies.
           </p>
         </div>
         <div className="rounded-3xl border border-border bg-surface p-5 sm:p-6">

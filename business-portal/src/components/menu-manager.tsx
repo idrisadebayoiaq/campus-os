@@ -46,8 +46,10 @@ export function MenuManager({ items }: { items: MenuItem[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [price, setPrice] = useState<Record<string, string>>({});
+  const [catFilter, setCatFilter] = useState("all");
 
   const categories = [...new Set(items.map((i) => i.category || "Meals"))];
+  const shownCategories = catFilter === "all" ? categories : categories.filter((c) => c === catFilter);
 
   async function patch(id: string, values: Record<string, unknown>) {
     const supabase = createClient();
@@ -107,8 +109,25 @@ export function MenuManager({ items }: { items: MenuItem[] }) {
 
   return (
     <div className="space-y-8">
+      {categories.length > 1 ? (
+        <div className="flex items-center gap-2">
+          <select
+            value={catFilter}
+            onChange={(e) => setCatFilter(e.target.value)}
+            aria-label="Filter by category"
+            className="h-10 rounded-full border border-border bg-bg px-3 text-sm"
+          >
+            <option value="all">All categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       {message ? <p className="text-sm text-red-600">{message}</p> : null}
-      {categories.map((cat) => (
+      {shownCategories.map((cat) => (
         <section key={cat} className="space-y-2">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-muted">{cat}</h2>
           <div className="divide-y divide-border rounded-md border border-border">
@@ -154,16 +173,14 @@ export function MenuManager({ items }: { items: MenuItem[] }) {
                           {expanded ? "Close" : "Options"}
                         </Button>
                         <Link href={`/listings/food/${item.id}`} className="text-xs underline underline-offset-2">
-                          Photos
+                          Edit & photos
                         </Link>
                       </div>
                     </div>
 
                     {expanded ? (
                       <div className="mt-3 space-y-4 rounded-md border border-border bg-surface/40 p-3">
-                        <p className="text-muted">
-                          Sizes and add-ons students pick before adding to the cart, e.g. Size: Small / Large (+₦500).
-                        </p>
+                        <p className="text-muted">Sizes & extras for this dish</p>
                         {item.menu_option_groups.map((g) => (
                           <div key={g.id} className="space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
