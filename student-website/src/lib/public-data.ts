@@ -72,6 +72,7 @@ export async function getPublicProfile(handle: string): Promise<PublicProfile | 
 }
 
 export function postMediaUrl(path: string) {
+  if (/^https?:\/\//i.test(path)) return path;
   return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/post-media/${path}`;
 }
 

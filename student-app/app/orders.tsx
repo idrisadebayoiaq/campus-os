@@ -13,7 +13,7 @@ import { notify, toast } from "@/src/lib/feedback";
 import { callPaystack } from "@/src/lib/payments";
 import { PAY_RETURN_URL, usePaySheet } from "@/src/lib/pay-sheet";
 import { recall, remember } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -174,8 +174,7 @@ function OrdersScreen() {
   useEffect(() => {
     void load();
     if (!user) return;
-    const channel = supabase
-      .channel(`my-orders-${user.id}`)
+    const channel = liveChannel(`my-orders-${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "food_orders", filter: `student_id=eq.${user.id}` }, () => void load())
       .subscribe();
     return () => {

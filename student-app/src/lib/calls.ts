@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { AppState, PermissionsAndroid, Platform, type Permission } from "react-native";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 
 // LiveKit needs its WebRTC globals installed once, before the first call.
 try {
@@ -202,8 +202,7 @@ export function useIncomingCalls() {
   useEffect(() => {
     if (!user) return;
     void sweep();
-    const channel = supabase
-      .channel(`incoming-calls-${user.id}`)
+    const channel = liveChannel(`incoming-calls-${user.id}`)
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "call_participants", filter: `user_id=eq.${user.id}` },

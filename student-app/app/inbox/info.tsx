@@ -14,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { ActionTiles, Card, Divider, Hero, InfoScreen, MediaStrip, Row, type Tile } from "@/src/components/info-parts";
+import { GroupPrivacyFields, type PrivacyValue } from "@/src/components/group-privacy";
 import { RoleBadges, useRoleBadges } from "@/src/components/role-badges";
 import { ClassInfo, RoomInfo } from "@/src/components/space-info";
 import { AppText, Avatar, Button } from "@/src/components/ui";
@@ -29,8 +30,10 @@ import {
   loadChatInfo,
   loadSpaceInfo,
   memberLabel,
+  privacyLine,
   removeGroupMember,
   setGroupAdmin,
+  setGroupPrivacy,
   setMuted,
   updateGroup,
   type ChatInfo,
@@ -62,6 +65,7 @@ export default function ChatInfoScreen() {
   const [edit, setEdit] = useState<Edit>(null);
   const [saving, setSaving] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [privDraft, setPrivDraft] = useState<PrivacyValue | null>(null);
   const badges = useRoleBadges(peer && !peer.business ? peer.id : null);
 
   const load = useCallback(async () => {
@@ -155,6 +159,24 @@ export default function ChatInfoScreen() {
     } catch (e) {
       toast.error(fail, errorText(e));
     }
+  }
+
+  const privacy: PrivacyValue = privDraft ?? {
+    visibility: info.visibility === "public" ? "public" : "private",
+    joinMode: info.join_mode === "open" ? "open" : "request",
+    levels: info.allowed_levels ?? [],
+  };
+
+  async function changePrivacy(patch: Partial<PrivacyValue>) {
+    const next = { ...privacy, ...patch };
+    setPrivDraft(next);
+    try {
+      await setGroupPrivacy(chatId, next);
+    } catch (e) {
+      toast.error("Couldn't save", errorText(e));
+    }
+    await load();
+    setPrivDraft(null);
   }
 
   async function saveEdit() {
@@ -490,6 +512,25 @@ export default function ChatInfoScreen() {
               />
             }
           />
+          <Divider />
+          <View style={{ padding: 16 }}>
+            <GroupPrivacyFields value={privacy} onChange={(p) => void changePrivacy(p)} />
+          </View>
+          {privacy.visibility === "public" && (privacy.joinMode === "request" || !!info.pending_requests) ? (
+            <>
+              <Divider />
+              <Row
+                icon="person-add-outline"
+                title={`Join requests${info.pending_requests ? ` (${info.pending_requests})` : ""}`}
+                onPress={() => router.push(`/inbox/join-requests?id=${chatId}` as never)}
+                right={<View />}
+              />
+            </>
+          ) : null}
+        </Card>
+      ) : isGroup ? (
+        <Card>
+          <Row icon="globe-outline" title={privacyLine(info)} />
         </Card>
       ) : null}
 

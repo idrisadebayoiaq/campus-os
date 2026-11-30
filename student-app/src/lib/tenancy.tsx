@@ -9,7 +9,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { useAuth } from "@/src/lib/auth";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 
 export type ActiveTenancy = {
   id: string;
@@ -69,8 +69,7 @@ export function TenancyProvider({ children }: { children: ReactNode }) {
   // Pick up changes the agent makes (handover, tenancy ended) without needing a restart.
   useEffect(() => {
     if (!user) return;
-    const channel = supabase
-      .channel(`tenancy-${user.id}`)
+    const channel = liveChannel(`tenancy-${user.id}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "tenancies", filter: `student_id=eq.${user.id}` },

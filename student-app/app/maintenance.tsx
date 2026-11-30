@@ -6,7 +6,7 @@ import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Field, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTenancy } from "@/src/lib/tenancy";
 
 type Request = {
@@ -80,8 +80,7 @@ export default function MaintenanceScreen() {
 
   useEffect(() => {
     if (!user) return;
-    const channel = supabase
-      .channel(`maintenance-${user.id}`)
+    const channel = liveChannel(`maintenance-${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "maintenance_requests", filter: `student_id=eq.${user.id}` }, () => void load())
       .subscribe();
     return () => {

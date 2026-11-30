@@ -15,7 +15,7 @@ import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
 import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -49,6 +49,7 @@ function iconFor(n: NotificationRow): keyof typeof Ionicons.glyphMap {
   if (link.startsWith("/roles")) return "ribbon-outline";
   if (link.startsWith("/study/assignment")) return "document-text-outline";
   if (link.startsWith("/study/announcements")) return "megaphone-outline";
+  if (link.startsWith("/study/feed")) return "bulb-outline";
   if (link.startsWith("/rooms")) return "people-circle-outline";
   if (link.startsWith("/post") || link.startsWith("/hashtag")) return "chatbubble-ellipses-outline";
   if (link.startsWith("/people") || link.startsWith("/inbox/requests")) return "person-add-outline";
@@ -126,8 +127,7 @@ export default function NotificationsScreen() {
 
   useEffect(() => {
     if (!user) return;
-    const channel = supabase
-      .channel(`notifications-${user.id}`)
+    const channel = liveChannel(`notifications-${user.id}`)
       .on(
         "postgres_changes",
         {

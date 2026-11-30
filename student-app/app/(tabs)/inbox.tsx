@@ -20,8 +20,10 @@ import {
   Screen,
   TAB_BAR_CLEARANCE,
 } from "@/src/components/ui";
+import { DEFAULT_PRIVACY, GroupPrivacyFields, type PrivacyValue } from "@/src/components/group-privacy";
 import { useAuth } from "@/src/lib/auth";
 import { actionSheet } from "@/src/lib/feedback";
+import { setGroupPrivacy } from "@/src/lib/group";
 import {
   INBOX_FILTERS,
   clearConversation,
@@ -34,7 +36,7 @@ import {
   type ConversationListItem,
 } from "@/src/lib/messaging";
 import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -77,6 +79,7 @@ export default function InboxScreen() {
   const [composeOpen, setComposeOpen] = useState(false);
   const [peerEmail, setPeerEmail] = useState("");
   const [groupTitle, setGroupTitle] = useState("");
+  const [privacy, setPrivacy] = useState<PrivacyValue>(DEFAULT_PRIVACY);
   const [composeBusy, setComposeBusy] = useState(false);
   const [composeError, setComposeError] = useState<string | null>(null);
 
@@ -101,8 +104,7 @@ export default function InboxScreen() {
 
   useEffect(() => {
     if (!user) return;
-    const channel = supabase
-      .channel(`inbox-${user.id}`)
+    const channel = liveChannel(`inbox-${user.id}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages" },
@@ -217,8 +219,12 @@ export default function InboxScreen() {
         title: groupTitle.trim(),
         memberIds: [],
       });
+      if (privacy.visibility === "public") {
+        await setGroupPrivacy(id, privacy).catch(() => undefined);
+      }
       setComposeOpen(false);
       setGroupTitle("");
+      setPrivacy(DEFAULT_PRIVACY);
       router.push(`/inbox/${id}`);
       // A new group starts with just you, so go straight to picking who to add.
       router.push(`/inbox/add-members?id=${id}` as never);
@@ -235,6 +241,13 @@ export default function InboxScreen() {
         <AppText size={26} weight="700" style={{ flex: 1 }}>
           Chat
         </AppText>
+        <Pressable
+          onPress={() => router.push("/inbox/discover-groups" as never)}
+          style={[styles.fabSmall, { backgroundColor: colors.surface, marginRight: 8 }]}
+          accessibilityLabel="Discover groups"
+        >
+          <Ionicons name="compass-outline" size={20} color={colors.fg} />
+        </Pressable>
         <Pressable
           onPress={() => router.push("/calls" as never)}
           style={[styles.fabSmall, { backgroundColor: colors.surface, marginRight: 8 }]}
@@ -479,6 +492,9 @@ export default function InboxScreen() {
                 { backgroundColor: colors.inputBg, borderColor: colors.inputBorder, borderWidth: 1.5, color: colors.fg },
               ]}
             />
+            {groupTitle.trim() ? (
+              <GroupPrivacyFields value={privacy} onChange={(p) => setPrivacy((cur) => ({ ...cur, ...p }))} />
+            ) : null}
             <Pressable
               onPress={() => void startGroup()}
               disabled={composeBusy}

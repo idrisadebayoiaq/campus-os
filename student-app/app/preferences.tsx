@@ -32,6 +32,7 @@ type NotifKey =
   | "lecture_alerts"
   | "examination_alerts"
   | "study_group_messages"
+  | "study_tips"
   | "housing_alerts"
   | "campus_announcements"
   | "marketing_email";
@@ -43,6 +44,7 @@ const DEFAULT_NOTIFS: NotifState = {
   lecture_alerts: true,
   examination_alerts: true,
   study_group_messages: true,
+  study_tips: true,
   housing_alerts: true,
   campus_announcements: true,
   marketing_email: false,
@@ -53,6 +55,7 @@ const NOTIF_ROWS: { key: NotifKey; label: string; icon: keyof typeof Ionicons.gl
   { key: "lecture_alerts", label: "Classes", icon: "school-outline" },
   { key: "examination_alerts", label: "Exams", icon: "document-text-outline" },
   { key: "study_group_messages", label: "Study groups", icon: "people-outline" },
+  { key: "study_tips", label: "Study tips", icon: "bulb-outline" },
   { key: "housing_alerts", label: "Room matches", icon: "home-outline" },
   { key: "campus_announcements", label: "Announcements", icon: "megaphone-outline" },
   { key: "marketing_email", label: "Offers by email", icon: "mail-outline" },

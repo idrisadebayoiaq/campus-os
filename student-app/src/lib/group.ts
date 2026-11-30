@@ -1,6 +1,10 @@
 import { rpc } from "@/src/lib/community";
 import { supabase } from "@/src/lib/supabase";
 
+export type GroupVisibility = "private" | "public";
+export type GroupJoinMode = "open" | "request";
+export type GroupJoinStatus = "member" | "pending" | "can_join" | "can_request" | "level_blocked";
+
 export type GroupMember = {
   user_id: string;
   role: string | null;
@@ -19,6 +23,10 @@ export type ChatInfo = {
   created_by: string | null;
   created_by_name: string | null;
   send_policy: "all" | "admins" | null;
+  visibility?: GroupVisibility | null;
+  join_mode?: GroupJoinMode | null;
+  allowed_levels?: string[] | null;
+  pending_requests?: number | null;
   my_role: string | null;
   muted: boolean;
   member_count: number;
@@ -117,6 +125,71 @@ export const updateGroup = (
     p_avatar_url: patch.avatarUrl ?? null,
     p_send_policy: patch.sendPolicy ?? null,
   });
+
+export const GROUP_LEVELS = ["100", "200", "300", "400", "500", "600", "700"] as const;
+
+export type DiscoverGroup = {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  description: string | null;
+  member_count: number;
+  visibility: GroupVisibility;
+  join_mode: GroupJoinMode;
+  allowed_levels: string[];
+  my_status: GroupJoinStatus;
+};
+
+export type JoinRequest = {
+  id: string;
+  user_id: string;
+  name: string;
+  avatar_url: string | null;
+  message: string | null;
+  level: string | null;
+  created_at: string;
+};
+
+export const setGroupPrivacy = (
+  id: string,
+  patch: { visibility?: GroupVisibility; joinMode?: GroupJoinMode; levels?: string[] },
+) =>
+  rpc("set_group_privacy", {
+    p_conversation: id,
+    p_visibility: patch.visibility ?? null,
+    p_join_mode: patch.joinMode ?? null,
+    p_levels: patch.levels ?? null,
+  });
+
+export const discoverGroups = (query: string, limit = 30) =>
+  rpc<DiscoverGroup[]>("discover_groups", { p_query: query.trim() || null, p_limit: limit });
+
+/** Returns 'joined' (open group), 'requested' (waiting for an admin) or 'member'. */
+export const joinGroup = (id: string, message?: string) =>
+  rpc<"joined" | "requested" | "member">("join_group", { p_conversation: id, p_message: message?.trim() || null });
+
+export const cancelGroupJoin = (id: string) => rpc("cancel_group_join", { p_conversation: id });
+
+export const loadJoinRequests = (id: string) => rpc<JoinRequest[]>("group_join_requests_for", { p_conversation: id });
+
+export const respondGroupJoin = (request: string, approve: boolean) =>
+  rpc("respond_group_join", { p_request: request, p_approve: approve });
+
+export const levelsLabel = (levels: string[] | null | undefined) => {
+  const l = (levels ?? []).filter(Boolean);
+  if (!l.length) return "Any level";
+  const numeric = l.every((x) => /^\d+$/.test(x));
+  return numeric ? `${l.join(", ")} level` : l.join(", ");
+};
+
+/** Short one-liner such as "Public · Requests · 200 level". */
+export function privacyLine(info: { visibility?: string | null; join_mode?: string | null; allowed_levels?: string[] | null }) {
+  const pub = info.visibility === "public";
+  const parts = [pub ? "Public" : "Private"];
+  if (pub) parts.push(info.join_mode === "open" ? "Anyone can join" : "Requests");
+  parts.push(levelsLabel(info.allowed_levels));
+  return parts.join(" · ");
+}
 
 export const addGroupMembers = (id: string, users: string[]) =>
   rpc<number>("group_add_members", { p_conversation: id, p_users: users });

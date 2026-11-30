@@ -32,6 +32,7 @@ const CHANNELS: Record<string, { id: string; sound: string }> = {
   call: { id: "campusos_call_s3", sound: "campusos_call_long" },
   money: { id: "campusos_money_s2", sound: "campusos_money" },
   school: { id: "campusos_school_s2", sound: "campusos_other" },
+  study: { id: "campusos_study_s1", sound: "campusos_other" },
 };
 const studentChannel = (category?: string | null) => (category && CHANNELS[category]) || CHANNELS.general;
 

@@ -1,6 +1,6 @@
 import { supabase } from "@/src/lib/supabase";
 import type { PickedFile } from "@/src/lib/chat-media";
-import { uploadLocalFile } from "@/src/lib/upload";
+import { isFullUrl, uploadLocalFile } from "@/src/lib/upload";
 
 /* ------------------------------ helpers ------------------------------ */
 
@@ -67,6 +67,7 @@ export async function uploadPicked(bucket: string, folder: string, f: PickedFile
 
 export function publicMediaUrl(bucket: string, path: string | null | undefined) {
   if (!path) return null;
+  if (isFullUrl(path)) return path;
   return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
 }
 

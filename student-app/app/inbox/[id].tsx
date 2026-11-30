@@ -87,7 +87,7 @@ import { stripMarkdown } from "@/src/lib/markdown";
 import { RichText } from "@/src/components/rich-text";
 import { speakText, stopSpeaking } from "@/src/lib/speech";
 import { TICKET_STATUS_LABEL, type SupportTicketInfo } from "@/src/lib/support";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { localFilePart } from "@/src/lib/upload";
 import { useTheme, useThemeControls } from "@/src/theme/ThemeProvider";
 
@@ -469,8 +469,7 @@ export default function ChatThreadScreen() {
 
   useEffect(() => {
     if (!id) return;
-    const channel = supabase
-      .channel(`thread-${id}`)
+    const channel = liveChannel(`thread-${id}`)
       .on(
         "postgres_changes",
         {

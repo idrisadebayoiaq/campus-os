@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStudentKind } from "@/src/lib/student-kind";
+import { useUnreadMessageCount } from "@/src/lib/unread";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -127,6 +128,7 @@ export function FloatingTabBar({ state }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const segments = useSegments();
   const [moreOpen, setMoreOpen] = useState(false);
+  const unreadChats = useUnreadMessageCount(segments.join("/"));
   const lightBar =
     colors.tabBar.toLowerCase() === "#ab9ff2" ||
     colors.tabBar.toLowerCase() === "#f2f2f2" ||
@@ -209,7 +211,11 @@ export function FloatingTabBar({ state }: TabBarProps) {
                 key={tab.name}
                 accessibilityRole="button"
                 accessibilityState={focused ? { selected: true } : {}}
-                accessibilityLabel={tab.label}
+                accessibilityLabel={
+                  tab.name === CHAT_TAB.name && unreadChats > 0
+                    ? `${tab.label}, ${unreadChats} unread`
+                    : tab.label
+                }
                 hitSlop={8}
                 onPress={() => {
                   if (focused) return;
@@ -232,6 +238,13 @@ export function FloatingTabBar({ state }: TabBarProps) {
                     size={22}
                     color={focused ? colors.tabIconActive : colors.tabIcon}
                   />
+                  {tab.name === CHAT_TAB.name && unreadChats > 0 ? (
+                    <View style={[styles.badge, { borderColor: colors.tabBar }]}>
+                      <Text style={styles.badgeText}>
+                        {unreadChats > 99 ? "99+" : unreadChats}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
               </Pressable>
             );
@@ -306,6 +319,24 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     alignItems: "center",
     justifyContent: "center",
+  },
+  badge: {
+    position: "absolute",
+    top: 2,
+    right: 0,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    backgroundColor: "#22C55E",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeText: {
+    color: "#fff",
+    fontSize: 10,
+    fontWeight: "800",
   },
   backdrop: {
     flex: 1,

@@ -23,3 +23,15 @@ export const supabase = createClient(
     },
   },
 );
+
+let channelSeq = 0;
+
+/**
+ * Realtime channel with a per-mount unique topic. `supabase.channel(name)` hands back an
+ * already-subscribed channel when the same screen is mounted twice (e.g. opened from a
+ * notification while it is still in the stack), and adding listeners to it throws.
+ */
+export function liveChannel(name: string) {
+  channelSeq += 1;
+  return supabase.channel(`${name}:${Date.now().toString(36)}${channelSeq}`);
+}

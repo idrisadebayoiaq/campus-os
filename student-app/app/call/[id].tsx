@@ -43,7 +43,7 @@ import {
 import { notify } from "@/src/lib/feedback";
 import { useAuth } from "@/src/lib/auth";
 import { useRing } from "@/src/lib/ringtone";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 const GREEN = "#22C55E";
@@ -80,8 +80,7 @@ export default function CallScreen() {
   useEffect(() => {
     void load();
     if (!id) return;
-    const channel = supabase
-      .channel(`call-${id}`)
+    const channel = liveChannel(`call-${id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "call_sessions", filter: `id=eq.${id}` }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "call_participants", filter: `call_id=eq.${id}` }, () => void load())
       .subscribe();

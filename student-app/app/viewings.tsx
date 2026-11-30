@@ -8,7 +8,7 @@ import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
 import { recall, remember } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 
 type Prop = { title: string; business_id: string | null; address_public: string | null };
 type Unit = { title: string; properties: Prop | Prop[] | null };
@@ -117,8 +117,7 @@ export default function ViewingsScreen() {
   useEffect(() => {
     void load();
     if (!user) return;
-    const channel = supabase
-      .channel(`viewings-${user.id}`)
+    const channel = liveChannel(`viewings-${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "inspection_requests", filter: `student_id=eq.${user.id}` }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "payment_requests", filter: `student_id=eq.${user.id}` }, () => void load())
       .subscribe();

@@ -29,6 +29,7 @@ export type QueueItem = {
 export type LogItem = { id: string; actor_name: string; target_type: string; action: string; reason: string; created_at: string };
 
 const MEDIA = (process.env.NEXT_PUBLIC_SUPABASE_URL || "") + "/storage/v1/object/public/post-media/";
+const mediaUrl = (path: string) => (/^https?:\/\//i.test(path) ? path : MEDIA + path);
 
 const REASONS: Record<string, string> = {
   spam: "Spam",
@@ -270,12 +271,12 @@ function QueueRow({
         <div className="flex flex-wrap gap-2">
           {q.post.media.map((m) =>
             m.kind === "image" ? (
-              <a key={m.path} href={MEDIA + m.path} target="_blank" rel="noreferrer">
+              <a key={m.path} href={mediaUrl(m.path)} target="_blank" rel="noreferrer">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={MEDIA + m.path} alt="" className="h-24 w-24 rounded-xl object-cover" />
+                <img src={mediaUrl(m.path)} alt="" className="h-24 w-24 rounded-xl object-cover" />
               </a>
             ) : (
-              <a key={m.path} href={MEDIA + m.path} target="_blank" rel="noreferrer" className="rounded-xl border border-border px-3 py-2 text-xs">
+              <a key={m.path} href={mediaUrl(m.path)} target="_blank" rel="noreferrer" className="rounded-xl border border-border px-3 py-2 text-xs">
                 Open video
               </a>
             ),

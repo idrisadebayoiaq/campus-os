@@ -8,7 +8,7 @@ import { useAuth } from "@/src/lib/auth";
 import { formatDuration, loadCallHistory, placeCall, type CallHistoryItem } from "@/src/lib/calls";
 import { notify } from "@/src/lib/feedback";
 import { recall, remember } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 function when(iso: string) {
@@ -48,8 +48,7 @@ export default function CallsScreen() {
   useEffect(() => {
     void load();
     if (!user) return;
-    const channel = supabase
-      .channel(`call-history-${user.id}`)
+    const channel = liveChannel(`call-history-${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "call_participants", filter: `user_id=eq.${user.id}` }, () => void load())
       .subscribe();
     return () => {

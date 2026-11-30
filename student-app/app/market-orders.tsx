@@ -9,7 +9,7 @@ import { formatNaira } from "@/src/lib/campus";
 import { pickAndUploadEvidence } from "@/src/lib/evidence";
 import { notify, toast } from "@/src/lib/feedback";
 import { recall, remember } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -125,8 +125,7 @@ function MarketOrdersScreen() {
   useEffect(() => {
     void load();
     if (!user) return;
-    const channel = supabase
-      .channel(`market-orders-${user.id}`)
+    const channel = liveChannel(`market-orders-${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "market_orders", filter: `buyer_id=eq.${user.id}` }, () => void load())
       .on("postgres_changes", { event: "*", schema: "public", table: "market_orders", filter: `seller_user_id=eq.${user.id}` }, () => void load())
       .subscribe();

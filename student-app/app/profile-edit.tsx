@@ -10,7 +10,7 @@ import { useAuth } from "@/src/lib/auth";
 import { actionSheet, notify } from "@/src/lib/feedback";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
-import { uploadLocalFile } from "@/src/lib/upload";
+import { isFullUrl, uploadLocalFile } from "@/src/lib/upload";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -113,11 +113,11 @@ export default function ProfileEditScreen() {
     try {
       const ext = asset.mimeType?.includes("png") ? "png" : asset.mimeType?.includes("webp") ? "webp" : "jpg";
       const path = `${user.id}/${Date.now()}.${ext}`;
-      await uploadLocalFile("avatars", path, asset.uri, asset.mimeType || `image/${ext === "jpg" ? "jpeg" : ext}`, { upsert: true });
-      const { data: pub } = supabase.storage.from("avatars").getPublicUrl(path);
-      const { error } = await supabase.from("profiles").update({ avatar_url: pub.publicUrl }).eq("id", user.id);
+      const ref = await uploadLocalFile("avatars", path, asset.uri, asset.mimeType || `image/${ext === "jpg" ? "jpeg" : ext}`, { upsert: true });
+      const publicUrl = isFullUrl(ref) ? ref : supabase.storage.from("avatars").getPublicUrl(ref).data.publicUrl;
+      const { error } = await supabase.from("profiles").update({ avatar_url: publicUrl }).eq("id", user.id);
       if (error) throw error;
-      setAvatarUrl(`${pub.publicUrl}?t=${Date.now()}`);
+      setAvatarUrl(isFullUrl(ref) ? publicUrl : `${publicUrl}?t=${Date.now()}`);
       notify("Photo updated", undefined, undefined, { tone: "success" });
     } catch (e) {
       notify("Couldn't upload photo", e instanceof Error ? e.message : undefined, undefined, { tone: "danger" });

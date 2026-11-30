@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { Group, ListRow, Notice, PageShell, Panel, Pill, Segmented } from "@/src/components/page";
@@ -15,6 +15,7 @@ type Note = {
   extracted: boolean;
   char_count: number;
   text_preview: string;
+  feed_item_id?: string | null;
   outputs: Output[];
 };
 
@@ -103,6 +104,17 @@ export default function NoteScreen() {
 
       {tab === "tools" ? (
         <>
+          {note?.feed_item_id ? (
+            <Group>
+              <ListRow
+                icon="bulb-outline"
+                title="Read full guide"
+                subtitle="Saved from For your course"
+                chevron
+                onPress={() => router.push(`/study/feed/${note.feed_item_id}` as Href)}
+              />
+            </Group>
+          ) : null}
           <Group>
             {TOOLS.map((t) => (
               <ListRow

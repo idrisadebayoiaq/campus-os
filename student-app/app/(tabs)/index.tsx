@@ -15,9 +15,10 @@ import {
   TAB_BAR_CLEARANCE,
 } from "@/src/components/ui";
 import { ExamHome } from "@/src/components/exam-home";
+import { StudyFeedCard } from "@/src/components/study-feed-card";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { useAuth } from "@/src/lib/auth";
-import { formatNaira, getStudentCampus } from "@/src/lib/campus";
+import { getStudentCampus } from "@/src/lib/campus";
 import { maskNaira, usePayAuth } from "@/src/lib/pay-auth";
 import {
   DAYS,
@@ -37,15 +38,6 @@ type CalendarEvent = {
   title: string;
   starts_at: string;
   ends_at?: string | null;
-};
-
-type Deal = {
-  id: string;
-  title: string;
-  special_price: number | null;
-  business_id: string;
-  business_profiles: { display_name: string } | { display_name: string }[] | null;
-  menu_items: { name: string; price: number } | { name: string; price: number }[] | null;
 };
 
 type QuickAction = {
@@ -121,7 +113,6 @@ function StudentHome() {
   const [courseCount, setCourseCount] = useState(0);
   const [assignmentCount, setAssignmentCount] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const [deals, setDeals] = useState<Deal[]>([]);
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
   const { hidden: balanceHidden, toggleHidden: toggleBalance } = usePayAuth();
 
@@ -132,15 +123,6 @@ function StudentHome() {
         const campus = await getStudentCampus(supabase, user.id);
         if (!campus) return;
         setCampusLabel(campus.institutionName || campus.campusName);
-        const { data } = await supabase
-          .from("promotions")
-          .select(
-            "id, title, special_price, business_id, business_profiles!inner(display_name, campus_id), menu_items(name, price)",
-          )
-          .eq("kind", "special")
-          .eq("business_profiles.campus_id", campus.campusId)
-          .limit(10);
-        setDeals((data as unknown as Deal[]) ?? []);
       })();
     }, [user]),
   );
@@ -448,48 +430,7 @@ function StudentHome() {
           ))}
         </View>
 
-        {deals.length ? (
-          <View style={{ gap: 8 }}>
-            <AppText weight="700" size={15} style={{ paddingHorizontal: 20 }}>
-              Deals near you
-            </AppText>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}
-            >
-              {deals.map((d) => {
-                const biz = Array.isArray(d.business_profiles)
-                  ? d.business_profiles[0]
-                  : d.business_profiles;
-                const item = Array.isArray(d.menu_items) ? d.menu_items[0] : d.menu_items;
-                return (
-                  <Pressable
-                    key={d.id}
-                    onPress={() => router.push(`/explore/business/${d.business_id}`)}
-                    style={[styles.dealCard, { backgroundColor: colors.surface }]}
-                  >
-                    <AppText weight="700" size={14} numberOfLines={1}>
-                      {item?.name ?? d.title}
-                    </AppText>
-                    <AppText size={12} muted numberOfLines={1}>
-                      {biz?.display_name}
-                    </AppText>
-                    <AppText weight="700" size={14}>
-                      {formatNaira(Number(d.special_price ?? 0))}
-                      {item ? (
-                        <AppText size={12} muted style={{ textDecorationLine: "line-through" }}>
-                          {"  "}
-                          {formatNaira(Number(item.price))}
-                        </AppText>
-                      ) : null}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
-        ) : null}
+        <StudyFeedCard />
 
         <Pressable
           onPress={() => router.push("/study/ai")}
@@ -647,6 +588,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  dealCard: { width: 165, borderRadius: radii.md, padding: 12, gap: 3 },
   claimBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: radii.pill },
 });

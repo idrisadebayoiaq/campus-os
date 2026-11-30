@@ -157,6 +157,8 @@ function RootNavigator() {
         <Stack.Screen name="inbox/media" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/starred" options={{ headerShown: false }} />
         <Stack.Screen name="inbox/requests" options={{ headerShown: false }} />
+        <Stack.Screen name="inbox/discover-groups" options={{ headerShown: false }} />
+        <Stack.Screen name="inbox/join-requests" options={{ headerShown: false }} />
         <Stack.Screen name="rooms/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="rooms/quiz/[id]" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="rooms/debate/[id]" options={{ headerShown: false }} />

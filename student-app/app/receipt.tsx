@@ -8,7 +8,7 @@ import { AppText, Button } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { formatAccount, OS_BANK } from "@/src/lib/wallet";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
@@ -494,8 +494,7 @@ export default function ReceiptScreen() {
   const foodId = data?.food?.id;
   useEffect(() => {
     if (!foodId) return;
-    const channel = supabase
-      .channel(`receipt-${foodId}`)
+    const channel = liveChannel(`receipt-${foodId}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "food_orders", filter: `id=eq.${foodId}` }, () => void load())
       .subscribe();
     return () => {

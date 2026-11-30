@@ -7,7 +7,7 @@ import { useAuth } from "@/src/lib/auth";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
 import { recall, remember } from "@/src/lib/screen-cache";
-import { supabase } from "@/src/lib/supabase";
+import { liveChannel, supabase } from "@/src/lib/supabase";
 import { notify, toast } from "@/src/lib/feedback";
 
 type Request = {
@@ -87,8 +87,7 @@ export default function PaymentRequestsScreen() {
   useEffect(() => {
     void load();
     if (!user) return;
-    const channel = supabase
-      .channel(`payments-${user.id}`)
+    const channel = liveChannel(`payments-${user.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "payment_requests", filter: `student_id=eq.${user.id}` }, () => void load())
       .subscribe();
     return () => {
