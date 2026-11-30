@@ -1,5 +1,6 @@
 import { supabase } from "@/src/lib/supabase";
 import type { PickedFile } from "@/src/lib/chat-media";
+import { uploadLocalFile } from "@/src/lib/upload";
 
 /* ------------------------------ helpers ------------------------------ */
 
@@ -61,11 +62,7 @@ export function extOf(name: string, mime: string) {
 /** Uploads one picked file to `<folder>/<random>.<ext>` and returns the path. */
 export async function uploadPicked(bucket: string, folder: string, f: PickedFile) {
   const path = `${folder}/${uuid()}.${extOf(f.name, f.mime)}`;
-  const form = new FormData();
-  form.append("file", { uri: f.uri, name: f.name, type: f.mime } as unknown as Blob);
-  const { error } = await supabase.storage.from(bucket).upload(path, form, { contentType: f.mime, upsert: false });
-  if (error) throw new Error(error.message || "Upload failed");
-  return path;
+  return uploadLocalFile(bucket, path, f.uri, f.mime);
 }
 
 export function publicMediaUrl(bucket: string, path: string | null | undefined) {

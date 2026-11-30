@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import { useEffect, useState } from "react";
 import { supabase } from "@/src/lib/supabase";
+import { uploadLocalFile } from "@/src/lib/upload";
 
 export const CHAT_BUCKET = "chat-files";
 export const MAX_VIDEO_MS = 3 * 60 * 1000;
@@ -144,13 +145,14 @@ export function decodeLocation(body: string): { lat: number; lng: number; label:
 }
 
 /** Uploads one picked file into the chat's private folder and returns what send_message needs. */
-export async function uploadChatFile(conversationId: string, f: PickedFile) {
+export async function uploadChatFile(conversationId: string, f: PickedFile, onProgress?: (fraction: number) => void) {
   checkLimits(f);
   const path = `${conversationId}/${uuid()}.${extOf(f.name, f.mime)}`;
-  const form = new FormData();
-  form.append("file", { uri: f.uri, name: f.name, type: f.mime } as unknown as Blob);
-  const { error } = await supabase.storage.from(CHAT_BUCKET).upload(path, form, { contentType: f.mime, upsert: false });
-  if (error) throw new MediaError(error.message || "Upload failed");
+  try {
+    await uploadLocalFile(CHAT_BUCKET, path, f.uri, f.mime, { onProgress });
+  } catch (e) {
+    throw new MediaError(e instanceof Error ? e.message : "Upload failed");
+  }
   return {
     kind: f.kind,
     path,

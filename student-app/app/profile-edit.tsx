@@ -10,6 +10,7 @@ import { useAuth } from "@/src/lib/auth";
 import { actionSheet, notify } from "@/src/lib/feedback";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
+import { uploadLocalFile } from "@/src/lib/upload";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -112,11 +113,7 @@ export default function ProfileEditScreen() {
     try {
       const ext = asset.mimeType?.includes("png") ? "png" : asset.mimeType?.includes("webp") ? "webp" : "jpg";
       const path = `${user.id}/${Date.now()}.${ext}`;
-      const buffer = await (await fetch(asset.uri)).arrayBuffer();
-      const { error: uploadError } = await supabase.storage
-        .from("avatars")
-        .upload(path, buffer, { contentType: asset.mimeType || `image/${ext === "jpg" ? "jpeg" : ext}`, upsert: true });
-      if (uploadError) throw uploadError;
+      await uploadLocalFile("avatars", path, asset.uri, asset.mimeType || `image/${ext === "jpg" ? "jpeg" : ext}`, { upsert: true });
       const { data: pub } = supabase.storage.from("avatars").getPublicUrl(path);
       const { error } = await supabase.from("profiles").update({ avatar_url: pub.publicUrl }).eq("id", user.id);
       if (error) throw error;

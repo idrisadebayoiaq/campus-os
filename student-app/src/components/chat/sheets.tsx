@@ -94,10 +94,12 @@ export function MessageSheet({
   myReaction,
   starred,
   can,
+  onMoreReactions,
 }: {
   visible: boolean;
   onClose: () => void;
   onReact: (emoji: string) => void;
+  onMoreReactions?: () => void;
   onAction: (a: MessageAction) => void;
   myReaction: string | null;
   starred: boolean;
@@ -118,7 +120,7 @@ export function MessageSheet({
     <SheetFrame visible={visible} onClose={onClose}>
       {can.react ? (
         <View style={styles.emojiRow}>
-          {QUICK_REACTIONS.map((e) => (
+          {(myReaction && !QUICK_REACTIONS.includes(myReaction) ? [...QUICK_REACTIONS.slice(0, 5), myReaction] : QUICK_REACTIONS).map((e) => (
             <Pressable
               key={e}
               onPress={() => {
@@ -130,6 +132,18 @@ export function MessageSheet({
               <AppText size={26}>{e}</AppText>
             </Pressable>
           ))}
+          {onMoreReactions ? (
+            <Pressable
+              onPress={() => {
+                onClose();
+                onMoreReactions();
+              }}
+              style={[styles.emoji, { backgroundColor: colors.surface }]}
+              accessibilityLabel="More reactions"
+            >
+              <Ionicons name="add" size={24} color={colors.fg} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {rows
@@ -263,7 +277,7 @@ const styles = StyleSheet.create({
   gridItem: { width: "22%", alignItems: "center", gap: 8 },
   gridIcon: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
   emojiRow: { flexDirection: "row", justifyContent: "space-between", paddingBottom: 8 },
-  emoji: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  emoji: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
   actionRow: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 13, paddingHorizontal: 4 },
   search: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: radii.pill, marginBottom: 8 },
   viewer: { flex: 1, backgroundColor: "#000" },

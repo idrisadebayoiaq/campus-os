@@ -38,6 +38,9 @@ import {
   type AttachChoice,
   type MessageAction,
 } from "@/src/components/chat/sheets";
+import { EmojiPicker } from "@/src/components/chat/emoji-picker";
+import { MediaPreview } from "@/src/components/chat/media-preview";
+import { SwipeToReply } from "@/src/components/chat/swipe-reply";
 import {
   MediaError,
   copyToChat,
@@ -85,6 +88,7 @@ import { RichText } from "@/src/components/rich-text";
 import { speakText, stopSpeaking } from "@/src/lib/speech";
 import { TICKET_STATUS_LABEL, type SupportTicketInfo } from "@/src/lib/support";
 import { supabase } from "@/src/lib/supabase";
+import { localFilePart } from "@/src/lib/upload";
 import { useTheme, useThemeControls } from "@/src/theme/ThemeProvider";
 
 const CHAT = {
@@ -189,7 +193,12 @@ export default function ChatThreadScreen() {
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null);
   const [forwardChats, setForwardChats] = useState<ConversationListItem[]>([]);
-  const [uploads, setUploads] = useState<{ key: string; label: string; failed?: string; retry?: () => void }[]>([]);
+  const [uploads, setUploads] = useState<
+    { key: string; label: string; thumbs: PickedFile[]; progress: number; failed?: string; retry?: () => void }[]
+  >([]);
+  const [preview, setPreview] = useState<PickedFile[] | null>(null);
+  const [previewSource, setPreviewSource] = useState<"gallery" | "camera" | "document">("gallery");
+  const [reactFor, setReactFor] = useState<ChatMessage | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
   const [sendPolicy, setSendPolicy] = useState<"all" | "admins">("all");
@@ -521,12 +530,12 @@ export default function ChatThreadScreen() {
     };
   }, [id, user, loadPeerReads]);
 
+  // The list is inverted (newest at the bottom, opened at the latest message); jump back down when I send.
+  const myLastId = [...messages].reverse().find((m) => m.sender_id === user?.id)?.id;
   useEffect(() => {
-    if (!messages.length) return;
-    requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: true });
-    });
-  }, [messages.length, aiThinking]);
+    if (!myLastId) return;
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, [myLastId]);
 
   useEffect(() => {
     if (!recording) return;
@@ -657,10 +666,8 @@ export default function ChatThreadScreen() {
   }
 
   /** Uploads picked files and sends them. Photos and videos go together as one message. */
-  async function sendFiles(files: PickedFile[]) {
+  async function sendFiles(files: PickedFile[], caption: string) {
     if (!id || !user || !files.length) return;
-    const caption = draft.trim();
-    if (caption) setDraft("");
     const reply = replyTo;
     setReplyTo(null);
     const visual = files.filter((f) => f.kind === "image" || f.kind === "video");
@@ -671,12 +678,25 @@ export default function ChatThreadScreen() {
       const text = first ? caption : "";
       first = false;
       const key = cryptoRandom();
-      const label = batch.length > 1 ? `${batch.length} files` : batch[0].name;
+      const label =
+        batch.length > 1
+          ? `${batch.length} ${batch.every((f) => f.kind === "image") ? "photos" : "items"}`
+          : batch[0].kind === "image"
+            ? "Photo"
+            : batch[0].kind === "video"
+              ? "Video"
+              : batch[0].name;
       const run = async () => {
-        setUploads((u) => [...u.filter((x) => x.key !== key), { key, label }]);
+        setUploads((u) => [...u.filter((x) => x.key !== key), { key, label, thumbs: batch, progress: 0 }]);
         try {
           const uploaded = [];
-          for (const f of batch) uploaded.push(await uploadChatFile(id, f));
+          for (const [n, f] of batch.entries()) {
+            uploaded.push(
+              await uploadChatFile(id, f, (p) =>
+                setUploads((u) => u.map((x) => (x.key === key ? { ...x, progress: (n + p) / batch.length } : x))),
+              ),
+            );
+          }
           const row = await sendMessage(supabase, {
             conversationId: id,
             type: batch[0].kind,
@@ -716,7 +736,10 @@ export default function ChatThreadScreen() {
       }
       const files =
         choice === "gallery" ? await pickFromLibrary() : choice === "camera" ? await pickFromCamera() : await pickDocuments();
-      await sendFiles(files);
+      if (files.length) {
+        setPreviewSource(choice);
+        setPreview(files);
+      }
     } catch (e) {
       setError(e instanceof MediaError ? e.message : errorText(e, "Couldn't attach that"));
     }
@@ -866,7 +889,7 @@ export default function ChatThreadScreen() {
       const { data: s } = await supabase.auth.getSession();
       const form = new FormData();
       form.append("conversationId", id);
-      form.append("file", { uri, name: "voice.m4a", type: "audio/m4a" } as unknown as Blob);
+      form.append("file", localFilePart(uri, "voice.m4a", "audio/m4a"));
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), TUTOR_TIMEOUT_MS);
       const res = await withDeadline(
@@ -997,6 +1020,7 @@ export default function ChatThreadScreen() {
     const q = searchQ.trim().toLowerCase();
     return !searchOpen || !q || (m.body || "").toLowerCase().includes(q);
   });
+  const listData = [...shownMessages].reverse();
   const msgById = new Map(messages.map((m) => [m.id, m]));
   const nameOf = (senderId: string | null) =>
     senderId === user?.id ? "You" : (senderId && names[senderId]) || title || "Message";
@@ -1167,8 +1191,12 @@ export default function ChatThreadScreen() {
       >
         <FlatList
           ref={listRef}
-          data={shownMessages}
+          inverted={listData.length > 0}
+          data={listData}
           keyExtractor={(item) => item.id}
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={16}
+          windowSize={11}
           contentContainerStyle={{ paddingHorizontal: 10, paddingTop: 8, paddingBottom: 12 }}
           ListEmptyComponent={
             loading ? (
@@ -1183,7 +1211,7 @@ export default function ChatThreadScreen() {
           }
           renderItem={({ item, index }: { item: ChatMessage; index: number }) => {
             const mine = item.sender_id === user?.id;
-            const prev = shownMessages[index - 1];
+            const prev = listData[index + 1];
             const showDay = !prev || dayKey(prev.created_at) !== dayKey(item.created_at);
             const firstOfGroup =
               showDay ||
@@ -1223,6 +1251,7 @@ export default function ChatThreadScreen() {
             return (
               <View style={{ marginTop: firstOfGroup ? 8 : 2 }}>
                 {dayChip}
+                <SwipeToReply enabled={!isAi && canWrite} onReply={() => startReply(item)}>
                 <Pressable
                   onLongPress={() => onMessageMenu(item)}
                   delayLongPress={350}
@@ -1304,10 +1333,11 @@ export default function ChatThreadScreen() {
                   </View>
                   <ReactionChips items={itemReactions} myId={user?.id} onPress={(emoji) => void react(item, emoji)} />
                 </Pressable>
+                </SwipeToReply>
               </View>
             );
           }}
-          ListFooterComponent={
+          ListHeaderComponent={
             <View>
               {aiThinking ? <TypingBubble color={palette.theirs} dot={colors.muted} /> : null}
               {transcribing ? (
@@ -1320,8 +1350,39 @@ export default function ChatThreadScreen() {
               {uploads.map((u) => (
                 <View
                   key={u.key}
-                  style={[styles.bubble, styles.tailMine, { alignSelf: "flex-end", backgroundColor: palette.mine, marginTop: 8, flexDirection: "row", alignItems: "center", gap: 8 }]}
+                  style={[styles.bubble, styles.tailMine, { alignSelf: "flex-end", backgroundColor: palette.mine, marginTop: 8, gap: 6 }]}
                 >
+                  {u.thumbs.some((f) => f.kind === "image" || f.kind === "video") ? (
+                    <View style={styles.uploadThumbs}>
+                      {u.thumbs.slice(0, 4).map((f, i) => (
+                        <View key={`${f.uri}-${i}`} style={[styles.uploadThumb, u.thumbs.length === 1 && styles.uploadThumbOne]}>
+                          {f.kind === "image" ? (
+                            <Image source={{ uri: f.uri }} style={StyleSheet.absoluteFill} />
+                          ) : (
+                            <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", backgroundColor: "#222" }]}>
+                              <Ionicons name={f.kind === "video" ? "videocam" : "document"} size={20} color="#fff" />
+                            </View>
+                          )}
+                          {i === 3 && u.thumbs.length > 4 ? (
+                            <View style={[StyleSheet.absoluteFill, styles.uploadMore]}>
+                              <AppText weight="700" style={{ color: "#fff" }}>
+                                +{u.thumbs.length - 4}
+                              </AppText>
+                            </View>
+                          ) : null}
+                          {!u.failed && i === 0 ? (
+                            <View style={[StyleSheet.absoluteFill, styles.uploadOverlay]}>
+                              <ActivityIndicator color="#fff" />
+                              <AppText size={11} weight="700" style={{ color: "#fff" }}>
+                                {Math.round(u.progress * 100)}%
+                              </AppText>
+                            </View>
+                          ) : null}
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                   {u.failed ? (
                     <Pressable onPress={u.retry} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                       <Ionicons name="refresh" size={16} color={colors.danger} />
@@ -1332,14 +1393,15 @@ export default function ChatThreadScreen() {
                   ) : (
                     <>
                       <ActivityIndicator size="small" color={colors.fg} />
-                      <AppText size={13} muted numberOfLines={1}>
-                        Sending {u.label}…
+                      <AppText size={13} muted numberOfLines={1} style={{ flexShrink: 1 }}>
+                        Sending {u.label}… {Math.round(u.progress * 100)}%
                       </AppText>
                     </>
                   )}
                   <Pressable onPress={() => setUploads((x) => x.filter((y) => y.key !== u.key))} hitSlop={8}>
                     <Ionicons name="close" size={14} color={colors.muted} />
                   </Pressable>
+                  </View>
                 </View>
               ))}
               {error ? (
@@ -1488,6 +1550,24 @@ export default function ChatThreadScreen() {
         myReaction={menuFor ? (reactions.find((r) => r.message_id === menuFor.id && r.user_id === user?.id)?.emoji ?? null) : null}
         starred={menuFor ? starred.has(menuFor.id) : false}
         can={sheetCan}
+        onMoreReactions={menuFor && sheetCan.react ? () => setReactFor(menuFor) : undefined}
+      />
+      <EmojiPicker
+        visible={Boolean(reactFor)}
+        onClose={() => setReactFor(null)}
+        selected={reactFor ? (reactions.find((r) => r.message_id === reactFor.id && r.user_id === user?.id)?.emoji ?? null) : null}
+        onPick={(e) => reactFor && void react(reactFor, e)}
+      />
+      <MediaPreview
+        files={preview}
+        initialCaption={draft.trim()}
+        onClose={() => setPreview(null)}
+        onAddMore={previewSource === "document" ? pickDocuments : previewSource === "camera" ? pickFromCamera : pickFromLibrary}
+        onSend={(files, caption) => {
+          setPreview(null);
+          if (caption && caption === draft.trim()) setDraft("");
+          void sendFiles(files, caption);
+        }}
       />
       <ForwardSheet
         visible={Boolean(forwarding)}
@@ -1551,6 +1631,11 @@ function errorText(e: unknown, fallback: string) {
 }
 
 const styles = StyleSheet.create({
+  uploadThumbs: { flexDirection: "row", flexWrap: "wrap", gap: 3, width: 200 },
+  uploadThumb: { width: 98, height: 98, borderRadius: 8, overflow: "hidden", backgroundColor: "#222" },
+  uploadThumbOne: { width: 200, height: 200 },
+  uploadOverlay: { alignItems: "center", justifyContent: "center", gap: 4, backgroundColor: "rgba(0,0,0,0.35)" },
+  uploadMore: { alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.5)" },
   errorBanner: {
     flexDirection: "row",
     alignItems: "center",

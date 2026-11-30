@@ -10,6 +10,7 @@ import { pickDocuments, pickFromCamera, pickFromLibrary, type PickedFile } from 
 import { errorText, formatWhen, rpc, signedFileUrl } from "@/src/lib/community";
 import { actionSheet, toast } from "@/src/lib/feedback";
 import { supabase } from "@/src/lib/supabase";
+import { uploadLocalFile } from "@/src/lib/upload";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -141,12 +142,7 @@ function ClassAssignmentScreen() {
       if (picked) {
         const ext = safeExt(picked.name, picked.mime);
         const path = `${detail.class_id}/submissions/${detail.id}/${user.id}/${randomId()}.${ext}`;
-        const form = new FormData();
-        form.append("file", { uri: picked.uri, name: picked.name, type: picked.mime } as unknown as Blob);
-        const { error: upErr } = await supabase.storage
-          .from("class-files")
-          .upload(path, form, { contentType: picked.mime, upsert: false });
-        if (upErr) throw upErr;
+        await uploadLocalFile("class-files", path, picked.uri, picked.mime);
         filePath = path;
         fileName = picked.name;
       }

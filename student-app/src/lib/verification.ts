@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { localFilePart, uploadLocalFile } from "@/src/lib/upload";
 
 export type VerificationMethod = "school_email" | "document" | "manual" | "integration";
 
@@ -111,7 +112,7 @@ export type IdentityResult =
 function photoPart(p: IdentityPhoto, name: string) {
   const type = p.mimeType || "image/jpeg";
   const ext = type.includes("png") ? "png" : type.includes("webp") ? "webp" : "jpg";
-  return { uri: p.uri, name: `${name}.${ext}`, type } as unknown as Blob;
+  return localFilePart(p.uri, `${name}.${ext}`, type);
 }
 
 /**
@@ -172,12 +173,11 @@ export async function submitIdDocument(
       : "jpg";
   const contentType = mimeType || `image/${ext === "jpg" ? "jpeg" : ext}`;
   const path = `${userId}/${Date.now()}.${ext}`;
-  const response = await fetch(localUri);
-  const buffer = await response.arrayBuffer();
-  const { error: uploadError } = await supabase.storage
-    .from("student-id-evidence")
-    .upload(path, buffer, { contentType, upsert: true });
-  if (uploadError) return { ok: false, error: uploadError.message };
+  try {
+    await uploadLocalFile("student-id-evidence", path, localUri, contentType, { upsert: true });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Upload failed" };
+  }
 
   const { error } = await supabase.from("student_verifications").insert({
     user_id: userId,

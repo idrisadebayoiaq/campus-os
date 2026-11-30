@@ -8,6 +8,7 @@ import { Select } from "@/src/components/picker-sheet";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { supabase } from "@/src/lib/supabase";
+import { uploadLocalFile } from "@/src/lib/upload";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 import { notify } from "@/src/lib/feedback";
@@ -50,9 +51,8 @@ export default function ReportScreen() {
       try {
         const ext = a.mimeType?.includes("png") ? "png" : "jpg";
         const path = `${user.id}/reports/${Date.now()}-${i}.${ext}`;
-        const buf = await (await fetch(a.uri)).arrayBuffer();
-        const { error } = await supabase.storage.from("chat-media").upload(path, buf, { contentType: a.mimeType ?? `image/${ext === "jpg" ? "jpeg" : ext}` });
-        if (!error) urls.push(supabase.storage.from("chat-media").getPublicUrl(path).data.publicUrl);
+        await uploadLocalFile("chat-media", path, a.uri, a.mimeType ?? `image/${ext === "jpg" ? "jpeg" : ext}`);
+        urls.push(supabase.storage.from("chat-media").getPublicUrl(path).data.publicUrl);
       } catch {
         // A failed photo shouldn't stop the report.
       }

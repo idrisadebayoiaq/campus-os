@@ -137,14 +137,19 @@ export function parseBlocks(source: string): Block[] {
 
 export type Span = { text: string; bold?: boolean; italic?: boolean; code?: boolean; strike?: boolean };
 
-const INLINE = /\*\*(.+?)\*\*|__(.+?)__|`([^`\n]+)`|~~(.+?)~~|\*(\S(?:[^*\n]*?\S)?)\*/g;
+const INLINE_SOURCE = /\*\*(.+?)\*\*|__(.+?)__|`([^`\n]+)`|~~(.+?)~~|\*(\S(?:[^*\n]*?\S)?)\*/.source;
 
 export function parseInline(text: string, base: Omit<Span, "text"> = {}): Span[] {
   const out: Span[] = [];
   let last = 0;
-  INLINE.lastIndex = 0;
+  // A fresh regex per call: the recursion below would otherwise reset a shared lastIndex and loop forever.
+  const inline = new RegExp(INLINE_SOURCE, "g");
   let m: RegExpExecArray | null;
-  while ((m = INLINE.exec(text))) {
+  while ((m = inline.exec(text))) {
+    if (m[0].length === 0) {
+      inline.lastIndex++;
+      continue;
+    }
     if (m.index > last) out.push({ text: text.slice(last, m.index), ...base });
     if (m[1] !== undefined || m[2] !== undefined) out.push(...parseInline(m[1] ?? m[2], { ...base, bold: true }));
     else if (m[3] !== undefined) out.push({ text: m[3], ...base, code: true });
