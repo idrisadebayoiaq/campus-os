@@ -51,7 +51,9 @@ const CHANNELS = [
   { id: "campusos_school_s2", name: "School", description: "Classes, assignments, exams and announcements", sound: SOUND.other },
   { id: "campusos_study_s1", name: "Study tips", description: "Hourly tips, topics and questions for your course", sound: SOUND.other },
   { id: "campusos_call_s3", name: "Calls", description: "Incoming voice and video calls", sound: SOUND.call },
+  { id: "campusos_sos_s1", name: "SOS alerts", description: "Emergency alerts from people who trust you", sound: SOUND.call },
 ] as const;
+const SOS_CHANNEL = "campusos_sos_s1";
 const RETIRED_CHANNELS = [
   "campusos_call_s2",
   "campusos_default",
@@ -73,18 +75,19 @@ function ensureChannel() {
   channelsReady ??= (async () => {
     await Promise.all(
       CHANNELS.map((c) => {
+        const sos = c.id === SOS_CHANNEL;
         const ring = c.sound === SOUND.call;
         return Notifications.setNotificationChannelAsync(c.id, {
           name: c.name,
           description: c.description,
           importance: ring ? Notifications.AndroidImportance.MAX : Notifications.AndroidImportance.HIGH,
-          vibrationPattern: ring ? [0, 800, 400, 800, 400, 800] : [0, 200, 120, 200],
+          vibrationPattern: sos ? [0, 1000, 300, 1000, 300, 1000, 300, 1000] : ring ? [0, 800, 400, 800, 400, 800] : [0, 200, 120, 200],
           lightColor: "#5B4B8A",
           sound: c.sound,
           ...(ring
             ? {
                 audioAttributes: {
-                  usage: Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE,
+                  usage: sos ? Notifications.AndroidAudioUsage.ALARM : Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE,
                   contentType: Notifications.AndroidAudioContentType.SONIFICATION,
                 },
                 lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,

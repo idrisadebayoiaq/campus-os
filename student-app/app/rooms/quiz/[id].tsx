@@ -7,6 +7,7 @@ import { Button, Input, AppText } from "@/src/components/ui";
 import { errorText, formatWhen, rpc } from "@/src/lib/community";
 import { notify, toast } from "@/src/lib/feedback";
 import { supabase } from "@/src/lib/supabase";
+import { celebrateWin } from "@/src/lib/win";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -154,6 +155,7 @@ export default function QuizScreen() {
       setResult(r);
       setMyAttempt(session.attempt_id);
       if (auto) toast.info("Time is up", "Your answers were submitted.");
+      if (r.max > 0 && (r.passed ?? r.score / r.max >= 0.5)) celebrateWin("quiz", { title: `Quiz done: ${r.score}/${r.max}` });
       void loadBoard();
       await load();
     } catch (e) {

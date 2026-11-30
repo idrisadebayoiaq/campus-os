@@ -30,6 +30,7 @@ import { useAuth } from "@/src/lib/auth";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { supabase } from "@/src/lib/supabase";
 import { walletBalance } from "@/src/lib/wallet";
+import { streakBalance } from "@/src/lib/streak";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -83,11 +84,11 @@ export default function RoomScreen() {
     if (!room) return;
     const paid = room.billing === "monthly" && !room.full;
     if (paid && user) {
-      const bal = await walletBalance(user.id);
+      const [bal, streak] = await Promise.all([walletBalance(user.id), streakBalance(user.id).catch(() => 0)]);
       const ok = await new Promise<boolean>((resolve) =>
         notify(
           "Join with wallet?",
-          `Monthly: ${naira(room.price)}\nBalance: ${naira(bal)}`,
+          `Monthly: ${naira(room.price)}\nBalance: ${naira(bal)}${streak > 0 ? ` + streak ${naira(streak)}` : ""}`,
           [
             { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
             { text: "Pay & join", onPress: () => resolve(true) },

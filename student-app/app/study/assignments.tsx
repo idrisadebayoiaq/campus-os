@@ -5,6 +5,7 @@ import { EXAM_SUBJECTS } from "@/src/lib/exams";
 import { CACHE_KEYS } from "@/src/lib/offline";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { formatDateTime, type Assignment } from "@/src/lib/study";
+import { celebrateWin } from "@/src/lib/win";
 
 export default function AssignmentsScreen() {
   const { isExamPrep, goals } = useStudentKind();
@@ -78,7 +79,10 @@ export default function AssignmentsScreen() {
           done: !!a.is_done,
           onPress: assignmentId
             ? () => router.push({ pathname: "/study/assignment/[id]", params: { id: assignmentId } })
-            : () => void api.update(a.id, { is_done: !a.is_done }),
+            : () =>
+                void api.update(a.id, { is_done: !a.is_done }).then((r) => {
+                  if (!r.error && !a.is_done) celebrateWin("task", { title: isExamPrep ? "Study task done" : "Task done" });
+                }),
         };
       }}
     />

@@ -8,6 +8,7 @@ import { usePayAuth } from "@/src/lib/pay-auth";
 import { formatNaira } from "@/src/lib/campus";
 import { notify, toast } from "@/src/lib/feedback";
 import { recall, remember } from "@/src/lib/screen-cache";
+import { streakBalance } from "@/src/lib/streak";
 import { liveChannel, supabase } from "@/src/lib/supabase";
 
 type Prop = { title: string; business_id: string | null; address_public: string | null };
@@ -40,7 +41,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   no_show: { label: "Missed", tone: "danger" },
 };
 
-type Snapshot = { rows: Viewing[]; offers: Offer[]; balance: number; reviewedIds: string[]; addresses?: Record<string, string> };
+type Snapshot = { rows: Viewing[]; offers: Offer[]; balance: number; streak?: number; reviewedIds: string[]; addresses?: Record<string, string> };
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
@@ -58,6 +59,7 @@ export default function ViewingsScreen() {
   const [rows, setRows] = useState<Viewing[]>(cached?.rows ?? []);
   const [offers, setOffers] = useState<Offer[]>(cached?.offers ?? []);
   const [balance, setBalance] = useState(cached?.balance ?? 0);
+  const [streak, setStreak] = useState(cached?.streak ?? 0);
   const [reviewedIds, setReviewedIds] = useState<string[]>(cached?.reviewedIds ?? []);
   const [addresses, setAddresses] = useState<Record<string, string>>(cached?.addresses ?? {});
   const [loading, setLoading] = useState(!cached);
@@ -66,7 +68,7 @@ export default function ViewingsScreen() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [v, o, w, rev, addr] = await Promise.all([
+    const [v, o, w, rev, addr, s] = await Promise.all([
       supabase
         .from("inspection_requests")
         .select(
@@ -88,6 +90,7 @@ export default function ViewingsScreen() {
         .eq("student_id", user.id)
         .not("inspection_request_id", "is", null),
       supabase.rpc("my_viewing_addresses"),
+      streakBalance(user.id).catch(() => 0),
     ]);
     if (v.error || o.error) {
       if (!recall(`viewings:${user.id}`)) notify("Couldn't load viewings", (v.error ?? o.error)?.message, undefined, { tone: "danger" });
@@ -99,6 +102,7 @@ export default function ViewingsScreen() {
       rows: (v.data as unknown as Viewing[]) ?? [],
       offers: (o.data as unknown as Offer[]) ?? [],
       balance: Number(w.data?.balance ?? 0),
+      streak: s,
       reviewedIds: ((rev.data ?? []) as { inspection_request_id: string }[]).map((r) => r.inspection_request_id),
       addresses: Object.fromEntries(
         ((addr.data ?? []) as { inspection_id: string; address: string }[]).map((a) => [a.inspection_id, a.address]),
@@ -109,6 +113,7 @@ export default function ViewingsScreen() {
     setAddresses(next.addresses ?? {});
     setOffers(next.offers);
     setBalance(next.balance);
+    setStreak(s);
     setReviewedIds(next.reviewedIds);
     setLoading(false);
     setRefreshing(false);
@@ -152,16 +157,18 @@ export default function ViewingsScreen() {
   }
 
   function pay(o: Offer, unitTitle: string) {
-    if (balance < Number(o.amount)) {
-      notify("Not enough in wallet", `Need ${formatNaira(o.amount)} · Balance ${formatNaira(balance)}.`, [
+    const amount = Number(o.amount);
+    if (balance + streak < amount) {
+      notify("Not enough in wallet", `Need ${formatNaira(o.amount)} · Balance ${formatNaira(balance + streak)}.`, [
         { text: "Later", style: "cancel" },
         { text: "Add money", onPress: () => router.push("/wallet") },
       ]);
       return;
     }
+    const fromStreak = Math.max(0, amount - balance);
     notify(
       "Pay and move in?",
-      `${formatNaira(o.amount)}${o.rent_period ? ` / ${o.rent_period}` : ""} for ${unitTitle}.\nWallet after: ${formatNaira(balance - Number(o.amount))}`,
+      `${formatNaira(o.amount)}${o.rent_period ? ` / ${o.rent_period}` : ""} for ${unitTitle}.${fromStreak > 0 ? `\nFrom streak: ${formatNaira(fromStreak)}` : ""}\nWallet after: ${formatNaira(Math.max(0, balance - amount))}`,
       [
         { text: "Not yet", style: "cancel" },
         {

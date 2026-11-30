@@ -33,6 +33,10 @@ const CHANNELS: Record<string, { id: string; sound: string }> = {
   money: { id: "campusos_money_s2", sound: "campusos_money" },
   school: { id: "campusos_school_s2", sound: "campusos_other" },
   study: { id: "campusos_study_s1", sound: "campusos_other" },
+  streak: { id: "campusos_study_s1", sound: "campusos_other" },
+  celebration: { id: GENERAL_CHANNEL, sound: "campusos_other" },
+  // Emergency SOS: high-importance channel, alarm-style sound (set on the channel in push.ts).
+  sos: { id: "campusos_sos_s1", sound: "default" },
 };
 const studentChannel = (category?: string | null) => (category && CHANNELS[category]) || CHANNELS.general;
 
@@ -102,11 +106,13 @@ async function sendAll(tokens: string[], push: Push) {
           android: {
             priority: "HIGH",
             // A ringing call is worthless a minute later.
-            ttl: push.channel === CHANNELS.call.id ? "60s" : "86400s",
+            ttl: push.channel === CHANNELS.call.id ? "60s" : push.channel === CHANNELS.sos.id ? "3600s" : "86400s",
             notification: {
               channel_id: push.channel || GENERAL_CHANNEL,
               sound: push.sound || "default",
-              ...(push.channel === CHANNELS.call.id ? { notification_priority: "PRIORITY_MAX", visibility: "PUBLIC" } : {}),
+              ...(push.channel === CHANNELS.call.id || push.channel === CHANNELS.sos.id
+                ? { notification_priority: "PRIORITY_MAX", visibility: "PUBLIC" }
+                : {}),
               ...(push.tag ? { tag: push.tag } : {}),
             },
           },
@@ -185,8 +191,8 @@ Deno.serve(async (req) => {
       tag: n.group_key || undefined,
       image: n.image_url || undefined,
       // The Business app creates its own channels, so it can always use the loud one.
-      channel: forBusiness ? (n.priority === "alert" ? "campusos_alert" : "campusos_business") : studentChannel(n.category).id,
-      sound: forBusiness ? "default" : studentChannel(n.category).sound,
+      channel: forBusiness ? (n.priority === "alert" ? "campusos_alert" : "campusos_business") : studentChannel(n.category === "sos" && n.priority !== "alert" ? "general" : n.category).id,
+      sound: forBusiness ? "default" : studentChannel(n.category === "sos" && n.priority !== "alert" ? "general" : n.category).sound,
     };
   } else if (kind === "message" && id) {
     const { data: m } = await admin
@@ -231,6 +237,11 @@ Deno.serve(async (req) => {
   // Nobody has the right app yet (for example no Business app installed): use any phone they have.
   if (apps && !((tokens as string[] | null) ?? []).length) {
     ({ data: tokens } = await admin.rpc("push_tokens_for", { p_users: users, p_apps: null }));
+  }
+  // SOS ignores the study lock: an emergency must always get through.
+  if (push.channel === CHANNELS.sos.id) {
+    const { data: rows } = await admin.from("device_push_tokens").select("token").in("user_id", users);
+    tokens = (rows ?? []).map((r: { token: string }) => r.token);
   }
   const list = (tokens as string[] | null) ?? [];
   if (!list.length) return Response.json({ skipped: "no_tokens" });

@@ -18,6 +18,8 @@ import { supabase } from "@/src/lib/supabase";
 import { loadTransactions, type Tx } from "@/src/lib/transactions";
 import { loadWalletAccount, type WalletAccount } from "@/src/lib/wallet";
 import { recall, remember } from "@/src/lib/screen-cache";
+import { errorText } from "@/src/lib/community";
+import { loadStreak, moveStreakToWallet } from "@/src/lib/streak";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 type Quote = { credit: number; fee: number; total: number };
@@ -76,6 +78,8 @@ export default function WalletScreen() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [streak, setStreak] = useState<{ balance: number; left: number } | null>(null);
+  const [moving, setMoving] = useState(false);
   const { payByCard } = usePaySheet();
   const { confirm } = usePayAuth();
   const gate = useWalletGate();
@@ -100,6 +104,7 @@ export default function WalletScreen() {
   const load = useCallback(async () => {
     if (!user) return;
     void loadLimits();
+    void loadStreak().then((s) => setStreak(s?.eligible ? { balance: s.balance, left: Math.max(0, s.move_daily_max - s.moved_today) } : null));
     const [w, profile, cardRes, sellerRes, tx, acc] = await Promise.all([
       supabase.from("wallets").select("balance, status").eq("user_id", user.id).maybeSingle(),
       supabase.from("profiles").select("first_name, last_name, preferred_name, full_name").eq("id", user.id).maybeSingle(),
@@ -197,6 +202,20 @@ export default function WalletScreen() {
     notify("Couldn't start the payment", res.ok ? "Try again in a moment." : res.message, undefined, { tone: "danger" });
   }
 
+  async function moveStreak() {
+    if (moving || !streak || streak.balance <= 0) return;
+    setMoving(true);
+    try {
+      const r = await moveStreakToWallet();
+      notify(`${formatNaira(r.moved)} moved`, `Wallet ${formatNaira(r.wallet_balance)}`, undefined, { tone: "success" });
+      void load();
+    } catch (e) {
+      notify("Couldn't move", errorText(e), undefined, { tone: "danger" });
+    } finally {
+      setMoving(false);
+    }
+  }
+
   const canTopUp = info.enabled && !frozen;
   const showSeller = !!seller?.is_seller && !isExamPrep;
   const snap = cardWidth + CARD_GAP;
@@ -257,6 +276,20 @@ export default function WalletScreen() {
           </View>
         ) : null}
       </View>
+
+      {streak ? (
+        <View style={[styles.streak, { backgroundColor: colors.surface }]}>
+          <Pressable onPress={() => router.push("/streak")} style={styles.streakInfo} accessibilityLabel="Streak money">
+            <Ionicons name="flame" size={18} color="#F97316" />
+            <AppText weight="700">Streak {formatNaira(streak.balance)}</AppText>
+          </Pressable>
+          {streak.balance > 0 && streak.left > 0 ? (
+            <Button compact variant="secondary" title="Move to wallet" onPress={() => void moveStreak()} loading={moving} />
+          ) : (
+            <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+          )}
+        </View>
+      ) : null}
 
       {frozen ? <Notice tone="danger">Your wallet is on hold. Contact support to get it unlocked.</Notice> : null}
       {!info.enabled ? <Notice tone="warn">Adding money is paused for now. You can still use your balance.</Notice> : null}
@@ -341,4 +374,6 @@ const styles = StyleSheet.create({
   actionIcon: { width: 56, height: 56, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   dots: { flexDirection: "row", justifyContent: "center", gap: 5, marginTop: 10 },
   dot: { height: 6, borderRadius: 3 },
+  streak: { flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 16, paddingRight: 8, paddingVertical: 8, borderRadius: 18, minHeight: 52 },
+  streakInfo: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
 });

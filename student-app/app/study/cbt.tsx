@@ -20,6 +20,7 @@ import { useStudentKind } from "@/src/lib/student-kind";
 import { formatDateTime, type LocalMeta } from "@/src/lib/study";
 import { supabase } from "@/src/lib/supabase";
 import { useStudyTable } from "@/src/lib/use-study-table";
+import { celebrateWin } from "@/src/lib/win";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -316,6 +317,9 @@ export default function CbtScreen() {
     else if (auto) toast.info("Time's up", "Your CBT was submitted automatically.");
     else if (res.queued) toast.info("Saved offline", "Score will sync when online.");
     else toast.success(`Score: ${correct}/${quizQuestions.length}`);
+    if (!res.error && correct / quizQuestions.length >= 0.5) {
+      celebrateWin("quiz", { title: `CBT done: ${correct}/${quizQuestions.length}` });
+    }
 
     setReviewTitle(quizTitle);
     setReviewScore({ correct, total: quizQuestions.length, seconds: elapsed });

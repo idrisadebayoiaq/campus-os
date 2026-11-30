@@ -7,6 +7,8 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { BrandSplash } from "@/src/components/brand-splash";
+import { CelebrationHost } from "@/src/components/celebration-host";
+import { WinHost } from "@/src/components/win-host";
 import { AuthProvider, useAuth } from "@/src/lib/auth";
 import { useIncomingCalls } from "@/src/lib/calls";
 import { FeedbackProvider } from "@/src/lib/feedback";
@@ -118,6 +120,7 @@ function RootNavigator() {
         <Stack.Screen name="sell" options={{ headerShown: false }} />
         <Stack.Screen name="my-listings" options={{ headerShown: false }} />
         <Stack.Screen name="premium" options={{ headerShown: false }} />
+        <Stack.Screen name="streak" options={{ headerShown: false }} />
         <Stack.Screen name="exam-goals" options={{ headerShown: false }} />
         <Stack.Screen name="transactions" options={{ headerShown: false }} />
         <Stack.Screen name="payout" options={{ headerShown: false }} />
@@ -138,7 +141,11 @@ function RootNavigator() {
         <Stack.Screen name="maintenance" options={{ headerShown: false }} />
         <Stack.Screen name="apartment" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ headerShown: false }} />
+        <Stack.Screen name="celebrations/index" options={{ headerShown: false }} />
         <Stack.Screen name="housing-preferences" options={{ headerShown: false }} />
+        <Stack.Screen name="roommates/index" options={{ headerShown: false }} />
+        <Stack.Screen name="roommates/new" options={{ headerShown: false }} />
+        <Stack.Screen name="roommates/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="change-password" options={{ headerShown: false }} />
         <Stack.Screen name="legal/[doc]" options={{ headerShown: false }} />
         <Stack.Screen name="my-location" options={{ headerShown: false }} />
@@ -168,11 +175,16 @@ function RootNavigator() {
         <Stack.Screen name="people/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="people/me" options={{ headerShown: false }} />
         <Stack.Screen name="people/handle/[handle]" options={{ headerShown: false }} />
+        <Stack.Screen name="sos/index" options={{ headerShown: false }} />
+        <Stack.Screen name="sos/contacts" options={{ headerShown: false }} />
+        <Stack.Screen name="sos/[id]" options={{ headerShown: false }} />
         <Stack.Screen
           name="housing/[id]"
           options={{ headerShown: false }}
         />
       </Stack>
+      <WinHost />
+      <CelebrationHost />
       <BrandSplash />
     </>
   );

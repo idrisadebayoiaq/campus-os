@@ -12,6 +12,7 @@ import { formatNaira } from "@/src/lib/campus";
 import { cartCount, cartSubtotal, clearCart, useCart } from "@/src/lib/cart";
 import { notify } from "@/src/lib/feedback";
 import { loadSavedLocation, searchPlaces, type Place, type SavedLocation } from "@/src/lib/location";
+import { streakBalance } from "@/src/lib/streak";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
@@ -44,6 +45,7 @@ function CheckoutScreen() {
   const [checkingPromo, setCheckingPromo] = useState(false);
   const [walletOn, setWalletOn] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
+  const [streakBal, setStreakBal] = useState(0);
   const [open, setOpen] = useState<boolean | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [note, setNote] = useState("");
@@ -59,15 +61,17 @@ function CheckoutScreen() {
     if (!user || !businessId) return;
     void (async () => {
       try {
-        const [saved, openNow, wallet, enabled] = await Promise.all([
+        const [saved, openNow, wallet, enabled, streak] = await Promise.all([
           loadSavedLocation(supabase, user.id).catch(() => null),
           supabase.rpc("business_open_now", { p_business: businessId }),
           supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
           supabase.rpc("setting_bool", { p_key: "wallet_enabled", p_default: true }),
+          streakBalance(user.id).catch(() => 0),
         ]);
         if (saved) setPlace(saved);
         setWalletOn(enabled.data !== false);
         setWalletBalance(Number(wallet.data?.balance ?? 0));
+        setStreakBal(streak);
         setOpen(typeof openNow.data === "boolean" ? openNow.data : null);
       } finally {
         setLoaded(true);
@@ -132,7 +136,8 @@ function CheckoutScreen() {
   const fee = delivery && quote?.deliverable ? Number(quote.fee) : 0;
   const discount = appliedPromo?.valid ? Number(appliedPromo.discount || 0) : 0;
   const estimate = Math.max(0, subtotal - discount + fee);
-  const short = walletBalance < estimate;
+  const short = walletBalance + streakBal < estimate;
+  const fromStreak = short ? 0 : Math.max(0, estimate - walletBalance);
   const blocked = useMemo(() => {
     if (!loaded) return "Checking wallet…";
     if (open === false) return "Kitchen is closed right now";
@@ -270,6 +275,7 @@ function CheckoutScreen() {
         <Group>
           <ListRow icon="bag-handle-outline" title={`${count} item${count === 1 ? "" : "s"}`} value={formatNaira(subtotal)} onPress={() => router.back()} />
           <ListRow icon="wallet-outline" title="Wallet" value={maskNaira(walletBalance, hidden)} valueTone={short ? "danger" : "neutral"} onPress={() => router.push("/wallet")} />
+          {streakBal > 0 ? <ListRow icon="flame-outline" title="Streak" value={maskNaira(streakBal, hidden)} onPress={() => router.push("/streak")} /> : null}
         </Group>
       </Section>
 
@@ -309,7 +315,8 @@ function CheckoutScreen() {
         {delivery ? <KeyValue label="Delivery" value={quote?.deliverable ? formatNaira(fee) : "–"} /> : null}
         {discount > 0 ? <KeyValue label="Discount" value={`−${formatNaira(discount)}`} /> : null}
         <KeyValue label="Total" value={formatNaira(estimate)} strong />
-        {walletOn ? <KeyValue label="Wallet after" value={short ? "Not enough in wallet" : maskNaira(walletBalance - estimate, hidden)} /> : null}
+        {fromStreak > 0 ? <KeyValue label="From streak" value={formatNaira(fromStreak)} /> : null}
+        {walletOn ? <KeyValue label="Wallet after" value={short ? "Not enough in wallet" : maskNaira(Math.max(0, walletBalance - estimate), hidden)} /> : null}
       </Panel>
     </PageShell>
   );

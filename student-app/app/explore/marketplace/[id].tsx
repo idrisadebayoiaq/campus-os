@@ -18,6 +18,7 @@ import { supabase } from "@/src/lib/supabase";
 import { levelLabel, loadBizMeta, metaLine, trackEvent, type BizMeta } from "@/src/lib/trust";
 import { isStudentVerified, verificationGateMessage } from "@/src/lib/verification";
 import { walletBalance } from "@/src/lib/wallet";
+import { streakBalance } from "@/src/lib/streak";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -177,10 +178,12 @@ function MarketplaceDetailScreen() {
       router.push("/verify");
       return;
     }
-    const bal = await walletBalance(user.id);
+    const [bal, streak] = await Promise.all([walletBalance(user.id), streakBalance(user.id).catch(() => 0)]);
+    const price = Number(item.price);
+    const fromStreak = bal < price && bal + streak >= price ? price - bal : 0;
     notify(
       "Buy with wallet?",
-      `Hold ${formatNaira(item.price)} in CampusOS escrow until handover.\nBalance: ${formatNaira(bal)} → ${bal >= Number(item.price) ? formatNaira(bal - Number(item.price)) : "Top up needed"}`,
+      `Hold ${formatNaira(item.price)} in CampusOS escrow until handover.\nBalance: ${formatNaira(bal)} → ${bal + streak >= price ? formatNaira(Math.max(0, bal - price)) : "Top up needed"}${fromStreak > 0 ? `\nFrom streak: ${formatNaira(fromStreak)}` : ""}`,
       [
         { text: "Cancel", style: "cancel" },
         {

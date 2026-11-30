@@ -9,6 +9,7 @@ import { formatNaira } from "@/src/lib/campus";
 import { recall, remember } from "@/src/lib/screen-cache";
 import { liveChannel, supabase } from "@/src/lib/supabase";
 import { notify, toast } from "@/src/lib/feedback";
+import { streakBalance } from "@/src/lib/streak";
 
 type Request = {
   id: string;
@@ -22,7 +23,7 @@ type Request = {
   business_profiles: { display_name: string } | { display_name: string }[] | null;
 };
 
-type Snapshot = { rows: Request[]; balance: number };
+type Snapshot = { rows: Request[]; balance: number; streak?: number };
 
 const KIND: Record<string, string> = {
   rent: "Rent",
@@ -55,13 +56,14 @@ export default function PaymentRequestsScreen() {
   const cached = recall<Snapshot>(cacheKey);
   const [rows, setRows] = useState<Request[]>(cached?.rows ?? []);
   const [balance, setBalance] = useState(cached?.balance ?? 0);
+  const [streak, setStreak] = useState(cached?.streak ?? 0);
   const [loading, setLoading] = useState(!cached);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [r, w] = await Promise.all([
+    const [r, w, s] = await Promise.all([
       supabase
         .from("payment_requests")
         .select("id, kind, title, amount, due_on, status, created_at, inspection_id, business_profiles(display_name)")
@@ -69,6 +71,7 @@ export default function PaymentRequestsScreen() {
         .order("created_at", { ascending: false })
         .limit(50),
       supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
+      streakBalance(user.id).catch(() => 0),
     ]);
     if (r.error) {
       if (!recall(`payments:${user.id}`)) notify("Couldn't load payment requests", r.error.message, undefined, { tone: "danger" });
@@ -76,10 +79,11 @@ export default function PaymentRequestsScreen() {
       setRefreshing(false);
       return;
     }
-    const next: Snapshot = { rows: (r.data as unknown as Request[]) ?? [], balance: Number(w.data?.balance ?? 0) };
+    const next: Snapshot = { rows: (r.data as unknown as Request[]) ?? [], balance: Number(w.data?.balance ?? 0), streak: s };
     remember(`payments:${user.id}`, next);
     setRows(next.rows);
     setBalance(next.balance);
+    setStreak(s);
     setLoading(false);
     setRefreshing(false);
   }, [user]);
@@ -96,14 +100,17 @@ export default function PaymentRequestsScreen() {
   }, [load, user]);
 
   function pay(r: Request) {
-    if (balance < Number(r.amount)) {
-      notify("Not enough in your wallet", `You need ${formatNaira(r.amount)} and have ${formatNaira(balance)}.`, [
+    const amount = Number(r.amount);
+    if (balance + streak < amount) {
+      notify("Not enough in your wallet", `You need ${formatNaira(r.amount)} and have ${formatNaira(balance + streak)}.`, [
         { text: "Later", style: "cancel" },
         { text: "Add money", onPress: () => router.push("/wallet") },
       ]);
       return;
     }
-    notify("Pay from wallet?", `${formatNaira(r.amount)} for ${r.title} will be taken from your wallet.\n\nBalance now: ${formatNaira(balance)}\nBalance after: ${formatNaira(balance - Number(r.amount))}`, [
+    const fromStreak = Math.max(0, amount - balance);
+    const split = fromStreak > 0 ? `\nFrom streak: ${formatNaira(fromStreak)}` : "";
+    notify("Pay from wallet?", `${formatNaira(r.amount)} for ${r.title} will be taken from your wallet.\n\nBalance now: ${formatNaira(balance)}${split}\nBalance after: ${formatNaira(Math.max(0, balance - amount))}`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Pay",

@@ -10,6 +10,7 @@ import { notify } from "@/src/lib/feedback";
 import { callPaystack } from "@/src/lib/payments";
 import { usePayAuth } from "@/src/lib/pay-auth";
 import { PAY_RETURN_URL, usePaySheet } from "@/src/lib/pay-sheet";
+import { streakBalance } from "@/src/lib/streak";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -48,6 +49,7 @@ export default function PremiumScreen() {
   const colors = useTheme();
   const [state, setState] = useState<State | null>(null);
   const [balance, setBalance] = useState(0);
+  const [streak, setStreak] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busy, setBusy] = useState<"card" | "wallet" | "renew" | null>(null);
@@ -56,12 +58,14 @@ export default function PremiumScreen() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [s, w] = await Promise.all([
+    const [s, w, sb] = await Promise.all([
       supabase.rpc("my_premium_state"),
       supabase.from("wallets").select("balance").eq("user_id", user.id).maybeSingle(),
+      streakBalance(user.id).catch(() => 0),
     ]);
     if (s.data) setState(s.data as State);
     setBalance(Number(w.data?.balance ?? 0));
+    setStreak(sb);
     setLoading(false);
     setRefreshing(false);
   }, [user]);
@@ -98,8 +102,10 @@ export default function PremiumScreen() {
 
   async function payFromWallet() {
     if (!state) return;
+    const fromStreak = Math.max(0, price - balance);
+    const split = fromStreak > 0 ? `\nFrom streak: ${formatNaira(fromStreak)}` : "";
     const ok = await new Promise<boolean>((resolve) =>
-      notify("Pay from wallet?", `CampusOS Premium: ${formatNaira(price)} for 1 month\n\nBalance now: ${formatNaira(balance)}\nBalance after: ${formatNaira(balance - price)}`, [
+      notify("Pay from wallet?", `CampusOS Premium: ${formatNaira(price)} for 1 month\n\nBalance now: ${formatNaira(balance)}${split}\nBalance after: ${formatNaira(Math.max(0, balance - price))}`, [
         { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
         { text: "Pay", onPress: () => resolve(true) },
       ]),
@@ -109,7 +115,7 @@ export default function PremiumScreen() {
     const { error } = await supabase.rpc("subscribe_premium");
     setBusy(null);
     if (error) notify("Couldn't activate Premium", error.message, undefined, { tone: "danger" });
-    else notify("Premium is active", `Paid from your wallet. Balance ${formatNaira(balance - price)}.`, undefined, { tone: "success" });
+    else notify("Premium is active", `Paid from your wallet. Balance ${formatNaira(Math.max(0, balance - price))}.`, undefined, { tone: "success" });
     void load();
   }
 
@@ -228,10 +234,10 @@ export default function PremiumScreen() {
             />
             <Button
               variant="secondary"
-              title={balance < price ? `Wallet ${formatNaira(balance)} · top up first` : `Pay from wallet (${formatNaira(balance)})`}
+              title={balance + streak < price ? `Wallet ${formatNaira(balance + streak)} · top up first` : `Pay from wallet (${formatNaira(balance + streak)})`}
               onPress={() => void payFromWallet()}
               loading={busy === "wallet"}
-              disabled={balance < price || busy !== null}
+              disabled={balance + streak < price || busy !== null}
             />
             <Notice icon="lock-closed-outline">Card payments are handled securely by Paystack.</Notice>
           </Section>

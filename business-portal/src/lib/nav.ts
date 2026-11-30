@@ -135,6 +135,7 @@ const NAV_BY_PERSONA: Record<Exclude<Persona, "admin">, NavItem[]> = {
     { href: "/school/lecturers", label: "Lecturers", icon: "groups", group: "School" },
     { href: "/school/partners", label: "Partners", icon: "market", group: "School" },
     { href: "/school/announcements", label: "School news", icon: "bell", group: "School" },
+    { href: "/school/celebrations", label: "Celebrations", icon: "bell", group: "School" },
     { href: "/school/moderation", label: "Community moderation", icon: "shield", group: "School" },
     MESSAGES,
     HELP,

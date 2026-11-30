@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppText, Button } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { supabase } from "@/src/lib/supabase";
+import { celebrateWin } from "@/src/lib/win";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -216,7 +217,7 @@ export function StudyLockProvider({ children }: { children: ReactNode }) {
   return (
     <StudyLockContext.Provider value={value}>
       {children}
-      <LockOverlay lock={lock} blocked={blocked} onTimerScreen={pathname === "/study-lock"} remainingMs={remainingMs} ready={ready} signedIn={!!uid} summary={summary} onDismiss={() => setSummary(null)} />
+      <LockOverlay lock={lock} blocked={blocked} onTimerScreen={pathname === "/study-lock"} remainingMs={remainingMs} ready={ready} signedIn={!!uid} summary={summary} onDismiss={() => { if (summary && summary.minutes > 0) celebrateWin("goal", { title: "Study session complete" }); setSummary(null); }} />
     </StudyLockContext.Provider>
   );
 }

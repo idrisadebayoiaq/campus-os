@@ -43,6 +43,7 @@ function iconFor(n: NotificationRow): keyof typeof Ionicons.glyphMap {
   if (link.startsWith("/housing") || title.includes("viewing")) return "business-outline";
   if (link.startsWith("/apartment") || link.startsWith("/my-room") || title.includes("rent")) return "home-outline";
   if (title.includes("order")) return "bag-handle-outline";
+  if (link.startsWith("/sos")) return "alert-circle-outline";
   if (link.startsWith("/verify")) return "shield-checkmark-outline";
   if (link.startsWith("/meetings")) return "videocam-outline";
   if (link.startsWith("/support")) return "headset-outline";
@@ -50,6 +51,7 @@ function iconFor(n: NotificationRow): keyof typeof Ionicons.glyphMap {
   if (link.startsWith("/study/assignment")) return "document-text-outline";
   if (link.startsWith("/study/announcements")) return "megaphone-outline";
   if (link.startsWith("/study/feed")) return "bulb-outline";
+  if (link.startsWith("/roommates")) return "people-outline";
   if (link.startsWith("/rooms")) return "people-circle-outline";
   if (link.startsWith("/post") || link.startsWith("/hashtag")) return "chatbubble-ellipses-outline";
   if (link.startsWith("/people") || link.startsWith("/inbox/requests")) return "person-add-outline";

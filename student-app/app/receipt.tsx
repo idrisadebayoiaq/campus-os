@@ -51,7 +51,11 @@ const short = (id: string) => id.replace(/-/g, "").slice(0, 8).toUpperCase();
 const money = (n: number) => formatNaira(Number(n));
 
 async function pushBalanceAfter(rows: ReceiptModel["rows"], refType: string, refId: string) {
-  const { data } = await supabase.rpc("my_balance_after", { p_ref_type: refType, p_ref_id: refId });
+  const [{ data }, streak] = await Promise.all([
+    supabase.rpc("my_balance_after", { p_ref_type: refType, p_ref_id: refId }),
+    supabase.rpc("my_streak_paid", { p_ref_type: refType, p_ref_id: refId }),
+  ]);
+  if (Number(streak.data ?? 0) > 0) rows.push({ label: "From streak", value: money(Number(streak.data)) });
   if (data != null) rows.push({ label: "Wallet balance after", value: money(Number(data)) });
 }
 
@@ -389,7 +393,7 @@ async function loadEntry(txId: string, userId: string): Promise<Loaded | "redire
   const id = txId.slice(2);
   const { data } = await supabase
     .from(wallet ? "wallet_entries" : "user_entries")
-    .select(wallet ? "id, kind, amount, balance_after, ref_type, ref_id, reference, note, created_at" : "id, kind, amount, ref_type, ref_id, reference, note, created_at")
+    .select(wallet ? "id, kind, amount, balance_after, purpose, ref_type, ref_id, reference, note, created_at" : "id, kind, amount, ref_type, ref_id, reference, note, created_at")
     .eq("id", id)
     .maybeSingle();
   const e = data as Row | null;
@@ -421,10 +425,16 @@ async function loadEntry(txId: string, userId: string): Promise<Loaded | "redire
   }
 
   const amount = Number(e.amount);
-  const rows: ReceiptModel["rows"] = [{ label: "Type", value: (wallet ? WALLET_TITLE[e.kind] : EARN_TITLE[e.kind]) ?? "Transaction" }];
+  const fromStreak = wallet && e.purpose === "streak";
+  const typeTitle = fromStreak ? "Streak money" : ((wallet ? WALLET_TITLE[e.kind] : EARN_TITLE[e.kind]) ?? "Transaction");
+  const rows: ReceiptModel["rows"] = [{ label: "Type", value: typeTitle }];
   if (e.note) rows.push({ label: "Details", value: String(e.note) });
+  if (wallet && amount < 0 && e.reference) {
+    const { data: streakPart } = await supabase.rpc("my_streak_paid", { p_ref_type: null, p_ref_id: null, p_reference: e.reference });
+    if (Number(streakPart ?? 0) > 0) rows.push({ label: "From streak", value: money(Number(streakPart)) });
+  }
   if (wallet && e.balance_after != null) rows.push({ label: "Wallet balance after", value: money(e.balance_after) });
-  rows.push({ label: wallet ? "Paid with" : "Account", value: wallet ? "CampusOS wallet" : "Earnings" });
+  rows.push({ label: wallet ? (fromStreak ? "From" : "Paid with") : "Account", value: wallet ? (fromStreak ? "Streak" : "CampusOS wallet") : "Earnings" });
 
   let status: ReceiptModel["status"] = "success";
   let statusLabel = wallet ? (WALLET_LABEL[e.kind] ?? "Completed") : "Completed";
@@ -444,7 +454,7 @@ async function loadEntry(txId: string, userId: string): Promise<Loaded | "redire
       statusLabel,
       amount: Math.abs(amount),
       sign: amount < 0 ? "-" : "+",
-      title: (wallet ? WALLET_TITLE[e.kind] : EARN_TITLE[e.kind]) ?? "Transaction",
+      title: typeTitle,
       subtitle: e.note && !rows.some((r) => r.value === e.note) ? String(e.note) : undefined,
       when: e.created_at,
       rows,

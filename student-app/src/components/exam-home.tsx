@@ -3,6 +3,7 @@ import { router, useFocusEffect, type Href } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { PREMIUM_GREEN } from "@/src/components/premium-badge";
+import { HomeExtras } from "@/src/components/home-extras";
 import { StudyFeedCard } from "@/src/components/study-feed-card";
 import { AppText, Avatar, Screen, TAB_BAR_CLEARANCE } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
@@ -301,6 +302,8 @@ export function ExamHome() {
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
           </Pressable>
         ) : null}
+
+        <HomeExtras />
 
         <StudyFeedCard title="For your exams" />
 

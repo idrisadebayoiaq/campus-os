@@ -118,7 +118,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Allow CampusOS to use your location to show schools, housing and places near you."
+          "locationWhenInUsePermission": "Allow CampusOS to use your location to show schools, housing and places near you, and to share it with your emergency contacts when you send an SOS."
         }
       ]
     ],

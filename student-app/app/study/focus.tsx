@@ -10,6 +10,7 @@ import { CACHE_KEYS } from "@/src/lib/offline";
 import { cancelLocal, scheduleLocal } from "@/src/lib/push";
 import { type StudySession } from "@/src/lib/study";
 import { useStudyTable } from "@/src/lib/use-study-table";
+import { celebrateWin } from "@/src/lib/win";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -64,6 +65,7 @@ export default function FocusScreen() {
       if (mode === "focus") {
         void log(focusMin);
         notify("Focus done", `Take a ${BREAK_MIN} minute break.`, undefined, { tone: "success" });
+        celebrateWin("goal", { title: "Focus session done" });
         reset("break");
       } else {
         notify("Break over", undefined, undefined, { tone: "info" });

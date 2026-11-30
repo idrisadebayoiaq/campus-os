@@ -11,6 +11,7 @@ import { errorText, formatWhen, rpc, signedFileUrl } from "@/src/lib/community";
 import { actionSheet, toast } from "@/src/lib/feedback";
 import { supabase } from "@/src/lib/supabase";
 import { uploadLocalFile } from "@/src/lib/upload";
+import { celebrateWin } from "@/src/lib/win";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -157,6 +158,7 @@ function ClassAssignmentScreen() {
 
       setPicked(null);
       toast.success(detail.submission ? "Submission updated" : "Assignment submitted");
+      if (!detail.submission) celebrateWin("assignment", { title: "Assignment submitted" });
       await load();
     } catch (e) {
       toast.error("Couldn't submit", errorText(e));

@@ -15,6 +15,7 @@ import {
   TAB_BAR_CLEARANCE,
 } from "@/src/components/ui";
 import { ExamHome } from "@/src/components/exam-home";
+import { HomeExtras } from "@/src/components/home-extras";
 import { StudyFeedCard } from "@/src/components/study-feed-card";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { useAuth } from "@/src/lib/auth";
@@ -429,6 +430,8 @@ function StudentHome() {
             </Pressable>
           ))}
         </View>
+
+        <HomeExtras />
 
         <StudyFeedCard />
 
