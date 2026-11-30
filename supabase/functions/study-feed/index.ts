@@ -282,7 +282,16 @@ async function generate(admin: Admin, opts: { force: boolean; notify: boolean })
   const started = Date.now();
   const { data, error } = await admin.rpc("study_feed_scopes");
   if (error) throw error;
-  const scopes = ((data ?? []) as Scope[]).sort((a, b) => b.users.length - a.users.length).slice(0, MAX_SCOPES);
+  const all = (data ?? []) as Scope[];
+  const bySize = (a: Scope, b: Scope) => b.users.length - a.users.length;
+  const dept = all.filter((s) => !s.exam).sort(bySize);
+  const exam = all.filter((s) => s.exam).sort(bySize);
+  // Exam-subject scopes are small; alternate them with departments so the cap never crowds them out.
+  const scopes: Scope[] = [];
+  for (let i = 0; scopes.length < MAX_SCOPES && (i < dept.length || i < exam.length); i++) {
+    if (i < dept.length) scopes.push(dept[i]);
+    if (i < exam.length && scopes.length < MAX_SCOPES) scopes.push(exam[i]);
+  }
   const quiet = opts.notify ? false : await quietNow(admin).catch(() => false);
   const notified = new Set<string>();
   const results: { scope: string; title?: string; kind?: Kind; notified?: number; skipped?: string; error?: string }[] = [];

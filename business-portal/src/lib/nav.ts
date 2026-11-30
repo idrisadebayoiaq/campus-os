@@ -40,6 +40,7 @@ const ADMIN_NAV: NavItem[] = [
   { href: "/admin/reports", label: "Reports", icon: "bell", group: "Moderation" },
   { href: "/school/moderation", label: "Community posts", icon: "shield", group: "Moderation" },
   { href: "/admin/rooms", label: "Rooms", icon: "groups", group: "Moderation" },
+  { href: "/admin/roommates", label: "Roommate posts", icon: "groups", group: "Moderation" },
   { href: "/admin/schools", label: "Schools", icon: "school", group: "Platform" },
   { href: "/inbox", label: "Inbox", icon: "inbox", group: "Platform" },
   ...DESK_NAV,

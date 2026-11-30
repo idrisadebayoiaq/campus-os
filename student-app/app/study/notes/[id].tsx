@@ -38,6 +38,10 @@ export default function NoteScreen() {
   const [chat, setChat] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
 
   const load = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     try {
       setNote(await rpc<Note>("get_study_note", { p_note: id }));
     } catch (e) {
@@ -89,13 +93,22 @@ export default function NoteScreen() {
         style: "destructive",
         onPress: async () => {
           await rpc("delete_study_note", { p_note: id }).catch(() => undefined);
-          router.back();
+          if (router.canGoBack()) router.back();
+          else router.replace("/study/notes");
         },
       },
     ]);
   }
 
   if (open) return <OutputView output={open} onBack={() => setOpen(null)} onDelete={async () => { await rpc("delete_study_output", { p_output: open.id }).catch(() => undefined); setOpen(null); await load(); }} />;
+
+  if (!loading && !note) {
+    return (
+      <PageShell title="Note" onRefresh={load}>
+        <Notice tone="warn">This note isn&apos;t available.</Notice>
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell title={note?.title ?? "Note"} subtitle={note ? `${note.char_count.toLocaleString()} characters` : undefined} loading={loading} onRefresh={load}>

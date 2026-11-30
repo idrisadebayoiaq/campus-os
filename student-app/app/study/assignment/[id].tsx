@@ -70,7 +70,12 @@ function ClassAssignmentScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const load = useCallback(async () => {
-    if (!assignmentId) return;
+    if (!assignmentId) {
+      setError("Assignment not found.");
+      setLoading(false);
+      setRefreshing(false);
+      return;
+    }
     setError(null);
     try {
       const data = await rpc<AssignmentDetail>("class_assignment_detail", { p_assignment_id: assignmentId });

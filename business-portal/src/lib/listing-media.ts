@@ -1,3 +1,4 @@
+import { removePublicMedia, uploadPublicMedia } from "@/lib/media";
 import { createClient } from "@/lib/supabase/client";
 
 export type MediaRowBasics = {
@@ -87,15 +88,11 @@ export async function uploadNewMedia(
         const prepared = job.isVideo ? job.file : await compressImage(job.file);
         if (prepared.size > MAX_MEDIA_BYTES) throw new Error(`${job.file.name} is larger than 50 MB.`);
         const path = `${userId}/${target.id}/${crypto.randomUUID()}.${extensionOf(prepared)}`;
-        const { error: uploadError } = await supabase.storage
-          .from("listing-media")
-          .upload(path, prepared, { contentType: prepared.type, upsert: false });
-        if (uploadError) throw new Error(uploadError.message);
-        const { data: publicUrl } = supabase.storage.from("listing-media").getPublicUrl(path);
+        const uploaded = await uploadPublicMedia("listing-media", path, prepared);
         const row: Record<string, unknown> = {
           [target.column]: target.id,
-          url: publicUrl.publicUrl,
-          storage_path: path,
+          url: uploaded.url,
+          storage_path: uploaded.storagePath,
           kind: job.isVideo ? "video" : "image",
           sort_order: job.index,
           is_cover: job.wantsCover,
@@ -107,7 +104,7 @@ export async function uploadNewMedia(
           .select("id, url, kind, is_cover")
           .single();
         if (insertError) {
-          await supabase.storage.from("listing-media").remove([path]);
+          await removePublicMedia("listing-media", uploaded.storagePath);
           throw new Error(insertError.message);
         }
         added.push(data as MediaRowBasics);

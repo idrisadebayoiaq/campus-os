@@ -109,13 +109,17 @@ function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, deadline]).finally(() => clearTimeout(timer));
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function dayKey(iso: string) {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "unknown";
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
 function dayLabel(iso: string) {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "Recent";
   const today = new Date();
   const yest = new Date();
   yest.setDate(today.getDate() - 1);
@@ -126,7 +130,9 @@ function dayLabel(iso: string) {
 }
 
 function timeLabel(iso: string) {
-  return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
 function nameColor(id: string) {
@@ -148,12 +154,14 @@ type ThreadSnapshot = {
 const threadCache = new Map<string, ThreadSnapshot>();
 
 export default function ChatThreadScreen() {
-  const { id, draft: initialDraft, kind: kindHint } = useLocalSearchParams<{
-    id: string;
+  const { id: rawId, draft: initialDraft, kind: kindHint } = useLocalSearchParams<{
+    id: string | string[];
     draft?: string;
     kind?: string;
   }>();
-  const cached = id ? threadCache.get(id) : undefined;
+  const id = Array.isArray(rawId) ? rawId[0] : rawId;
+  const validId = Boolean(id && UUID_RE.test(id));
+  const cached = validId && id ? threadCache.get(id) : undefined;
   const { user } = useAuth();
   const colors = useTheme();
   const { resolved } = useThemeControls();
@@ -167,7 +175,8 @@ export default function ChatThreadScreen() {
   const [subtitle, setSubtitle] = useState(cached?.subtitle ?? (kindHint === "ai" ? "AI tutor" : ""));
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [draft, setDraft] = useState(initialDraft ?? "");
-  const [loading, setLoading] = useState(!cached);
+  const [loading, setLoading] = useState(validId && !cached);
+  const [unavailable, setUnavailable] = useState(!validId);
   const [sending, setSending] = useState(false);
   const [aiThinking, setAiThinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -296,8 +305,13 @@ export default function ChatThreadScreen() {
   }, [id]);
 
   const loadMessages = useCallback(async () => {
-    if (!id || !user) return;
-    const [{ data: me }, { data: conv }, { data: msgsAll }] = await Promise.all([
+    if (!id || !validId) {
+      setUnavailable(true);
+      setLoading(false);
+      return;
+    }
+    if (!user) return;
+    const [{ data: me }, { data: conv, error: convErr }, { data: msgsAll }] = await Promise.all([
       supabase
         .from("conversation_participants")
         .select("cleared_at, role")
@@ -316,7 +330,14 @@ export default function ChatThreadScreen() {
         .is("deleted_at", null)
         .order("created_at", { ascending: true }),
     ]);
-    if (conv?.kind === "ai") {
+    if (convErr || !conv) {
+      threadCache.delete(id);
+      setUnavailable(true);
+      setLoading(false);
+      return;
+    }
+    setUnavailable(false);
+    if (conv.kind === "ai") {
       router.replace("/study/ai");
       return;
     }
@@ -440,9 +461,9 @@ export default function ChatThreadScreen() {
   );
 
   useEffect(() => {
-    if (!id || loading) return;
+    if (!id || !validId || loading || unavailable) return;
     threadCache.set(id, { kind, title, subtitle, messages, aiAvatar, peerAvatar });
-  }, [id, loading, kind, title, subtitle, messages, aiAvatar, peerAvatar]);
+  }, [id, validId, loading, unavailable, kind, title, subtitle, messages, aiAvatar, peerAvatar]);
 
   useFocusEffect(
     useCallback(() => {
@@ -468,7 +489,7 @@ export default function ChatThreadScreen() {
   );
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || !validId) return;
     const channel = liveChannel(`thread-${id}`)
       .on(
         "postgres_changes",
@@ -485,6 +506,21 @@ export default function ChatThreadScreen() {
           );
           if (user) void markConversationRead(supabase, id, user.id);
           if (row.sender_id && row.sender_id !== user?.id) void loadPeerReads();
+        },
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "support_tickets",
+          filter: `conversation_id=eq.${id}`,
+        },
+        (payload) => {
+          const t = payload.new as SupportTicketInfo;
+          if (!t?.id) return;
+          setTicket(t);
+          setSubtitle(`Ticket #${t.number} · ${TICKET_STATUS_LABEL[t.status] ?? t.status}`);
         },
       )
       .on(
@@ -527,7 +563,7 @@ export default function ChatThreadScreen() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [id, user, loadPeerReads]);
+  }, [id, validId, user, loadPeerReads]);
 
   // The list is inverted (newest at the bottom, opened at the latest message); jump back down when I send.
   const myLastId = [...messages].reverse().find((m) => m.sender_id === user?.id)?.id;
@@ -1024,6 +1060,42 @@ export default function ChatThreadScreen() {
   const nameOf = (senderId: string | null) =>
     senderId === user?.id ? "You" : (senderId && names[senderId]) || title || "Message";
 
+  if (unavailable && !loading) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
+        <View style={[styles.top, { borderBottomColor: colors.border, backgroundColor: colors.bg }]}>
+          <Pressable
+            onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))}
+            style={styles.iconBtn}
+            accessibilityLabel="Back"
+          >
+            <Ionicons name="arrow-back" size={22} color={colors.fg} />
+          </Pressable>
+          <AppText weight="700" size={16}>
+            Chat unavailable
+          </AppText>
+        </View>
+        <View style={[styles.center, { flex: 1, paddingHorizontal: 28, gap: 12 }]}>
+          <Ionicons name="chatbubble-ellipses-outline" size={38} color={colors.muted} />
+          <AppText weight="700" size={17} style={{ textAlign: "center" }}>
+            This chat isn&apos;t available
+          </AppText>
+          <AppText muted size={14} style={{ textAlign: "center" }}>
+            It may have been deleted or belongs to a different account.
+          </AppText>
+          <Pressable
+            onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/inbox"))}
+            style={[styles.unavailableBtn, { backgroundColor: colors.inverseBg }]}
+          >
+            <AppText weight="700" size={14} style={{ color: colors.inverseFg }}>
+              Go to Inbox
+            </AppText>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
       <View style={[styles.top, { borderBottomColor: colors.border, backgroundColor: colors.bg }]}>
@@ -1431,7 +1503,7 @@ export default function ChatThreadScreen() {
                   accessibilityLabel={`${n} star${n > 1 ? "s" : ""}`}
                   onPress={() => {
                     setRated(true);
-                    void supabase.rpc("rate_support_ticket", { p_ticket: ticket.id, p_rating: n });
+                    void supabase.rpc("rate_support_ticket", { p_ticket: ticket.id, p_rating: n }).then(() => undefined);
                   }}
                 >
                   <Ionicons name="star-outline" size={26} color={colors.accent} />
@@ -1645,6 +1717,12 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   center: { alignItems: "center", justifyContent: "center" },
+  unavailableBtn: {
+    marginTop: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
   top: {
     flexDirection: "row",
     alignItems: "center",

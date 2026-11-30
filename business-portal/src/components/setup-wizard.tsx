@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useState } from "react";
+import { publicMediaUrl, uploadPublicMedia } from "@/lib/media";
 import { createClient } from "@/lib/supabase/client";
 import {
   DAYS,
@@ -22,6 +23,12 @@ type Business = {
   email: string | null;
   whatsapp: string | null;
   service_zones: string[] | null;
+  discovery_tags?: string[] | null;
+  website_url?: string | null;
+  social_links?: Record<string, string> | null;
+  years_operating?: string | null;
+  pickup_available?: boolean | null;
+  delivery_note?: string | null;
   logo_url: string | null;
   cover_url: string | null;
   hours: HoursMap | null;
@@ -80,6 +87,10 @@ export function SetupWizard({
   const [displayName, setDisplayName] = useState(business.display_name);
   const [bio, setBio] = useState(business.bio ?? "");
   const [zones, setZones] = useState((business.service_zones ?? []).join(", "));
+  const [tags, setTags] = useState((business.discovery_tags ?? []).join(", "));
+  const [yearsOperating, setYearsOperating] = useState(business.years_operating ?? "");
+  const [pickupAvailable, setPickupAvailable] = useState(business.pickup_available ?? true);
+  const [deliveryNote, setDeliveryNote] = useState(business.delivery_note ?? "");
   const [selectedCampus, setSelectedCampus] = useState(campusId ?? campuses[0]?.id ?? "");
   const [campusQuery, setCampusQuery] = useState("");
   const [location, setLocation] = useState<PickedPlace | null>(
@@ -117,6 +128,10 @@ export function SetupWizard({
   const [phone, setPhone] = useState(business.phone ?? "");
   const [whatsapp, setWhatsapp] = useState(business.whatsapp ?? "");
   const [email, setEmail] = useState(business.email ?? "");
+  const [websiteUrl, setWebsiteUrl] = useState(business.website_url ?? "");
+  const [instagram, setInstagram] = useState(business.social_links?.instagram ?? "");
+  const [twitter, setTwitter] = useState(business.social_links?.x ?? business.social_links?.twitter ?? "");
+  const [tiktok, setTiktok] = useState(business.social_links?.tiktok ?? "");
   const [showPhone, setShowPhone] = useState(business.show_phone_public);
   const [showWhatsapp, setShowWhatsapp] = useState(business.show_whatsapp_public);
   const [showEmail, setShowEmail] = useState(business.show_email_public);
@@ -157,14 +172,9 @@ export function SetupWizard({
   }, []);
 
   async function uploadImage(file: File, kind: "logo" | "cover") {
-    const supabase = createClient();
     const path = `${userId}/${business.id}/${kind}-${Date.now()}-${file.name}`;
-    const { error: uploadError } = await supabase.storage
-      .from("business-media")
-      .upload(path, file, { upsert: true });
-    if (uploadError) throw uploadError;
-    const { data } = supabase.storage.from("business-media").getPublicUrl(path);
-    return data.publicUrl;
+    const { url } = await uploadPublicMedia("business-media", path, file, { upsert: true });
+    return url;
   }
 
   async function saveProfile() {
@@ -181,6 +191,14 @@ export function SetupWizard({
           .split(",")
           .map((z) => z.trim())
           .filter(Boolean),
+        discovery_tags: tags
+          .split(",")
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, 12),
+        years_operating: yearsOperating.trim() || null,
+        pickup_available: pickupAvailable,
+        delivery_note: deliveryNote.trim() || null,
         campus_id: activeCampusId || null,
         address_text: location.label,
         lat: location.lat,
@@ -204,12 +222,25 @@ export function SetupWizard({
 
   async function saveContact() {
     const supabase = createClient();
+    const socials: Record<string, string> = {};
+    if (instagram.trim()) socials.instagram = instagram.trim();
+    if (twitter.trim()) socials.x = twitter.trim();
+    if (tiktok.trim()) socials.tiktok = tiktok.trim();
+    const cleanSite = websiteUrl.trim();
+    const normalizedSite = cleanSite
+      ? /^https?:\/\//i.test(cleanSite)
+        ? cleanSite
+        : `https://${cleanSite}`
+      : null;
+
     const { error: updateError } = await supabase
       .from("business_profiles")
       .update({
         phone: phone.trim() || null,
         whatsapp: whatsapp.trim() || null,
         email: email.trim() || null,
+        website_url: normalizedSite,
+        social_links: socials,
         show_phone_public: showPhone,
         show_whatsapp_public: showWhatsapp,
         show_email_public: showEmail,
@@ -435,8 +466,27 @@ export function SetupWizard({
               />
             </Field>
             <Field label="Service zones (comma-separated)">
-              <Input value={zones} onChange={(e) => setZones(e.target.value)} />
+              <Input value={zones} onChange={(e) => setZones(e.target.value)} placeholder="Main Campus, New Hall, Moremi" />
             </Field>
+            <Field label="Categories & specialties (comma-separated, optional)">
+              <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Jollof, Grills, Quick delivery" />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Years operating (optional)">
+                <Input value={yearsOperating} onChange={(e) => setYearsOperating(e.target.value)} placeholder="e.g. 3 years" />
+              </Field>
+              <Field label="Delivery / pickup note (optional)">
+                <Input value={deliveryNote} onChange={(e) => setDeliveryNote(e.target.value)} placeholder="e.g. 25–40 min on campus" />
+              </Field>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={pickupAvailable}
+                onChange={(e) => setPickupAvailable(e.target.checked)}
+              />
+              Customers can pick up orders in person
+            </label>
             <Field label="Bio">
               <textarea
                 value={bio}
@@ -466,7 +516,7 @@ export function SetupWizard({
               />
               {logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={logoUrl} alt="Logo preview" className="mt-2 h-16 w-16 object-cover" />
+                <img src={publicMediaUrl("business-media", logoUrl) ?? ""} alt="Logo preview" className="mt-2 h-16 w-16 object-cover" />
               ) : null}
             </Field>
             <Field label="Cover image (optional)">
@@ -490,7 +540,7 @@ export function SetupWizard({
               />
               {coverUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={coverUrl} alt="Cover preview" className="mt-2 h-24 w-full max-w-md object-cover" />
+                <img src={publicMediaUrl("business-media", coverUrl) ?? ""} alt="Cover preview" className="mt-2 h-24 w-full max-w-md object-cover" />
               ) : null}
             </Field>
           </>
@@ -583,6 +633,24 @@ export function SetupWizard({
               />
               Show email publicly
             </label>
+            <Field label="Website (optional)">
+              <Input
+                value={websiteUrl}
+                onChange={(e) => setWebsiteUrl(e.target.value)}
+                placeholder="https://yourbusiness.com"
+              />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field label="Instagram (optional)">
+                <Input value={instagram} onChange={(e) => setInstagram(e.target.value)} placeholder="@handle" />
+              </Field>
+              <Field label="X / Twitter (optional)">
+                <Input value={twitter} onChange={(e) => setTwitter(e.target.value)} placeholder="@handle" />
+              </Field>
+              <Field label="TikTok (optional)">
+                <Input value={tiktok} onChange={(e) => setTiktok(e.target.value)} placeholder="@handle" />
+              </Field>
+            </div>
           </>
         ) : null}
 

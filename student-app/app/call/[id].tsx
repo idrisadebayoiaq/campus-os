@@ -68,7 +68,10 @@ export default function CallScreen() {
   useKeepAwake();
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setLoaded(true);
+      return;
+    }
     try {
       setDetail(await getCall(id));
     } catch {

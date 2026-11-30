@@ -2,6 +2,7 @@ import { router, useFocusEffect, type Href } from "expo-router";
 import { useCallback, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { ProfileExtras } from "@/src/components/home-extras";
 import { Group, ListRow } from "@/src/components/page";
 import { RoleBadges, useRoleBadges } from "@/src/components/role-badges";
 import { AppText, Avatar, Screen, TAB_BAR_CLEARANCE } from "@/src/components/ui";
@@ -282,8 +283,11 @@ export default function ProfileScreen() {
           </Pressable>
         ) : null}
 
+        <ProfileExtras />
+
         <MenuGroup title="Account">
           <ListRow icon="person-outline" title="Edit profile" onPress={go("/profile-edit")} />
+          <ListRow icon="sparkles-outline" title="My celebrations" onPress={go("/celebrations")} />
           {isExamPrep ? (
             <>
               <ListRow

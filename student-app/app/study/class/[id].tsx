@@ -2,7 +2,7 @@ import { schoolOnly } from "@/src/components/school-only";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { Linking, Pressable, View } from "react-native";
 import { Empty, Group, ListRow, Panel, Pill } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
 import { Row, StudyShell, SyncBanner } from "@/src/components/study";
@@ -33,6 +33,7 @@ type Overview = {
   academic_session: string | null;
   department: string | null;
   lecturer: string | null;
+  lecturer_user_id?: string | null;
   enrolled: number;
   my_role: "lecturer" | "rep" | "student";
   conversation_id: string | null;
@@ -176,7 +177,11 @@ function ClassScreen() {
   const canRun = info?.my_role === "lecturer" || info?.my_role === "rep";
 
   const load = useCallback(async () => {
-    if (!classId) return;
+    if (!classId) {
+      setError("Class not found.");
+      setRefreshing(false);
+      return;
+    }
     setError(null);
     const [{ data, error: err }, { data: att }, { data: hubData }, enrRes] = await Promise.all([
       supabase.rpc("class_overview", { p_class: classId }),
@@ -529,11 +534,19 @@ function ClassScreen() {
             <AppText size={18} weight="700" style={{ color: colors.heroFg }}>
               {info.course_title}
             </AppText>
-            <AppText size={13} style={{ color: colors.heroMuted }}>
-              {[info.lecturer, `${info.enrolled} student${info.enrolled === 1 ? "" : "s"}`]
-                .filter(Boolean)
-                .join(" · ")}
-            </AppText>
+            <Pressable
+              disabled={!info.lecturer_user_id}
+              onPress={() => info.lecturer_user_id && router.push(`/lecturer/${info.lecturer_user_id}` as never)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+            >
+              <AppText size={13} style={{ color: info.lecturer_user_id ? colors.heroFg : colors.heroMuted, textDecorationLine: info.lecturer_user_id ? "underline" : "none" }}>
+                {info.lecturer || "Lecturer"}
+              </AppText>
+              {info.lecturer_user_id ? <Ionicons name="chevron-forward" size={13} color={colors.heroFg} /> : null}
+              <AppText size={13} style={{ color: colors.heroMuted }}>
+                {`· ${info.enrolled} student${info.enrolled === 1 ? "" : "s"}`}
+              </AppText>
+            </Pressable>
             {info.my_role !== "student" ? (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }}>
                 <Ionicons name="ribbon-outline" size={14} color={colors.heroFg} />
@@ -853,6 +866,13 @@ function ClassScreen() {
                     title={s.name}
                     subtitle={roleLabel(s.role)}
                     right={<Avatar label={s.name} uri={s.avatar_url} size={34} />}
+                    onPress={() =>
+                      router.push(
+                        (s.role === "lecturer" || s.role === "co_lecturer" || s.role === "ta"
+                          ? `/lecturer/${s.user_id}`
+                          : `/authority/${s.user_id}`) as never,
+                      )
+                    }
                   />
                 ))}
               </Group>
@@ -867,7 +887,11 @@ function ClassScreen() {
                   </AppText>
                 ) : (
                   info.reps.map((r) => (
-                    <View key={r.user_id} style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+                    <Pressable
+                      key={r.user_id}
+                      onPress={() => router.push(`/authority/${r.user_id}` as never)}
+                      style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+                    >
                       <Avatar label={r.name} uri={r.avatar_url} size={36} />
                       <View style={{ flex: 1 }}>
                         <AppText weight="600">{r.user_id === user?.id ? `${r.name} (you)` : r.name}</AppText>
@@ -875,7 +899,8 @@ function ClassScreen() {
                           {roleLabel(r.role)}
                         </AppText>
                       </View>
-                    </View>
+                      <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+                    </Pressable>
                   ))
                 )}
                 {info.my_role === "rep" ? <Button title="Step down" variant="ghost" compact onPress={stepDown} /> : null}

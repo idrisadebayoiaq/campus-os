@@ -5,11 +5,14 @@ import { Alert, Image, Modal, Pressable, StyleSheet, Switch, View } from "react-
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeedList } from "@/src/components/community/feeds-tab";
 import { ActionTiles, Card, Divider, Hero, Row, type Tile } from "@/src/components/info-parts";
-import { Notice, Pill } from "@/src/components/page";
-import { AppText, Button, Input } from "@/src/components/ui";
+import { Notice } from "@/src/components/page";
+import { ChipRow, CollapsibleText, InfoRow, LinkRow, ProfileCard } from "@/src/components/profile-parts";
+import { RoleBadges } from "@/src/components/role-badges";
+import { AppText, Avatar, Button, Input } from "@/src/components/ui";
 import { placeCall } from "@/src/lib/calls";
-import { errorText, rpc, type Person } from "@/src/lib/community";
+import { errorText, publicMediaUrl, rpc, type Person } from "@/src/lib/community";
 import { actionSheet, notify, toast } from "@/src/lib/feedback";
+import { formatMemberSince } from "@/src/lib/profiles";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 export default function ProfileScreen() {
@@ -49,7 +52,6 @@ export default function ProfileScreen() {
     }
   };
 
-  /** Opens (or creates) the one-to-one chat with this person. */
   async function chatId(): Promise<string | null> {
     if (!p) return null;
     try {
@@ -134,21 +136,38 @@ export default function ProfileScreen() {
     });
   }
 
+  const bannerUri = p?.banner_url ? publicMediaUrl("avatars", p.banner_url) : null;
+  const joined = formatMemberSince(p?.joined_at);
+  const academicParts = [
+    p?.programme,
+    p?.department,
+    p?.level ? `${p.level}L` : null,
+  ].filter(Boolean);
+
   const header = p ? (
-    <View style={{ marginHorizontal: -20 }}>
+    <View style={{ marginHorizontal: -20, gap: 10 }}>
+      {bannerUri ? (
+        <Image source={{ uri: bannerUri }} style={{ width: "100%", height: 112, borderRadius: 16 }} resizeMode="cover" />
+      ) : null}
       <Hero
         label={p.name}
         uri={p.avatar_url}
         title={p.name}
         subtitle={p.handle ? `@${p.handle}` : undefined}
-        note={p.school ? `${p.school}${p.department ? ` · ${p.department}` : ""}` : undefined}
+        note={p.school ? `${p.school}${academicParts.length ? ` · ${academicParts.join(" · ")}` : ""}` : undefined}
         onAvatarPress={() => p.avatar_url && setPhoto(true)}
       >
-        {p.label ? (
-          <View style={{ marginTop: 4 }}>
-            <Pill label={p.label} />
-          </View>
-        ) : null}
+        <View style={{ alignItems: "center", gap: 6, marginTop: 4 }}>
+          {p.badges?.length ? <RoleBadges badges={p.badges} center fg={colors.accent} bg={colors.accentSoft} /> : null}
+          {p.label || p.verified_student ? (
+            <ChipRow
+              items={[
+                ...(p.verified_student ? [{ label: "Verified student", icon: "shield-checkmark" as const, tone: "accent" as const }] : []),
+                ...(p.label ? [{ label: p.label, tone: "neutral" as const }] : []),
+              ]}
+            />
+          ) : null}
+        </View>
       </Hero>
 
       <View style={styles.stats}>
@@ -156,12 +175,13 @@ export default function ProfileScreen() {
           { n: p.posts_count, l: "Posts" },
           { n: p.followers_count, l: "Followers" },
           { n: p.following_count, l: "Following" },
+          ...(typeof p.connections_count === "number" ? [{ n: p.connections_count, l: "Connections" }] : []),
         ].map((s, i) => (
           <View key={s.l} style={[styles.stat, i > 0 && { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.border }]}>
-            <AppText size={19} weight="700">
+            <AppText size={18} weight="700">
               {s.n}
             </AppText>
-            <AppText size={12} muted>
+            <AppText size={11} muted>
               {s.l}
             </AppText>
           </View>
@@ -192,23 +212,105 @@ export default function ProfileScreen() {
         </>
       )}
 
+      {(p.roles?.is_lecturer || p.roles?.is_authority || p.roles?.has_office || p.roles?.tutor_business_id) ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ProfileCard title="Campus roles" divided>
+            {p.roles?.is_lecturer ? (
+              <InfoRow
+                icon="school-outline"
+                label="Lecturer"
+                value="View courses, office hours & research"
+                onPress={() => router.push(`/lecturer/${p.id}` as never)}
+              />
+            ) : null}
+            {p.roles?.is_authority || p.roles?.has_office ? (
+              <InfoRow
+                icon="ribbon-outline"
+                label="Campus office"
+                value="View official role, scope & announcements"
+                onPress={() => router.push(`/authority/${p.id}` as never)}
+              />
+            ) : null}
+            {p.roles?.tutor_business_id ? (
+              <InfoRow
+                icon="easel-outline"
+                label="Tutor"
+                value="View tutor business & study rooms"
+                onPress={() => router.push(`/explore/business/${p.roles!.tutor_business_id}` as never)}
+              />
+            ) : null}
+          </ProfileCard>
+        </View>
+      ) : null}
+
       {p.headline || p.bio ? (
-        <Card title="About">
-          <View style={{ paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4, gap: 4 }}>
+        <View style={{ paddingHorizontal: 16 }}>
+          <ProfileCard title="About">
             {p.headline ? <AppText weight="600">{p.headline}</AppText> : null}
-            {p.bio ? <AppText size={14}>{p.bio}</AppText> : null}
-          </View>
-        </Card>
+            {p.bio ? <CollapsibleText text={p.bio} /> : null}
+          </ProfileCard>
+        </View>
+      ) : null}
+
+      {(p.school || p.faculty || p.department || p.programme || p.level || p.relationship || p.hometown || joined) ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ProfileCard title="Details" divided>
+            {p.school ? (
+              <InfoRow
+                icon="school-outline"
+                label="School"
+                value={p.school}
+                sub={[p.faculty, p.department, p.programme, p.level ? `${p.level} level` : null].filter(Boolean).join(" · ") || null}
+              />
+            ) : null}
+            {p.relationship ? <InfoRow icon="person-outline" label="Campus role" value={p.relationship} /> : null}
+            {p.hometown ? <InfoRow icon="home-outline" label="From" value={p.hometown} /> : null}
+            {joined ? <InfoRow icon="calendar-outline" label="Joined" value={joined} /> : null}
+          </ProfileCard>
+        </View>
       ) : null}
 
       {p.interests?.length ? (
-        <Card title="Interests">
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4 }}>
-            {p.interests.map((i) => (
-              <Pill key={i} label={i} />
+        <View style={{ paddingHorizontal: 16 }}>
+          <ProfileCard title="Interests">
+            <ChipRow items={p.interests.map((i) => ({ label: i, tone: "accent" }))} />
+          </ProfileCard>
+        </View>
+      ) : null}
+
+      {p.links?.length ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ProfileCard title="Links" divided>
+            {p.links.map((l, idx) => (
+              <LinkRow key={`${l.url}-${idx}`} label={l.label || "Link"} url={l.url} />
             ))}
-          </View>
-        </Card>
+          </ProfileCard>
+        </View>
+      ) : null}
+
+      {!p.is_me && (p.mutual_groups?.length || p.mutual_classes?.length) ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <ProfileCard title="In common" divided>
+            {p.mutual_classes?.map((c) => (
+              <InfoRow
+                key={c.id}
+                icon="book-outline"
+                label={`Class · ${c.course_code}`}
+                value={c.course_title}
+                onPress={() => router.push(`/study/class/${c.id}` as never)}
+              />
+            ))}
+            {p.mutual_groups?.map((g) => (
+              <Row
+                key={g.id}
+                left={<Avatar label={g.name} size={36} uri={g.avatar_url} />}
+                title={g.name}
+                subtitle={`${g.members} members`}
+                onPress={() => router.push(`/inbox/${g.id}` as never)}
+              />
+            ))}
+          </ProfileCard>
+        </View>
       ) : null}
 
       {!p.is_me ? (
@@ -245,7 +347,7 @@ export default function ProfileScreen() {
         </Card>
       ) : null}
 
-      <AppText weight="700" size={17} style={{ marginTop: 18, marginBottom: 6, paddingHorizontal: 20 }}>
+      <AppText weight="700" size={17} style={{ marginTop: 8, marginBottom: 6, paddingHorizontal: 20 }}>
         Posts
       </AppText>
     </View>

@@ -41,8 +41,14 @@ export type PublicProfile = {
   handle: string;
   name: string;
   avatar_url: string | null;
+  banner_url: string | null;
   headline: string | null;
   bio: string | null;
+  interests: string[];
+  links: { label: string; url: string }[];
+  school: string | null;
+  department: string | null;
+  badges: { kind: string; label: string; detail: string | null }[];
   followers_count: number;
   posts_count: number;
 };
@@ -52,7 +58,9 @@ export async function getPublicPost(id: string): Promise<PublicPost | null> {
   cacheLife("minutes");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const { data } = await anon().rpc("public_post", { p_id: id });
-  return (data as PublicPost | null) ?? null;
+  const post = (data as PublicPost | null) ?? null;
+  if (!post) return null;
+  return { ...post, author: { ...post.author, avatar_url: publicMediaUrl("avatars", post.author?.avatar_url) } };
 }
 
 export async function getPublicRoom(key: string): Promise<PublicRoom | null> {
@@ -60,7 +68,13 @@ export async function getPublicRoom(key: string): Promise<PublicRoom | null> {
   cacheLife("minutes");
   if (!/^[a-z0-9-]{3,120}$/i.test(key)) return null;
   const { data } = await anon().rpc("public_room", { p_key: key });
-  return (data as PublicRoom | null) ?? null;
+  const room = (data as PublicRoom | null) ?? null;
+  if (!room) return null;
+  return {
+    ...room,
+    cover_url: publicMediaUrl("room-covers", room.cover_url),
+    tutor_logo: publicMediaUrl("business-media", room.tutor_logo),
+  };
 }
 
 export async function getPublicProfile(handle: string): Promise<PublicProfile | null> {
@@ -68,12 +82,27 @@ export async function getPublicProfile(handle: string): Promise<PublicProfile | 
   cacheLife("minutes");
   if (!/^[a-z0-9_.]{2,30}$/i.test(handle)) return null;
   const { data } = await anon().rpc("public_profile", { p_handle: handle });
-  return (data as PublicProfile | null) ?? null;
+  const profile = (data as PublicProfile | null) ?? null;
+  if (!profile) return null;
+  return {
+    ...profile,
+    avatar_url: publicMediaUrl("avatars", profile.avatar_url),
+    banner_url: publicMediaUrl("avatars", profile.banner_url),
+    interests: Array.isArray(profile.interests) ? profile.interests : [],
+    links: Array.isArray(profile.links) ? profile.links : [],
+    badges: Array.isArray(profile.badges) ? profile.badges : [],
+  };
+}
+
+/** Media columns hold either a full URL (Cloudinary) or a path in a public Supabase bucket. */
+export function publicMediaUrl(bucket: string, ref: string | null | undefined) {
+  if (!ref) return null;
+  if (/^https?:\/\//i.test(ref)) return ref;
+  return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/${bucket}/${ref.replace(/^\/+/, "")}`;
 }
 
 export function postMediaUrl(path: string) {
-  if (/^https?:\/\//i.test(path)) return path;
-  return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/post-media/${path}`;
+  return publicMediaUrl("post-media", path) ?? "";
 }
 
 export const ROOM_CATEGORY_LABEL: Record<string, string> = {

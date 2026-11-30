@@ -31,6 +31,7 @@ const TYPES: Record<string, string> = {
   group: "Group chat",
   menu_item: "Menu item",
   food_order: "Food order",
+  roommate_post: "Roommate post",
 };
 
 const STATUS: Record<string, string> = { open: "Open", reviewing: "Reviewing", resolved: "Resolved", dismissed: "Dismissed" };
@@ -40,11 +41,13 @@ type Decision = "reviewing" | "resolved" | "hide_listing" | "pause_business" | "
 const SELECT = "h-9 rounded-2xl border border-border bg-bg px-3 text-sm";
 
 function decisionsFor(r: Report): { value: Decision; label: string }[] {
-  const listing = ["property_unit", "unit", "marketplace_listing", "listing", "business"].includes(r.entity_type);
+  const listing = ["property_unit", "unit", "marketplace_listing", "listing", "business", "roommate_post"].includes(r.entity_type);
+  const hideLabel =
+    r.entity_type === "business" ? "Resolve + hide business" : r.entity_type === "roommate_post" ? "Resolve + close post" : "Resolve + hide listing";
   return [
     ...(r.status === "open" ? [{ value: "reviewing" as const, label: "Mark as reviewing" }] : []),
     { value: "resolved", label: "Resolve" },
-    ...(listing ? [{ value: "hide_listing" as const, label: r.entity_type === "business" ? "Resolve + hide business" : "Resolve + hide listing" }] : []),
+    ...(listing ? [{ value: "hide_listing" as const, label: hideLabel }] : []),
     ...(r.business_id && r.entity_type !== "business" ? [{ value: "pause_business" as const, label: "Resolve + pause business" }] : []),
     ...(r.entity_type === "user" ? [{ value: "restrict_user" as const, label: "Resolve + pause their posting 7 days" }] : []),
     { value: "dismissed", label: "Dismiss" },
@@ -100,7 +103,7 @@ function ReportRow({ report, onError }: { report: Report; onError: (e: string | 
     <li className="space-y-3 px-4 py-4 text-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-medium">
-          {TYPES[report.entity_type] ?? report.entity_type}
+          {TYPES[report.entity_type] ?? report.entity_type.replace(/_/g, " ")}
           {report.title ? <span> · {report.title}</span> : null}
           {report.business_name && report.entity_type !== "business" ? <span className="text-muted"> · {report.business_name}</span> : null}
         </p>

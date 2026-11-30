@@ -133,6 +133,7 @@ export default function ExamGoalsScreen() {
   const [schoolOpen, setSchoolOpen] = useState(false);
   const [campusOpen, setCampusOpen] = useState(false);
   const [course, setCourse] = useState("");
+  const [score, setScore] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -142,6 +143,7 @@ export default function ExamGoalsScreen() {
     setDate(goals.date ?? "");
     setCampusId(goals.campusId ?? "");
     setCourse(goals.course ?? "");
+    setScore(goals.targetScore ? String(goals.targetScore) : "");
   }, [goals]);
 
   useEffect(() => {
@@ -198,6 +200,11 @@ export default function ExamGoalsScreen() {
       setError("Pick a valid exam date.");
       return;
     }
+    const target = score.trim() ? Number(score.trim()) : 0;
+    if (!Number.isInteger(target) || target < 0 || target > 400) {
+      setError("Target score must be a whole number up to 400.");
+      return;
+    }
     setSaving(true);
     const { error: err } = await supabase.rpc("save_exam_goals", {
       p_exams: exams,
@@ -206,6 +213,7 @@ export default function ExamGoalsScreen() {
       p_school: school?.name ?? null,
       p_course: course.trim() || null,
       p_campus: campusId || null,
+      p_target_score: target,
     });
     setSaving(false);
     if (err) {
@@ -318,6 +326,15 @@ export default function ExamGoalsScreen() {
 
       <Field label="Target course" hint="Optional">
         <Input placeholder="e.g. Medicine and Surgery" value={course} onChangeText={setCourse} />
+      </Field>
+
+      <Field label="Target score" hint={exams.includes("jamb") ? "Optional · JAMB is out of 400" : "Optional"}>
+        <Input
+          placeholder={exams.includes("jamb") ? "e.g. 280" : "e.g. 70"}
+          value={score}
+          onChangeText={(v) => setScore(v.replace(/[^0-9]/g, "").slice(0, 3))}
+          keyboardType="number-pad"
+        />
       </Field>
 
       {error ? (

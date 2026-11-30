@@ -127,6 +127,8 @@ export function ClassInfo({ info, space, thumbs, userId, onMute, onPhoto }: Prop
               avatar={t.avatar_url}
               tag={CLASS_ROLE_LABEL[t.role]}
               me={t.user_id === userId}
+              profilePath={t.role === "lecturer" || t.role === "co_lecturer" || t.role === "ta" ? `/lecturer/${t.user_id}` : `/authority/${t.user_id}`}
+              profileLabel={t.role === "lecturer" || t.role === "co_lecturer" || t.role === "ta" ? "Lecturer profile" : "Rep & office profile"}
             />
           </View>
         ))}
@@ -219,8 +221,9 @@ export function RoomInfo({ info, space, thumbs, userId, onMute, onPhoto }: Props
             <Row
               left={<Avatar label={space.tutor.name} size={40} uri={space.tutor.logo_url} />}
               title={space.tutor.name}
-              subtitle={space.tutor.verified ? "Verified tutor" : "Tutor"}
-              right={space.tutor.verified ? <Ionicons name="checkmark-circle" size={18} color={colors.accent} /> : <View />}
+              subtitle={space.tutor.verified ? "Verified tutor · View profile" : "Tutor · View profile"}
+              onPress={() => router.push(`/explore/business/${space.tutor!.id}` as never)}
+              right={space.tutor.verified ? <Ionicons name="checkmark-circle" size={18} color={colors.accent} /> : undefined}
             />
             <Divider />
           </>
@@ -362,7 +365,23 @@ function MemberList({
   );
 }
 
-function PersonRow({ id, name, avatar, tag, me }: { id: string; name: string; avatar: string | null; tag?: string; me: boolean }) {
+function PersonRow({
+  id,
+  name,
+  avatar,
+  tag,
+  me,
+  profilePath,
+  profileLabel,
+}: {
+  id: string;
+  name: string;
+  avatar: string | null;
+  tag?: string;
+  me: boolean;
+  profilePath?: string;
+  profileLabel?: string;
+}) {
   const colors = useTheme();
   function menu() {
     actionSheet(name, [
@@ -373,7 +392,10 @@ function PersonRow({ id, name, avatar, tag, me }: { id: string; name: string; av
             .then((cid) => router.push(`/inbox/${cid}` as never))
             .catch((e) => toast.error("Couldn't open the chat", errorText(e))),
       },
-      { text: "View profile", onPress: () => router.push(`/people/${id}` as never) },
+      ...(profilePath
+        ? [{ text: profileLabel || "Role profile", onPress: () => router.push(profilePath as never) }]
+        : []),
+      { text: "View social profile", onPress: () => router.push(`/people/${id}` as never) },
     ]);
   }
   return (

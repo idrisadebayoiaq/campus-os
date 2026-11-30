@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { router, type Href } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Empty, Notice, Panel, Pill } from "@/src/components/page";
@@ -577,6 +578,24 @@ export default function CbtScreen() {
                   <AppText muted size={13}>
                     {it.explanation}
                   </AppText>
+                ) : null}
+                {!good ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={8}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/study/ai",
+                        params: {
+                          ask: `${it.subject ? `${it.subject} question: ` : ""}${it.prompt}\nOptions: ${it.options.join(" | ")}\nI picked "${it.picked_index != null ? it.options[it.picked_index] ?? "nothing" : "nothing"}" but the answer is "${it.options[it.correct_index] ?? ""}". Explain why, step by step.`,
+                        },
+                      } as unknown as Href)
+                    }
+                  >
+                    <AppText size={13} weight="700" style={{ color: colors.accent }}>
+                      Ask the AI tutor why
+                    </AppText>
+                  </Pressable>
                 ) : null}
               </Panel>
             );

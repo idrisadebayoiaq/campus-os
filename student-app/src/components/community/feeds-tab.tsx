@@ -126,7 +126,7 @@ export function FeedList({
     const fresh = viewableItems.map((v) => v.item.inner?.id ?? v.item.id).filter((id) => !seen.current.has(id));
     if (!fresh.length) return;
     fresh.forEach((id) => seen.current.add(id));
-    void supabase.rpc("record_post_views", { p_posts: fresh });
+    void supabase.rpc("record_post_views", { p_posts: fresh }).then(() => undefined);
   });
 
   const canCompose = feed !== "bookmarks" && (feed !== "user" || user === me?.id);

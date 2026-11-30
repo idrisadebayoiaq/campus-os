@@ -322,6 +322,20 @@ export default function PastQuestionsScreen() {
               loading={sendingAi}
               onPress={() => void sendToAiNotes(reading)}
             />
+            <Button
+              title="Practise with the AI tutor"
+              variant="secondary"
+              onPress={() => {
+                const r = reading;
+                setReading(null);
+                router.push({
+                  pathname: "/study/ai",
+                  params: {
+                    ask: `Past question practice: ${r.subject}${r.exam ? ` (${r.exam}${r.session ? ` ${r.session}` : ""})` : ""}. Ask me questions like "${r.title}" one at a time and mark my answers.`,
+                  },
+                } as never);
+              }}
+            />
             {reading.mine ? (
               <Pressable
                 onPress={() => {

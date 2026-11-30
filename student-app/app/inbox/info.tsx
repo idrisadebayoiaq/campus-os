@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -15,6 +16,7 @@ import {
 } from "react-native";
 import { ActionTiles, Card, Divider, Hero, InfoScreen, MediaStrip, Row, type Tile } from "@/src/components/info-parts";
 import { GroupPrivacyFields, type PrivacyValue } from "@/src/components/group-privacy";
+import { ChipRow, CollapsibleText } from "@/src/components/profile-parts";
 import { RoleBadges, useRoleBadges } from "@/src/components/role-badges";
 import { ClassInfo, RoomInfo } from "@/src/components/space-info";
 import { AppText, Avatar, Button } from "@/src/components/ui";
@@ -41,7 +43,9 @@ import {
   type GroupMember,
   type SpaceInfo,
 } from "@/src/lib/group";
+import { businessTypeLabel } from "@/src/lib/market-discovery";
 import { conversationTitle, kindLabel, loadChatFaces } from "@/src/lib/messaging";
+import { loadBusinessProfile, normalizeUrl, type BusinessPublicProfile } from "@/src/lib/profiles";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
@@ -56,8 +60,15 @@ export default function ChatInfoScreen() {
   const [info, setInfo] = useState<ChatInfo | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [thumbs, setThumbs] = useState<string[]>([]);
-  const [peer, setPeer] = useState<{ id: string; name: string; avatar: string | null; business: boolean } | null>(null);
+  const [peer, setPeer] = useState<{
+    id: string;
+    name: string;
+    avatar: string | null;
+    business: boolean;
+    businessId: string | null;
+  } | null>(null);
   const [profile, setProfile] = useState<Person | null>(null);
+  const [bizInfo, setBizInfo] = useState<BusinessPublicProfile | null>(null);
   const [common, setCommon] = useState<CommonGroup[]>([]);
   const [parent, setParent] = useState<{ label: string; href: string } | null>(null);
   const [space, setSpace] = useState<SpaceInfo | null>(null);
@@ -69,7 +80,11 @@ export default function ChatInfoScreen() {
   const badges = useRoleBadges(peer && !peer.business ? peer.id : null);
 
   const load = useCallback(async () => {
-    if (!id || !user) return;
+    if (!id) {
+      setLoaded(true);
+      return;
+    }
+    if (!user) return;
     try {
       const data = await loadChatInfo(id);
       if (!data) {
@@ -88,15 +103,24 @@ export default function ChatInfoScreen() {
 
       if (data.kind === "direct" || data.kind === "support") {
         const { data: conv } = await supabase.from("conversations").select("kind, subject, business_id").eq("id", id).maybeSingle();
+        const businessId = (conv?.business_id as string | null) ?? null;
         const faces = await loadChatFaces(supabase, user.id, [
-          { id, kind: data.kind, businessId: (conv?.business_id as string | null) ?? null },
+          { id, kind: data.kind, businessId },
         ]);
         const face = faces.get(id);
         const other = data.members.find((m) => m.user_id !== user.id);
-        if (face && other) {
-          const business = Boolean(conv?.business_id);
-          setPeer({ id: other.user_id, name: face.name || other.name, avatar: face.avatarUrl ?? other.avatar_url, business });
-          if (!business && data.kind === "direct") {
+        if (face && (other || businessId)) {
+          const business = Boolean(businessId);
+          setPeer({
+            id: other?.user_id ?? businessId ?? id,
+            name: face.name || other?.name || "Business",
+            avatar: face.avatarUrl ?? other?.avatar_url ?? null,
+            business,
+            businessId,
+          });
+          if (business && businessId) {
+            void loadBusinessProfile(businessId).then(setBizInfo).catch(() => undefined);
+          } else if (!business && data.kind === "direct" && other) {
             void rpc<Person>("social_profile", { p_user: other.user_id }).then(setProfile).catch(() => undefined);
             void groupsInCommon(other.user_id).then(setCommon).catch(() => undefined);
           }
@@ -302,6 +326,27 @@ export default function ChatInfoScreen() {
     tiles.push({ icon: "call-outline", label: "Audio", onPress: () => void placeCall(chatId, "voice") });
     tiles.push({ icon: "videocam-outline", label: "Video", onPress: () => void placeCall(chatId, "video") });
   }
+  if (peer?.business && peer.businessId) {
+    tiles.push({
+      icon: "storefront-outline",
+      label: "Business",
+      onPress: () => router.push(`/explore/business/${peer.businessId}` as never),
+    });
+    if (bizInfo?.phone) {
+      tiles.push({ icon: "call-outline", label: "Call", onPress: () => void Linking.openURL(`tel:${bizInfo.phone}`) });
+    }
+    if (bizInfo?.whatsapp) {
+      tiles.push({
+        icon: "logo-whatsapp",
+        label: "WhatsApp",
+        onPress: () => void Linking.openURL(`https://wa.me/${bizInfo.whatsapp!.replace(/[^\d]/g, "")}`),
+      });
+    }
+    const bizSite = normalizeUrl(bizInfo?.website_url);
+    if (bizSite) {
+      tiles.push({ icon: "globe-outline", label: "Website", onPress: () => void Linking.openURL(bizSite) });
+    }
+  }
   if (isGroup && iAmAdmin) tiles.push({ icon: "person-add-outline", label: "Add", onPress: () => router.push(`/inbox/add-members?id=${chatId}` as never) });
   if (info.kind === "direct" && peer && !peer.business) tiles.push({ icon: "person-circle-outline", label: "Profile", onPress: () => router.push(`/people/${peer.id}` as never) });
   if (!isGroup && parent) tiles.push({ icon: "open-outline", label: parent.label.replace("Open ", ""), onPress: () => router.push(parent.href as never) });
@@ -312,30 +357,91 @@ export default function ChatInfoScreen() {
   /* -------------------------------------------------------------- contact -- */
   if (!isShared) {
     const name = peer?.name || conversationTitle({ kind: info.kind, subject: info.name, peerName: undefined });
+    const bizType = bizInfo ? businessTypeLabel(bizInfo.business_type) : "Business";
+    const bizRating = bizInfo?.stats?.rating_avg != null ? `★ ${Number(bizInfo.stats.rating_avg).toFixed(1)} (${bizInfo.stats.review_count})` : null;
     const sub = peer?.business
-      ? "Business"
+      ? [bizType, bizRating].filter(Boolean).join(" · ")
       : profile?.handle
         ? `@${profile.handle}`
         : kindLabel(info.kind);
+
+    const note = peer?.business
+      ? [bizInfo?.campus?.name, bizInfo?.address_text].filter(Boolean).join(" · ") || undefined
+      : profile?.school
+        ? [profile.school, profile.department, profile.level ? `${profile.level}L` : null].filter(Boolean).join(" · ")
+        : undefined;
+
     return (
-      <InfoScreen title="Contact info">
+      <InfoScreen title={peer?.business ? "Business info" : "Contact info"}>
         <Hero
           label={name}
           uri={peer?.avatar}
           title={name}
           subtitle={sub}
-          note={profile?.school ? `${profile.school}${profile.department ? ` · ${profile.department}` : ""}` : undefined}
+          note={note}
           onAvatarPress={() => peer?.avatar && setPhotoOpen(true)}
         >
           <RoleBadges badges={badges} center fg={colors.fg} bg={colors.accentSoft} />
         </Hero>
         {tiles.length ? <ActionTiles items={tiles} /> : null}
 
-        {profile && (profile.headline || profile.bio) ? (
+        {peer?.business && peer.businessId ? (
+          <Card title="Business profile">
+            <View style={{ paddingHorizontal: 16, paddingBottom: 12, paddingTop: 4, gap: 10 }}>
+              {bizInfo?.bio ? <CollapsibleText text={bizInfo.bio} limit={120} /> : null}
+              {bizInfo?.discovery_tags?.length ? (
+                <ChipRow items={bizInfo.discovery_tags.map((t) => ({ label: t, tone: "accent" }))} />
+              ) : null}
+              <ChipRow
+                items={[
+                  ...(bizInfo ? [{ label: bizInfo.open_now && bizInfo.accepting_orders ? "Open now" : "Closed", tone: (bizInfo.open_now && bizInfo.accepting_orders ? "success" : "danger") as "success" | "danger" }] : []),
+                  ...(bizInfo?.verification?.cac_verified ? [{ label: "CAC verified", icon: "shield-checkmark" as const, tone: "accent" as const }] : []),
+                  ...(bizInfo?.verification?.endorsed ? [{ label: "School-approved", icon: "school-outline" as const, tone: "accent" as const }] : []),
+                ]}
+              />
+            </View>
+            <Divider />
+            <Row
+              icon="storefront-outline"
+              title="Open full business profile"
+              subtitle="Hours, menu or listings, delivery & reviews"
+              onPress={() => router.push(`/explore/business/${peer.businessId}` as never)}
+            />
+          </Card>
+        ) : null}
+
+        {!peer?.business && profile && (profile.roles?.is_lecturer || profile.roles?.is_authority || profile.roles?.has_office) ? (
+          <Card title="Campus roles">
+            {profile.roles?.is_lecturer ? (
+              <Row
+                icon="school-outline"
+                title="Lecturer profile"
+                subtitle="Courses, office hours & qualifications"
+                onPress={() => router.push(`/lecturer/${peer!.id}` as never)}
+              />
+            ) : null}
+            {profile.roles?.is_lecturer && (profile.roles?.is_authority || profile.roles?.has_office) ? <Divider /> : null}
+            {profile.roles?.is_authority || profile.roles?.has_office ? (
+              <Row
+                icon="ribbon-outline"
+                title="Campus office profile"
+                subtitle="Role scope, term & announcements"
+                onPress={() => router.push(`/authority/${peer!.id}` as never)}
+              />
+            ) : null}
+          </Card>
+        ) : null}
+
+        {!peer?.business && profile && (profile.headline || profile.bio || profile.hometown) ? (
           <Card title="About">
-            <View style={{ paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4, gap: 4 }}>
+            <View style={{ paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4, gap: 6 }}>
               {profile.headline ? <AppText weight="600">{profile.headline}</AppText> : null}
-              {profile.bio ? <AppText size={14}>{profile.bio}</AppText> : null}
+              {profile.bio ? <CollapsibleText text={profile.bio} limit={130} /> : null}
+              {profile.hometown ? (
+                <AppText size={12} muted>
+                  From {profile.hometown}
+                </AppText>
+              ) : null}
             </View>
           </Card>
         ) : null}
@@ -353,7 +459,7 @@ export default function ChatInfoScreen() {
           />
         </Card>
 
-        {profile && (profile.interests?.length ?? 0) > 0 ? (
+        {!peer?.business && profile && (profile.interests?.length ?? 0) > 0 ? (
           <Card title="Interests">
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingBottom: 16, paddingTop: 4 }}>
               {profile.interests!.map((i) => (
@@ -396,7 +502,10 @@ export default function ChatInfoScreen() {
               title={`Report ${peer.name}`}
               danger
               onPress={() =>
-                router.push({ pathname: "/report", params: { type: peer.business ? "business" : "user", id: peer.id, title: peer.name } })
+                router.push({
+                  pathname: "/report",
+                  params: { type: peer.business ? "business" : "user", id: peer.businessId ?? peer.id, title: peer.name },
+                })
               }
             />
           </Card>

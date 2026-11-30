@@ -34,7 +34,11 @@ export default function SosAlertScreen() {
   const blink = useRef(new Animated.Value(0)).current;
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setError("SOS alert not found.");
+      setLoading(false);
+      return;
+    }
     try {
       setData(await loadSosForContact(id));
       setError(null);
@@ -47,6 +51,7 @@ export default function SosAlertScreen() {
 
   useEffect(() => {
     void load();
+    if (!id) return;
     // Realtime follows the alert row; the poll also catches the moment it is closed
     // (contacts lose access to a finished alert's row, so no event arrives then).
     const channel = liveChannel(`sos-${id}`)

@@ -26,6 +26,15 @@ const STEPS_ANDROID = [
   "Open CampusOS and sign in. Your account keeps all your data.",
 ];
 
+const NEW_IN_APP = [
+  { title: "Study tips every hour", body: "Fresh, short tips and practice questions for your courses. Save the ones you like." },
+  { title: "Roommate finder", body: "Post what you need, see who fits, and chat once you both say yes." },
+  { title: "SOS and emergency contacts", body: "Add people you trust. One tap shares your live location with them, only when you press SOS." },
+  { title: "Daily streak", body: "Open the app daily and earn ₦1 a day, ₦5 on day 7. Move it to your wallet when you like." },
+  { title: "Public and private groups", body: "Make a group open to all, or approve who joins and set level limits." },
+  { title: "Celebrations", body: "Birthdays and school big days get a party in the app." },
+];
+
 export default function DownloadPage() {
   const studentLink = PLAY_STORE_HREF || APK_HREF;
   const businessLink = BUSINESS_PLAY_STORE_HREF || BUSINESS_APK_HREF || BUSINESS_APP_STORE_HREF;
@@ -46,7 +55,7 @@ export default function DownloadPage() {
             <div>
               <p className="text-sm text-hero-muted">For students</p>
               <h2 className="mt-1 text-2xl font-semibold">CampusOS</h2>
-              <p className="mt-2 text-sm leading-6 text-hero-muted">Housing, study tools, AI tutor, food, marketplace, chat and community. Version {APP_VERSION}.</p>
+              <p className="mt-2 text-sm leading-6 text-hero-muted">Housing, roommates, study tools, AI tutor, food, marketplace, chat, community and SOS. Version {APP_VERSION}.</p>
             </div>
             <div className="flex flex-wrap items-center gap-6">
               <Suspense fallback={<div className="h-44 w-44 rounded-2xl bg-white/10" />}>
@@ -92,6 +101,21 @@ export default function DownloadPage() {
             )}
           </section>
         </div>
+
+        <section className="space-y-5">
+          <div className="space-y-1">
+            <h2 className="text-xl font-semibold">New in the student app</h2>
+            <p className="text-sm text-muted">Exam-prep students get housing, roommates and study tools. Food and marketplace are for enrolled students.</p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {NEW_IN_APP.map((f) => (
+              <div key={f.title} className="rounded-2xl border border-border bg-surface p-5">
+                <p className="font-semibold">{f.title}</p>
+                <p className="mt-1 text-sm leading-6 text-muted">{f.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
 
         <section className="grid gap-8 lg:grid-cols-[1fr_1fr]">
           <div className="space-y-4">

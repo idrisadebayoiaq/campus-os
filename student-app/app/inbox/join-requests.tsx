@@ -14,7 +14,10 @@ export default function GroupJoinRequests() {
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     try {
       setRows((await loadJoinRequests(id)) ?? []);
     } catch (e) {

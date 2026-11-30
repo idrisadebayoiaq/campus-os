@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { daysLabel, fetchMyCelebrations, kindMeta, type MyCelebration } from "@/src/lib/celebrations";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -12,6 +13,7 @@ import { radii } from "@/src/theme/tokens";
 export function CelebrationEntry() {
   const { user } = useAuth();
   const colors = useTheme();
+  const { isExamPrep } = useStudentKind();
   const [next, setNext] = useState<MyCelebration | null | undefined>(undefined);
 
   useFocusEffect(
@@ -42,7 +44,7 @@ export function CelebrationEntry() {
           {next ? next.title : "Add your big day"}
         </AppText>
         <AppText size={12} muted={!today} numberOfLines={1} style={today ? { color: colors.heroMuted } : undefined}>
-          {next ? daysLabel(next.days_until) : "Matric, graduation or birthday"}
+          {next ? daysLabel(next.days_until) : isExamPrep ? "Exam day, results or birthday" : "Matric, graduation or birthday"}
         </AppText>
       </View>
       <Ionicons name="chevron-forward" size={16} color={today ? colors.heroMuted : colors.muted} />

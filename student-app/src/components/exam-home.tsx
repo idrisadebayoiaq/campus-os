@@ -212,6 +212,7 @@ export function ExamHome() {
             {goals.subjects.length
               ? `${goals.subjects.length} subject${goals.subjects.length === 1 ? "" : "s"}`
               : "No subjects yet"}
+            {goals.targetScore ? ` · target ${goals.targetScore}` : ""}
             {openTasks ? ` · ${openTasks} open task${openTasks === 1 ? "" : "s"}` : ""}
           </AppText>
         </Pressable>

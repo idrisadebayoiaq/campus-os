@@ -1,7 +1,7 @@
 import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Empty, Pill } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
 import { StudyShell, SyncBanner } from "@/src/components/study";
@@ -18,6 +18,7 @@ type SchoolAnn = {
   body: string;
   scope: "school" | "faculty" | "department";
   author_label: string | null;
+  author_user_id: string | null;
   created_at: string;
 };
 
@@ -32,7 +33,7 @@ type ClassAnn = {
 };
 
 type FeedItem =
-  | { kind: "school"; key: string; title: string; body: string; tag: string; meta: string; created_at: string }
+  | { kind: "school"; key: string; authorUserId: string | null; authorName: string; title: string; body: string; tag: string; meta: string; created_at: string }
   | { kind: "class"; key: string; classId: string; title: string; body: string; tag: string; meta: string; created_at: string };
 
 const FILTERS = [
@@ -90,7 +91,7 @@ function StudyAnnouncementsScreen() {
         mem?.institution_id
           ? supabase
               .from("school_announcements")
-              .select("id, title, body, scope, author_label, created_at")
+              .select("id, title, body, scope, author_label, author_user_id, created_at")
               .eq("institution_id", mem.institution_id)
               .in("audience", ["all", "students"])
               .order("created_at", { ascending: false })
@@ -132,6 +133,8 @@ function StudyAnnouncementsScreen() {
     const schoolItems: FeedItem[] = schoolAnns.map((s) => ({
       kind: "school",
       key: `s-${s.id}`,
+      authorUserId: s.author_user_id ?? null,
+      authorName: s.author_label || "School authority",
       title: s.title,
       body: s.body,
       tag: s.scope === "department" ? "Department" : s.scope === "faculty" ? "Faculty" : "School",
@@ -195,6 +198,13 @@ function StudyAnnouncementsScreen() {
                 {item.title}
               </AppText>
               <AppText size={14}>{item.body}</AppText>
+              {item.kind === "school" && item.authorUserId ? (
+                <Pressable onPress={() => router.push(`/authority/${item.authorUserId}` as never)} hitSlop={6}>
+                  <AppText size={13} weight="700" style={{ color: colors.accent }}>
+                    {`View ${item.authorName} profile →`}
+                  </AppText>
+                </Pressable>
+              ) : null}
               {item.kind === "class" ? (
                 <Button
                   title={`Open ${item.tag}`}

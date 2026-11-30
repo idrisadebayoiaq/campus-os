@@ -12,7 +12,7 @@ const FEATURES = [
   { title: "Verified students", body: "Review student ID uploads and see who is really on your campus." },
   { title: "Student leaders", body: "Appoint a president, class reps and other offices. They get badges and the right tools." },
   { title: "Departments and levels", body: "Students are placed in the right department and level, and join their classes automatically." },
-  { title: "Announcements", body: "Send news to the whole school, one department or one level. Students get a push alert." },
+  { title: "Announcements and celebrations", body: "Send news to the whole school, one department or one level, and schedule big days like matriculation. Students get a push alert." },
   { title: "Community moderation", body: "Review reported posts, approve posts before they show, pause a student's posting, or switch posting off." },
   { title: "Lecturers and classes", body: "Approve lecturers, and see attendance by code or by live class." },
 ];

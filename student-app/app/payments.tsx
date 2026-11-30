@@ -210,7 +210,9 @@ export default function PaymentRequestsScreen() {
 
       {pending.length ? (
         <Section title="To pay">
-          {owed > balance ? <Notice tone="warn">{`Your wallet is short by ${formatNaira(owed - balance)} for everything below.`}</Notice> : null}
+          {owed > balance + streak ? (
+            <Notice tone="warn">{`Your wallet is short by ${formatNaira(owed - balance - streak)} for everything below.`}</Notice>
+          ) : null}
           {pending.map(card)}
         </Section>
       ) : null}

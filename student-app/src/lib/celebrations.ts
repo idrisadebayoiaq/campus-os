@@ -1,7 +1,15 @@
 import type { Ionicons } from "@expo/vector-icons";
 import { rpc } from "@/src/lib/community";
 
-export type CelebrationKind = "matriculation" | "graduation" | "birthday" | "convocation" | "custom";
+export type CelebrationKind =
+  | "matriculation"
+  | "graduation"
+  | "birthday"
+  | "convocation"
+  | "custom"
+  | "exam_day"
+  | "results_day"
+  | "admission";
 export type CelebrationTheme = "confetti" | "fireworks" | "gown" | "stars";
 
 export const KINDS: { value: CelebrationKind; label: string; emoji: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -9,8 +17,14 @@ export const KINDS: { value: CelebrationKind; label: string; emoji: string; icon
   { value: "graduation", label: "Graduation", emoji: "\u{1F393}", icon: "school-outline" },
   { value: "convocation", label: "Convocation", emoji: "\u{1F393}", icon: "trophy-outline" },
   { value: "birthday", label: "Birthday", emoji: "\u{1F382}", icon: "gift-outline" },
+  { value: "exam_day", label: "Exam day", emoji: "\u{1F4DD}", icon: "create-outline" },
+  { value: "results_day", label: "Results day", emoji: "\u{1F3C6}", icon: "trophy-outline" },
+  { value: "admission", label: "Admission", emoji: "\u{1F3EB}", icon: "school-outline" },
   { value: "custom", label: "Other event", emoji: "\u{1F389}", icon: "sparkles-outline" },
 ];
+
+/** What an exam candidate can celebrate before they are admitted. */
+export const PREP_KINDS: CelebrationKind[] = ["exam_day", "results_day", "admission", "birthday", "custom"];
 
 export const kindMeta = (kind: string) => KINDS.find((k) => k.value === kind) ?? KINDS[KINDS.length - 1];
 
@@ -58,6 +72,10 @@ export function headlineFor(kind: string, name: string) {
       return `Welcome to campus, ${name}!`;
     case "birthday":
       return `Happy birthday, ${name}!`;
+    case "exam_day":
+      return `Good luck today, ${name}!`;
+    case "results_day":
+      return `Results day, ${name}!`;
     case "custom":
       return `Today is yours, ${name}!`;
     default:
@@ -75,6 +93,12 @@ export function defaultMessage(kind: string) {
       return "A big day for you. Wear that gown with pride.";
     case "birthday":
       return "Another year of you. Make it a good one.";
+    case "exam_day":
+      return "You prepared for this. Read every question twice. You've got this.";
+    case "results_day":
+      return "Whatever the score says, you showed up and did the work.";
+    case "admission":
+      return "You got in. A new chapter starts now.";
     default:
       return "Today is yours. Enjoy every minute.";
   }

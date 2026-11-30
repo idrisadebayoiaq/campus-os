@@ -18,6 +18,7 @@ import { AiAvatar, aiAvatarFor } from "@/src/lib/ai-avatars";
 import { useAuth } from "@/src/lib/auth";
 import { notify, toast } from "@/src/lib/feedback";
 import { ensureAiConversation, type AiCompanionProfile } from "@/src/lib/messaging";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -61,6 +62,7 @@ const SPEEDS: Option<string>[] = [
 export default function AiProfileScreen() {
   const { user } = useAuth();
   const colors = useTheme();
+  const { isExamPrep } = useStudentKind();
   const insets = useSafeAreaInsets();
   const [profile, setProfile] = useState<AiCompanionProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -257,7 +259,7 @@ export default function AiProfileScreen() {
                   Use my study profile
                 </AppText>
                 <AppText muted size={12}>
-                  Programme, level and courses.
+                  {isExamPrep ? "Exam subjects, date and CBT scores." : "Programme, level and courses."}
                 </AppText>
               </View>
               <Switch

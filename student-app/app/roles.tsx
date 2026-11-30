@@ -233,10 +233,18 @@ function RolesScreen() {
                   </View>
                 </>
               ) : (
-                <View style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
                   <View style={{ flex: 1 }}>
                     <Button title="Post announcement" compact onPress={() => setComposeFor(o.id)} />
                   </View>
+                  {user ? (
+                    <Button
+                      title="Public profile"
+                      compact
+                      variant="secondary"
+                      onPress={() => router.push(`/authority/${user.id}` as never)}
+                    />
+                  ) : null}
                   <Button title="Step down" compact variant="ghost" onPress={() => stepDownOffice(o)} />
                 </View>
               )}

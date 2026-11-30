@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { FloatingTabBar } from "@/src/components/floating-tab-bar";
 import { useAuth } from "@/src/lib/auth";
+import { markAppNavigationReady } from "@/src/lib/push";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -71,6 +72,20 @@ export default function TabsLayout() {
       cancelled = true;
     };
   }, [user]);
+
+  const readyForTabs =
+    Boolean(session) &&
+    !loading &&
+    needsCampus !== null &&
+    needsPrepSetup !== null &&
+    !kindLoading &&
+    !(isExamPrep && needsPrepSetup && goals.subjects.length === 0 && !goals.date && !goals.school) &&
+    !(needsCampus && !isExamPrep);
+
+  useEffect(() => {
+    markAppNavigationReady(readyForTabs);
+    return () => markAppNavigationReady(false);
+  }, [readyForTabs]);
 
   if (loading || (session && (needsCampus === null || needsPrepSetup === null || kindLoading))) {
     return (

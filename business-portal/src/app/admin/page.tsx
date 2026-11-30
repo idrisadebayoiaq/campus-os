@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Container, EmptyState } from "@/components/ui";
 import { businessTypeLabel } from "@/lib/business-types";
+import { naira } from "@/lib/rooms";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "Admin dashboard" };
@@ -18,6 +19,25 @@ type Stats = {
   published_properties: number;
   active_listings: number;
   orders: number;
+  roommate_open: number;
+  groups: number;
+  public_groups: number;
+  pending_join_requests: number;
+  sos_active: number;
+  sos_7d: number;
+  sos_false_alarms_30d: number;
+  emergency_contact_users: number;
+};
+
+type Payouts = {
+  paid_total: number;
+  paid_today: number;
+  paid_7d: number;
+  paid_30d: number;
+  claims_7d: number;
+  claimers_7d: number;
+  held_by_students: number;
+  moved_to_wallet: number;
 };
 
 export default async function AdminHomePage() {
@@ -41,7 +61,7 @@ export default async function AdminHomePage() {
     );
   }
 
-  const [{ data: statsData }, { data: pending }, { data: recentUsers }] = await Promise.all([
+  const [{ data: statsData }, { data: pending }, { data: recentUsers }, { data: payoutData }] = await Promise.all([
     supabase.rpc("admin_dashboard_stats"),
     supabase
       .from("business_applications")
@@ -50,10 +70,12 @@ export default async function AdminHomePage() {
       .order("submitted_at", { ascending: false })
       .limit(6),
     supabase.rpc("admin_list_users", { search: null }),
+    supabase.rpc("admin_platform_payouts"),
   ]);
 
   const stats = (statsData ?? {}) as Partial<Stats>;
-  const n = (v: number | undefined) => v ?? 0;
+  const payouts = (payoutData ?? {}) as Partial<Payouts>;
+  const n = (v: number | undefined) => Number(v ?? 0);
 
   const queues = [
     { href: "/admin/applications", label: "Business applications", value: n(stats.pending_business), hot: true },
@@ -69,6 +91,26 @@ export default async function AdminHomePage() {
     { label: "Published rooms", value: n(stats.published_properties) },
     { label: "Market listings", value: n(stats.active_listings) },
     { label: "Food orders", value: n(stats.orders) },
+    { label: "Groups", value: n(stats.groups) },
+    { label: "Public groups", value: n(stats.public_groups) },
+    { label: "Join requests waiting", value: n(stats.pending_join_requests) },
+    { label: "Open roommate posts", value: n(stats.roommate_open) },
+  ];
+
+  const safety = [
+    { label: "SOS active now", value: n(stats.sos_active) },
+    { label: "SOS last 7 days", value: n(stats.sos_7d) },
+    { label: "False alarms (30 days)", value: n(stats.sos_false_alarms_30d) },
+    { label: "Students with contacts", value: n(stats.emergency_contact_users) },
+  ];
+
+  const money = [
+    { label: "Paid today", value: naira(n(payouts.paid_today)) },
+    { label: "Last 7 days", value: naira(n(payouts.paid_7d)) },
+    { label: "Last 30 days", value: naira(n(payouts.paid_30d)) },
+    { label: "All time", value: naira(n(payouts.paid_total)) },
+    { label: "Held by students", value: naira(n(payouts.held_by_students)) },
+    { label: "Moved to wallets", value: naira(n(payouts.moved_to_wallet)) },
   ];
 
   const tools = [
@@ -84,6 +126,7 @@ export default async function AdminHomePage() {
     { href: "/admin/reports", title: "Reports", body: "Clear fraud and listing reports." },
     { href: "/school/moderation", title: "Community posts", body: "Review flagged student posts." },
     { href: "/admin/rooms", title: "Rooms", body: "Feature, pause or close tutor rooms." },
+    { href: "/admin/roommates", title: "Roommate posts", body: "Close abusive roommate posts." },
     { href: "/admin/schools", title: "Schools", body: "Register and manage institutions." },
     { href: "/support-desk", title: "Support desk", body: "Reply to tickets and manage saved answers." },
     { href: "/admin/support-team", title: "Support team", body: "Add or remove support agents." },
@@ -129,6 +172,39 @@ export default async function AdminHomePage() {
             <p className="text-xs text-muted">{t.label}</p>
           </div>
         ))}
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-2">
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-lg font-medium">Streak payouts</h2>
+            <p className="text-xs text-muted">
+              Paid by CampusOS · {n(payouts.claims_7d)} claims by {n(payouts.claimers_7d)} students this week
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {money.map((m) => (
+              <div key={m.label} className="rounded-2xl border border-border bg-surface px-4 py-3">
+                <p className="text-xl font-semibold">{m.value}</p>
+                <p className="text-xs text-muted">{m.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-lg font-medium">Safety</h2>
+            <p className="text-xs text-muted">Counts only. Locations stay with the student and their contacts.</p>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            {safety.map((s) => (
+              <div key={s.label} className="rounded-2xl border border-border bg-surface px-4 py-3">
+                <p className="text-xl font-semibold">{s.value}</p>
+                <p className="text-xs text-muted">{s.label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useMemo, useState } from "react";
 import { Button, Field, Input } from "@/components/ui";
 import { AUDIENCES, CATEGORIES, LEVELS, messageOf, naira, rpc, type RoomRow } from "@/lib/rooms";
+import { publicMediaUrl, uploadPublicMedia } from "@/lib/media";
 import { createClient } from "@/lib/supabase/client";
 
 type Option = { id: string; name: string; institution_id?: string | null };
@@ -81,12 +82,9 @@ export function RoomForm({
     setUploading(true);
     setError(null);
     try {
-      const supabase = createClient();
       const ext = (file.name.split(".").pop() || "jpg").toLowerCase().slice(0, 5);
       const path = `${businessId}/${crypto.randomUUID()}.${ext}`;
-      const { error: upErr } = await supabase.storage.from("room-covers").upload(path, file, { contentType: file.type, upsert: false });
-      if (upErr) throw upErr;
-      setCover(supabase.storage.from("room-covers").getPublicUrl(path).data.publicUrl);
+      setCover((await uploadPublicMedia("room-covers", path, file)).url);
     } catch (e) {
       setError(messageOf(e, "The picture did not upload."));
     } finally {
@@ -169,7 +167,7 @@ export function RoomForm({
           <div className="flex items-center gap-4">
             {cover ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={cover} alt="" className="h-20 w-32 rounded-xl object-cover" />
+              <img src={publicMediaUrl("room-covers", cover) ?? ""} alt="" className="h-20 w-32 rounded-xl object-cover" />
             ) : (
               <div className="flex h-20 w-32 items-center justify-center rounded-xl bg-surface text-xs text-muted">No picture</div>
             )}

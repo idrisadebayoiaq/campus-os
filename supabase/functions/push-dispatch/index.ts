@@ -15,6 +15,10 @@ type Push = {
   image?: string;
   channel?: string;
   sound?: string;
+  // WhatsApp-style chat push for phones that registered rich_chat (see sendAll "data" mode).
+  // These are data-only: the app's background task builds the stacked notification itself.
+  // Keys must avoid the ones expo-notifications presents by itself (title, message, body, sound, tag ...).
+  rich?: Record<string, string>;
 };
 
 const STUDENT_APP = "com.campusos.app";
@@ -88,13 +92,39 @@ async function accessToken(sa: ServiceAccount) {
   return cachedToken.value;
 }
 
-async function sendAll(tokens: string[], push: Push) {
+// "classic": FCM notification block (the system shows it, even with the app closed).
+// "data": high-priority data-only message handled by the app's background task (rich chat pushes).
+type Mode = "classic" | "data";
+
+async function sendAll(tokens: string[], push: Push, mode: Mode = "classic") {
   const sa = serviceAccount();
   const auth = await accessToken(sa);
   const dead: string[] = [];
   let sent = 0;
   const errors: string[] = [];
   for (const token of tokens) {
+    if (mode === "data" && push.rich) {
+      const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: { token, data: push.rich, android: { priority: "HIGH", ttl: push.rich.c_clear ? "3600s" : "86400s" } },
+        }),
+      });
+      if (res.ok) {
+        sent++;
+        continue;
+      }
+      const text = await res.text().catch(() => "");
+      errors.push(`${res.status} ${text.slice(0, 200)}`);
+      if (res.status === 404 || text.includes("UNREGISTERED") || text.includes("registration token is not a valid")) {
+        dead.push(token);
+        continue;
+      }
+      // Any other FCM error: fall back to the classic notification for this phone, so the
+      // message is not lost (a clear message has no classic form).
+      if (push.rich.c_clear) continue;
+    }
     const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
       method: "POST",
       headers: { Authorization: `Bearer ${auth}`, "Content-Type": "application/json" },
@@ -154,10 +184,18 @@ Deno.serve(async (req) => {
     return new Response("Forbidden", { status: 403 });
   }
 
-  const { kind, id, test_token } = (await req.json().catch(() => ({}))) as {
+  const {
+    kind,
+    id,
+    test_token,
+    conversation_id: body_conversation,
+    user_id: body_user,
+  } = (await req.json().catch(() => ({}))) as {
     kind?: string;
     id?: string;
     test_token?: string;
+    conversation_id?: string;
+    user_id?: string;
   };
 
   let users: string[] = [];
@@ -187,7 +225,14 @@ Deno.serve(async (req) => {
     push = {
       title: n.title || "CampusOS",
       body: n.body || "",
-      data: { ...extra, link: n.link || "/notifications", notification_id: id, category: n.category || "general", priority: n.priority || "normal" },
+      data: {
+        ...extra,
+        link: n.link || "/notifications",
+        notification_id: id,
+        category: n.category || "general",
+        priority: n.priority || "normal",
+        app_audience: n.app_audience || "student",
+      },
       tag: n.group_key || undefined,
       image: n.image_url || undefined,
       // The Business app creates its own channels, so it can always use the loud one.
@@ -197,7 +242,7 @@ Deno.serve(async (req) => {
   } else if (kind === "message" && id) {
     const { data: m } = await admin
       .from("messages")
-      .select("conversation_id, sender_id, body, message_type")
+      .select("conversation_id, sender_id, body, message_type, created_at")
       .eq("id", id)
       .maybeSingle();
     if (!m?.sender_id) return Response.json({ skipped: "not_found" });
@@ -208,6 +253,15 @@ Deno.serve(async (req) => {
     ]);
     if (!conv) return Response.json({ skipped: "no_conversation" });
     users = (parts ?? []).filter((p) => p.user_id !== m.sender_id && !p.muted).map((p) => p.user_id);
+    // Respect each person's own "push notifications" preference (the trigger only checks that
+    // at least one participant wants them).
+    if (users.length) {
+      const { data: off } = await admin.from("notification_preferences").select("user_id").in("user_id", users).eq("channel_push", false);
+      if (off?.length) {
+        const muted = new Set(off.map((r: { user_id: string }) => r.user_id));
+        users = users.filter((u) => !muted.has(u));
+      }
+    }
 
     let name =
       sender?.preferred_name?.trim() || sender?.first_name?.trim() || sender?.full_name?.trim()?.split(" ")[0] || "New message";
@@ -221,14 +275,55 @@ Deno.serve(async (req) => {
     }
     const text = preview(m.message_type, m.body);
     const group = ["group", "class", "room"].includes(conv.kind) && conv.subject;
+    const chatChannel = studentChannel(group ? "rooms" : "chat");
+    const link = `/inbox/${m.conversation_id}`;
     push = {
       title: group ? String(conv.subject) : name,
       body: group ? `${name}: ${text}` : text,
-      data: { link: `/inbox/${m.conversation_id}`, conversation_id: m.conversation_id, category: "chat" },
+      data: { link, conversation_id: m.conversation_id, category: "chat" },
       tag: m.conversation_id,
-      channel: studentChannel(group ? "rooms" : "chat").id,
-      sound: studentChannel(group ? "rooms" : "chat").sound,
+      channel: chatChannel.id,
+      sound: chatChannel.sound,
+      // Same facts in data-only form for phones whose app builds the stacked WhatsApp-style
+      // notification (student-app/src/lib/chat-push.ts). Never use the keys title/message/body/
+      // sound/tag/categoryId/color/badge here: expo-notifications would show those by itself.
+      rich: {
+        rich: "1",
+        link,
+        conversation_id: m.conversation_id,
+        category: "chat",
+        c_conv: m.conversation_id,
+        c_mid: String(id),
+        c_title: group ? String(conv.subject) : name,
+        c_sender: name,
+        c_text: text,
+        c_group: group ? "1" : "0",
+        c_channel: chatChannel.id,
+        c_ts: String(Date.parse(m.created_at as string) || Date.now()),
+      },
     };
+  } else if (kind === "read" && body_conversation && body_user) {
+    // The user read a chat on one device: clear its tray notification on their other rich phones.
+    const { data: on } = await admin.rpc("setting_bool", { p_key: "push_chat_rich", p_default: true });
+    if (on !== true) return Response.json({ skipped: "rich_off" });
+    const { data: rows } = await admin
+      .from("device_push_tokens")
+      .select("token")
+      .eq("user_id", body_user)
+      .eq("app_id", STUDENT_APP)
+      .eq("rich_chat", true);
+    const toks = (rows ?? []).map((r: { token: string }) => r.token);
+    if (!toks.length) return Response.json({ skipped: "no_tokens" });
+    try {
+      const result = await sendAll(toks, { title: "", body: "", data: {}, rich: { rich: "1", c_clear: body_conversation } }, "data");
+      if (result.dead.length) await admin.from("device_push_tokens").delete().in("token", result.dead);
+      if (result.errors.length) console.error("push_errors", result.errors.slice(0, 3).join(" | "));
+      return Response.json({ cleared: result.sent, failed: result.failed });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      console.error("push_failed", message);
+      return Response.json({ error: message }, { status: 500 });
+    }
   }
 
   if (!push || !users.length) return Response.json({ skipped: "nothing_to_send" });
@@ -247,10 +342,39 @@ Deno.serve(async (req) => {
   if (!list.length) return Response.json({ skipped: "no_tokens" });
 
   try {
-    const result = await sendAll(list, push);
-    if (result.dead.length) await admin.from("device_push_tokens").delete().in("token", result.dead);
-    if (result.errors.length) console.error("push_errors", result.errors.slice(0, 3).join(" | "));
-    return Response.json({ sent: result.sent, failed: result.failed });
+    // Chat messages: phones that declared rich_chat get the data-only WhatsApp-style payload,
+    // unless the push_chat_rich switch is off (then everyone gets the classic notification).
+    let richList: string[] = [];
+    let classicList = list;
+    if (push.rich) {
+      const { data: on } = await admin.rpc("setting_bool", { p_key: "push_chat_rich", p_default: true });
+      if (on === true) {
+        const { data: rows, error: richErr } = await admin
+          .from("device_push_tokens")
+          .select("token")
+          .in("token", list)
+          .eq("rich_chat", true)
+          .eq("platform", "android")
+          .eq("app_id", STUDENT_APP);
+        if (!richErr) {
+          const richSet = new Set((rows ?? []).map((r: { token: string }) => r.token));
+          richList = list.filter((t) => richSet.has(t));
+          classicList = list.filter((t) => !richSet.has(t));
+        }
+      }
+    }
+    const results = [];
+    if (classicList.length) results.push(await sendAll(classicList, push));
+    if (richList.length) results.push(await sendAll(richList, push, "data"));
+    const dead = results.flatMap((r) => r.dead);
+    const errors = results.flatMap((r) => r.errors);
+    if (dead.length) await admin.from("device_push_tokens").delete().in("token", dead);
+    if (errors.length) console.error("push_errors", errors.slice(0, 3).join(" | "));
+    return Response.json({
+      sent: results.reduce((n, r) => n + r.sent, 0),
+      failed: results.reduce((n, r) => n + r.failed, 0),
+      ...(push.rich ? { rich: richList.length, classic: classicList.length } : {}),
+    });
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error("push_failed", message);

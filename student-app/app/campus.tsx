@@ -5,11 +5,12 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Group, ListRow, PageShell, Section } from "@/src/components/page";
 import { DropdownField, PickerSheet, Select, type PickerItem } from "@/src/components/picker-sheet";
-import { AppText, Button, Input } from "@/src/components/ui";
+import { AppText, Avatar, Button, Input } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { forgetSocialContext } from "@/src/lib/community";
 import { notify, toast } from "@/src/lib/feedback";
 import { distanceKm, formatDistance, loadSavedLocation, type SavedLocation } from "@/src/lib/location";
+import { loadCampusAuthorities, type CampusAuthorities } from "@/src/lib/profiles";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -54,6 +55,7 @@ export default function CampusScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sheet, setSheet] = useState<"school" | "campus" | "dept" | null>(null);
+  const [authorities, setAuthorities] = useState<CampusAuthorities>({ officials: [], student_leaders: [] });
 
   useEffect(() => {
     if (!user) return;
@@ -112,6 +114,22 @@ export default function CampusScreen() {
       cancelled = true;
     };
   }, [institutionId]);
+
+  useEffect(() => {
+    if (!institutionId || isExamPrep) {
+      setAuthorities({ officials: [], student_leaders: [] });
+      return;
+    }
+    let cancelled = false;
+    void loadCampusAuthorities(institutionId)
+      .then((res) => {
+        if (!cancelled && res) setAuthorities(res);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [institutionId, isExamPrep]);
 
   useEffect(() => {
     if (typingDept || departmentId || !department.trim()) return;
@@ -284,6 +302,38 @@ export default function CampusScreen() {
           />
         </View>
       </Section>
+
+      {authorities.officials.length > 0 ? (
+        <Section title="School officials">
+          <Group>
+            {authorities.officials.map((o) => (
+              <ListRow
+                key={o.user_id}
+                title={o.name}
+                subtitle={[o.title, o.scope_label, o.office_location].filter(Boolean).join(" · ")}
+                right={<Avatar label={o.name} uri={o.avatar_url} size={34} />}
+                onPress={() => router.push(`/authority/${o.user_id}` as never)}
+              />
+            ))}
+          </Group>
+        </Section>
+      ) : null}
+
+      {authorities.student_leaders.length > 0 ? (
+        <Section title="Student leaders">
+          <Group>
+            {authorities.student_leaders.map((s) => (
+              <ListRow
+                key={`${s.user_id}-${s.title}`}
+                title={s.name}
+                subtitle={[s.title, s.scope_label || "Whole school"].filter(Boolean).join(" · ")}
+                right={<Avatar label={s.name} uri={s.avatar_url} size={34} />}
+                onPress={() => router.push(`/authority/${s.user_id}` as never)}
+              />
+            ))}
+          </Group>
+        </Section>
+      ) : null}
 
       <PickerSheet
         visible={sheet === "school"}

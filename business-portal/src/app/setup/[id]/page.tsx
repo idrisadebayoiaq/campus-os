@@ -23,7 +23,7 @@ export default async function SetupPage({
   const { data: business } = await supabase
     .from("business_profiles")
     .select(
-      "id, display_name, bio, phone, email, whatsapp, service_zones, logo_url, cover_url, hours, show_phone_public, show_whatsapp_public, show_email_public, setup_complete, setup_step, slug, campus_id, business_type, owner_user_id, address_text, lat, lng",
+      "id, display_name, bio, phone, email, whatsapp, service_zones, discovery_tags, website_url, social_links, years_operating, pickup_available, delivery_note, logo_url, cover_url, hours, show_phone_public, show_whatsapp_public, show_email_public, setup_complete, setup_step, slug, campus_id, business_type, owner_user_id, address_text, lat, lng",
     )
     .eq("id", id)
     .maybeSingle();

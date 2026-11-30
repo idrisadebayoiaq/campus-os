@@ -15,10 +15,12 @@ import {
   type DiscoverGroup,
   type GroupJoinStatus,
 } from "@/src/lib/group";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { useTheme } from "@/src/theme/ThemeProvider";
 
 export default function DiscoverGroupsScreen() {
   const colors = useTheme();
+  const { isExamPrep } = useStudentKind();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<DiscoverGroup[]>([]);
@@ -93,7 +95,7 @@ export default function DiscoverGroupsScreen() {
       case "level_blocked":
         return (
           <AppText size={12} muted style={{ maxWidth: 90, textAlign: "right" }}>
-            Not for your level
+            {isExamPrep ? "For enrolled students" : "Not for your level"}
           </AppText>
         );
       case "can_join":
@@ -106,7 +108,7 @@ export default function DiscoverGroupsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
       <View style={styles.top}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={[styles.back, { backgroundColor: colors.surface }]} accessibilityLabel="Back">
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/inbox"))} hitSlop={8} style={[styles.back, { backgroundColor: colors.surface }]} accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={21} color={colors.fg} />
         </Pressable>
         <AppText size={18} weight="700" style={{ flex: 1 }}>

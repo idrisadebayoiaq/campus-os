@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { publicMediaUrl } from "@/lib/media-url";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui";
 import { VerifiedBadge } from "@/components/live-tables";
@@ -46,7 +47,7 @@ const STATUS_STRIP: Record<string, string> = {
 
 function itemImage(item: NonNullable<Order["food_order_items"]>[number]) {
   const m = item.menu_items;
-  return (Array.isArray(m) ? m[0]?.image_url : m?.image_url) ?? null;
+  return publicMediaUrl("listing-media", Array.isArray(m) ? m[0]?.image_url : m?.image_url);
 }
 
 type Student = { name: string; verified: boolean };

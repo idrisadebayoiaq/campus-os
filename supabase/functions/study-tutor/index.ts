@@ -270,23 +270,62 @@ async function askOpenRouter(system: string, turns: Turn[], signal: AbortSignal)
 
 type Admin = ReturnType<typeof createClient>;
 
+const EXAM_NAMES: Record<string, string> = { jamb: "JAMB (UTME)", waec: "WAEC (WASSCE)", neco: "NECO", post_utme: "Post-UTME", other: "another exam" };
+
+/** Today's date in Lagos as YYYY-MM-DD. */
+const lagosToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos" }).format(new Date());
+
+function daysToExam(date?: string | null) {
+  if (!date) return null;
+  const d = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${lagosToday()}T00:00:00Z`)) / 86_400_000);
+  return Number.isFinite(d) ? d : null;
+}
+
+// Recent CBT scores per subject, so the tutor knows where an exam candidate is weak.
+async function cbtSummary(admin: Admin, userId: string) {
+  const { data } = await admin
+    .from("cbt_attempts")
+    .select("course_code, total, correct")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(40);
+  const by = new Map<string, { right: number; total: number; tests: number }>();
+  for (const a of (data ?? []) as { course_code: string | null; total: number | null; correct: number | null }[]) {
+    if (!a.total || a.correct == null) continue;
+    // Prep attempts are saved as "JAMB · Physics" or just "Physics".
+    const subject = String(a.course_code ?? "").split("·").pop()?.trim() || "Mixed";
+    const row = by.get(subject) ?? { right: 0, total: 0, tests: 0 };
+    row.right += Number(a.correct);
+    row.total += Number(a.total);
+    row.tests += 1;
+    by.set(subject, row);
+  }
+  const rows = [...by.entries()].map(([subject, r]) => ({ subject, pct: Math.round((100 * r.right) / r.total), tests: r.tests }));
+  if (!rows.length) return "";
+  const list = rows.map((r) => `${r.subject} ${r.pct}% (${r.tests} test${r.tests === 1 ? "" : "s"})`).join("; ");
+  const weak = rows.filter((r) => r.subject !== "Mixed" && r.pct < 50).map((r) => r.subject);
+  return `Recent CBT practice scores: ${list}.${weak.length ? ` Weakest: ${weak.join(", ")}; offer extra practice there.` : ""}`;
+}
+
 // Everything the tutor should know about what the student studies.
 async function studyContext(admin: Admin, userId: string, examPrep: boolean, useCourses: boolean) {
   const [{ data: sp }, { data: enrol }] = await Promise.all([
     admin
       .from("student_profiles")
       .select(
-        "academic_level, programme_name, department_name, faculty_name, programme_type, current_semester, study_mode, current_cgpa, target_cgpa, exam_targets, exam_subjects, exam_date, target_school, target_course",
+        "academic_level, programme_name, department_name, faculty_name, programme_type, current_semester, study_mode, current_cgpa, target_cgpa, exam_targets, exam_subjects, exam_date, exam_target_score, target_school, target_course",
       )
       .eq("user_id", userId)
       .maybeSingle(),
-    admin
-      .from("student_enrollments")
-      .select("institutions(name, short_name), campuses(name), programmes(name), departments(name)")
-      .eq("user_id", userId)
-      .order("is_primary", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
+    examPrep
+      ? Promise.resolve({ data: null })
+      : admin
+          .from("student_enrollments")
+          .select("institutions(name, short_name), campuses(name), programmes(name), departments(name)")
+          .eq("user_id", userId)
+          .order("is_primary", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
   ]);
   // deno-lint-ignore no-explicit-any
   const e = (enrol ?? {}) as any;
@@ -296,15 +335,33 @@ async function studyContext(admin: Admin, userId: string, examPrep: boolean, use
   const lines: string[] = [];
 
   if (examPrep) {
-    const exams = (sp?.exam_targets ?? []).map((x: string) => x.toUpperCase().replace("_", "-")).join(", ");
-    const subjects = (sp?.exam_subjects ?? []).join(", ");
+    const targets: string[] = sp?.exam_targets ?? [];
+    const exams = targets.map((x) => EXAM_NAMES[x] ?? x.toUpperCase().replace("_", "-")).join(", ");
+    const subjects: string[] = sp?.exam_subjects ?? [];
+    const days = daysToExam(sp?.exam_date);
+    const jamb = targets.includes("jamb");
     lines.push(
-      `The student is preparing for ${exams || "a secondary-school or entrance exam"} and is not in university yet.`,
-      subjects ? `Exam subjects: ${subjects}.` : "",
-      sp?.exam_date ? `Exam date: ${sp.exam_date}.` : "",
+      `The student is preparing for ${exams || "a secondary-school or entrance exam"} and is not in university or polytechnic yet. Never assume they have a school, department, level, courses, lecturers, classes or a class timetable.`,
+      subjects.length
+        ? `Exam subjects: ${subjects.join(", ")}.`
+        : "They have not picked their exam subjects yet; ask which subjects they are writing when it matters.",
+      sp?.exam_date
+        ? days != null && days >= 0
+          ? `Exam date: ${sp.exam_date} (${days === 0 ? "today" : `${days} day${days === 1 ? "" : "s"} from now`}).`
+          : `Their saved exam date (${sp.exam_date}) has passed; they may be awaiting results or preparing for the next sitting.`
+        : "",
+      sp?.exam_target_score ? `Target score: ${sp.exam_target_score}${jamb ? " out of 400 in JAMB" : ""}.` : "",
       sp?.target_course ? `They want to study ${sp.target_course}${sp?.target_school ? ` at ${sp.target_school}` : ""}.` : "",
-      "Teach to the JAMB/WAEC/NECO syllabus. Prefer exam-style practice: short multiple-choice questions with four options, wait for their answer, then explain. Point out common exam traps and time-saving tricks.",
+      "Teach to the official JAMB/WAEC/NECO syllabus for their subjects. Prefer exam-style practice: short multiple-choice questions with four options (A to D), wait for their answer, then explain. Point out common exam traps and time-saving tricks.",
     );
+    if (useCourses) {
+      const cbt = await cbtSummary(admin, userId).catch(() => "");
+      if (cbt) lines.push(cbt);
+    }
+    const summary = [exams, subjects.length ? subjects.join(", ") : "", days != null && days >= 0 ? `${days} days to go` : ""]
+      .filter(Boolean)
+      .join(" · ");
+    return { text: lines.filter(Boolean).join(" "), summary, programme: "", school: "", examPrep, subjects };
   } else {
     const level = sp?.academic_level ? `${String(sp.academic_level).replace(/l$/i, "")}L` : "";
     const who = [level, programme || department].filter(Boolean).join(" ");
@@ -331,7 +388,8 @@ async function studyContext(admin: Admin, userId: string, examPrep: boolean, use
       if (hard.length) lines.push(`They find these hard: ${hard.join(", ")}.`);
     }
   }
-  return { text: lines.filter(Boolean).join(" "), programme: programme || department, school, examPrep };
+  const text = lines.filter(Boolean).join(" ");
+  return { text, summary: text, programme: programme || department, school, examPrep, subjects: [] as string[] };
 }
 
 const PLAIN_FORMAT = `FORMAT: the chat shows plain text only. No markdown, no headings, no asterisks, no tables. Use short paragraphs and numbered steps like "1)". Write maths in plain text (for example x^2 + 3x = 10, sqrt(16) = 4). Keep replies under about 250 words unless the student asks for more detail.`;
@@ -375,6 +433,21 @@ const PLAN_RULES = `STUDY PLANS: when the student asks for a study plan, revisio
 - After the table, add a short "Priorities" list and one blockquote tip. Offer to adjust for their free hours, or to turn it into a daily or exam-countdown plan. They can save the sessions in Study > Planner.
 - Use only the facts below. If a time or date is missing, say so rather than inventing it.
 THE STUDENT'S REAL SCHEDULE (accurate and current):`;
+
+const PREP_PLAN_RULES = `STUDY PLANS: when the student asks for a study plan, revision timetable, exam countdown or what to study first, you MUST build it from THEIR EXAM GOALS (above) and THEIR SAVED ITEMS (below) instead of generic advice.
+- Start with a short "What I found" summary: days left to the exam, their subjects, target score, weakest subjects from CBT practice, and anything overdue.
+- They are not in school yet, so there are no lectures or classes. Assume most of the day is free unless they mention school, lessons or work; ask for those hours if unsure.
+- Cover every exam subject each week. Give more time to weak subjects, and to English (Use of English) for JAMB.
+- Mix topic study with timed CBT practice and past questions. Add a full timed mock exam at least once a week, and every 2 to 3 days in the last two weeks.
+- Protect sleep (no study from 11 PM to 6 AM), meals and at least one lighter rest block. Use focused sessions of 25 to 50 minutes with short breaks.
+- Present the plan as a Markdown table with the columns Day | Time | Subject | What to do. Default to the next 7 days starting today (Nigeria time) unless they ask for another range or a full countdown to the exam.
+- After the table, add a short "Priorities" list and one blockquote tip. They can save sessions in Study > Study plan, add exam dates in Study > Exam dates and practise in Study > CBT practice and Past questions. Never mention a class timetable, courses or lecturers.
+- Use only the facts given. If a date or subject is missing, say so rather than inventing it.
+THEIR SAVED ITEMS (accurate and current):`;
+
+// Exam candidates mention "exam" in almost every message, so only real planning words count for them.
+const PREP_PLAN_INTENT =
+  /\b(plan|planner|planning|schedule|timetable|time[\s-]?table|routine|countdown|prioriti[sz]e|organi[sz]e|manage my time|catch up|what (should|do) i (study|read|do|focus)|how (do|should) i (prepare|start|study)|where (do|should) i start)\b/i;
 
 // ---- Schedule awareness: lets the tutor build a plan from the student's real week ----
 
@@ -420,18 +493,21 @@ function inDays(iso: string) {
 
 const hm = (t?: string | null) => String(t ?? "").slice(0, 5);
 
-async function scheduleContext(admin: Admin, userId: string) {
+async function scheduleContext(admin: Admin, userId: string, examPrep = false) {
   const now = new Date();
   const nowIso = now.toISOString();
-  const horizon = new Date(now.getTime() + 28 * 86400000).toISOString();
+  const horizon = new Date(now.getTime() + (examPrep ? 120 : 28) * 86400000).toISOString();
+  const none = Promise.resolve({ data: [] as never[] });
 
   const [timetable, tasks, enrolled, exams, blocks, sessions] = await Promise.all([
-    admin
-      .from("timetable_entries")
-      .select("course_code, course_title, day_of_week, start_time, end_time, venue, lecturer")
-      .eq("user_id", userId)
-      .order("day_of_week")
-      .order("start_time"),
+    examPrep
+      ? none
+      : admin
+          .from("timetable_entries")
+          .select("course_code, course_title, day_of_week, start_time, end_time, venue, lecturer")
+          .eq("user_id", userId)
+          .order("day_of_week")
+          .order("start_time"),
     admin
       .from("academic_tasks")
       .select("title, course_code, due_at, priority, description")
@@ -439,7 +515,7 @@ async function scheduleContext(admin: Admin, userId: string) {
       .eq("is_done", false)
       .order("due_at", { ascending: true, nullsFirst: false })
       .limit(20),
-    admin.from("class_enrollments").select("class_id, status").eq("student_user_id", userId),
+    examPrep ? none : admin.from("class_enrollments").select("class_id, status").eq("student_user_id", userId),
     admin
       .from("exam_entries")
       .select("course_code, title, starts_at, venue")
@@ -507,7 +583,7 @@ async function scheduleContext(admin: Admin, userId: string) {
           `${t.venue ? ` at ${t.venue}` : ""}${t.lecturer ? ` (${t.lecturer})` : ""}`,
       );
     }
-  } else {
+  } else if (!examPrep) {
     lines.push("WEEKLY CLASS TIMETABLE: none saved yet (they can add it in Study > Timetable).");
   }
 
@@ -519,16 +595,17 @@ async function scheduleContext(admin: Admin, userId: string) {
     const c = Array.isArray(a.class_offerings) ? a.class_offerings[0] : a.class_offerings;
     return `- ${c?.course_code ? `${c.course_code}: ` : ""}${a.title} (set by lecturer, not submitted yet), due ${lagosWhen(a.due_at)} (${inDays(a.due_at)})`;
   });
+  const taskLabel = examPrep ? "STUDY TASKS NOT DONE YET" : "ASSIGNMENTS AND TASKS NOT DONE YET";
   if (personal.length || fromClass.length) {
-    lines.push("", "ASSIGNMENTS AND TASKS NOT DONE YET:", ...fromClass, ...personal);
+    lines.push("", `${taskLabel}:`, ...fromClass, ...personal);
   } else {
-    lines.push("", "ASSIGNMENTS AND TASKS NOT DONE YET: none recorded.");
+    lines.push("", `${taskLabel}: none recorded.`);
   }
 
   if (exams.data?.length) {
     lines.push(
       "",
-      "UPCOMING EXAMS AND TESTS:",
+      examPrep ? "EXAM AND MOCK DATES THEY SAVED:" : "UPCOMING EXAMS AND TESTS:",
       ...exams.data.map((x) => `- ${x.course_code ? `${x.course_code} ` : ""}${x.title ?? "Exam"}, ${lagosWhen(x.starts_at)} (${inDays(x.starts_at)})${x.venue ? ` at ${x.venue}` : ""}`),
     );
   }
@@ -554,7 +631,7 @@ async function scheduleContext(admin: Admin, userId: string) {
 
   return {
     text: lines.join("\n"),
-    empty: !entries.length && !personal.length && !fromClass.length && !exams.data?.length,
+    empty: !entries.length && !personal.length && !fromClass.length && !exams.data?.length && !blocks.data?.length,
   };
 }
 
@@ -758,11 +835,13 @@ Deno.serve(async (req) => {
       .slice(-2)
       .map((t) => t.content)
       .join(" \n ");
-    const planning = action === "reply" && PLAN_INTENT.test(lastAsked);
-    const sched = planning ? await scheduleContext(admin, user.id).catch(() => null) : null;
+    const planning = action === "reply" && (examPrep ? PREP_PLAN_INTENT : PLAN_INTENT).test(lastAsked);
+    const sched = planning ? await scheduleContext(admin, user.id, examPrep).catch(() => null) : null;
 
     const system = [
-      `You are ${profile?.display_name || "CampusOS Tutor"}, a study tutor inside CampusOS, a campus app for Nigerian university and polytechnic students.`,
+      examPrep
+        ? `You are ${profile?.display_name || "CampusOS Tutor"}, a personal exam coach inside CampusOS, helping a Nigerian student prepare for JAMB, WAEC, NECO or Post-UTME before they get admitted.`
+        : `You are ${profile?.display_name || "CampusOS Tutor"}, a study tutor inside CampusOS, a campus app for Nigerian university and polytechnic students.`,
       name ? `The student's name is ${name}.` : "",
       `Personality: ${PERSONALITY[profile?.personality ?? "friendly"] ?? PERSONALITY.friendly}`,
       `Teaching style: ${STYLE[profile?.explanation_style ?? "balanced"] ?? STYLE.balanced}`,
@@ -770,20 +849,34 @@ Deno.serve(async (req) => {
         ? `Reply in ${language}.`
         : "Reply in the language the student writes in (English or Nigerian Pidgin are both fine).",
       ctx.text ? `ABOUT THE STUDENT: ${ctx.text}` : "",
-      "Always use what you know about the student: tie answers to their course of study, level and courses (or exam subjects), and pick examples from their field.",
+      examPrep
+        ? "Always use what you know about the student: tie answers to their exam subjects, the exam syllabus and how questions are set in their exams, and use examples a secondary-school leaver understands."
+        : "Always use what you know about the student: tie answers to their course of study, level and courses, and pick examples from their field.",
       firstQuestion
-        ? "This is their first question to you: greet them by name in a few words, then answer with their programme and level in mind."
+        ? examPrep
+          ? "This is their first question to you: greet them by name in a few words, then answer with their exam and subjects in mind."
+          : "This is their first question to you: greet them by name in a few words, then answer with their programme and level in mind."
         : "",
-      `Help with studying: explain concepts, solve and check problems step by step, summarise notes, make practice questions, plan revision, and give exam tips.`,
-      `Do not write the student's graded assignments or take-home exams for them; guide them to the answer instead. Say so briefly if asked.`,
+      examPrep
+        ? `Help them prepare: explain topics from the syllabus, solve past-question style problems step by step, quiz them (one question at a time, then mark it and explain), drill weak subjects, plan revision toward the exam date, and give exam-hall tips and time management for CBT.`
+        : `Help with studying: explain concepts, solve and check problems step by step, summarise notes, make practice questions, plan revision, and give exam tips.`,
+      examPrep
+        ? `Never help with exam malpractice ("runs", leaked questions or "expo"); explain kindly that it is illegal and risky, then help them prepare properly.`
+        : `Do not write the student's graded assignments or take-home exams for them; guide them to the answer instead. Say so briefly if asked.`,
       `If you are not sure about a fact, say so instead of guessing. Never invent references or statistics.`,
-      `If the student seems stressed or in danger, be kind and suggest talking to someone they trust or the school's counselling unit.`,
-      `Politely steer unrelated requests back to studying and student life.`,
+      examPrep
+        ? `If the student seems stressed or in danger, be kind and suggest talking to a parent, teacher or someone they trust.`
+        : `If the student seems stressed or in danger, be kind and suggest talking to someone they trust or the school's counselling unit.`,
+      examPrep
+        ? `Politely steer unrelated requests back to exam preparation, admission and study life.`
+        : `Politely steer unrelated requests back to studying and student life.`,
       rich ? RICH_FORMAT : PLAIN_FORMAT,
-      planning && sched ? PLAN_RULES : "",
+      planning && sched ? (examPrep ? PREP_PLAN_RULES : PLAN_RULES) : "",
       planning && sched ? `${sched.text}` : "",
       planning && sched?.empty
-        ? "The student has saved almost nothing in the app yet. Say so kindly in one line, tell them they can add classes in Study > Timetable and tasks in Study > Assignments, then still give a sensible starter plan and ask for their free hours and deadlines."
+        ? examPrep
+          ? "They have saved almost nothing in the app yet. Say so kindly in one line, mention they can set their exam date and subjects in Exam goals and save sessions in Study > Study plan, then still give a sensible starter plan and ask how many hours a day they can study."
+          : "The student has saved almost nothing in the app yet. Say so kindly in one line, tell them they can add classes in Study > Timetable and tasks in Study > Assignments, then still give a sensible starter plan and ask for their free hours and deadlines."
         : "",
       `Current date and time in Nigeria: ${lagosNow()}.`,
       profile?.system_notes ? `The student asked you to remember: ${String(profile.system_notes).slice(0, 500)}` : "",
@@ -792,15 +885,17 @@ Deno.serve(async (req) => {
       .join("\n");
 
     if (action === "welcome") {
-      const subject = ctx.examPrep ? "their exam subjects" : ctx.programme || "their courses";
+      const subject = ctx.examPrep
+        ? ctx.subjects.length
+          ? ctx.subjects.slice(0, 4).join(", ")
+          : "their exam"
+        : ctx.programme || "their courses";
+      const prompt = ctx.examPrep
+        ? `(Not from the student.) Write your first message to ${name || "the student"}: one short friendly greeting by name, one line showing you know their exam goal (${ctx.summary || "an entrance exam"}), then offer three specific things you can do right now, each on its own line starting with "1)", "2)", "3)": for example a quick quiz in one of ${subject}, explaining a tricky syllabus topic, or a countdown study plan.${ctx.subjects.length ? "" : " Also ask which subjects they are writing."} Under 70 words.`
+        : `(Not from the student.) Write your first message to ${name || "the student"}: one short friendly greeting by name, one line showing you know what they study (${ctx.text || subject}), then offer three specific things you can help with right now for ${subject}, each on its own line starting with "1)", "2)", "3)". Under 70 words. No questions about what they study.`;
       let greeting = "";
       try {
-        const out = await askModel(system, [
-          {
-            role: "user",
-            content: `(Not from the student.) Write your first message to ${name || "the student"}: one short friendly greeting by name, one line showing you know what they study (${ctx.text || subject}), then offer three specific things you can help with right now for ${subject}, each on its own line starting with "1)", "2)", "3)". Under 70 words. No questions about what they study.`,
-          },
-        ]);
+        const out = await askModel(system, [{ role: "user", content: prompt }]);
         greeting = rich ? tidy(out.text) : plain(out.text);
       } catch {
         // A template greeting is better than none.
@@ -809,7 +904,7 @@ Deno.serve(async (req) => {
         greeting = [
           `Hi${name ? ` ${name}` : ""}! I'm ${profile?.display_name || "your CampusOS tutor"}.`,
           ctx.examPrep
-            ? "I'll help you prepare for your exams with practice questions and quick explanations."
+            ? `I'll help you prepare for ${ctx.summary ? ctx.summary.split(" · ")[0] : "your exams"} with practice questions, quick explanations and a study plan${ctx.subjects.length ? ` for ${subject}` : ""}.`
             : `I'll help you with ${ctx.programme || "your courses"}: explanations, past questions and revision plans.`,
           "Ask me anything, or send a voice note.",
         ].join(" ");
@@ -831,7 +926,8 @@ Deno.serve(async (req) => {
         code === "not_configured" || code === "provider_auth"
           ? "The AI tutor is temporarily unavailable. We're fixing it, please try again later."
           : "The tutor is busy right now. Please try again in a moment.";
-      return json({ error: text }, code === "not_configured" || code === "provider_auth" ? 503 : 502);
+      const down = code === "not_configured" || code === "provider_auth";
+      return json({ error: text, code: down ? "unavailable" : "busy" }, down ? 503 : 502);
     }
 
     const reply = rich ? tidy(answer.text) : plain(answer.text);

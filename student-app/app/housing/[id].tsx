@@ -121,6 +121,7 @@ export default function HousingDetailScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [actionStatus, setActionStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [bizMeta, setBizMeta] = useState<BizMeta | null>(null);
+  const [agency, setAgency] = useState<{ name: string; logo_url: string | null } | null>(null);
   const [descExpanded, setDescExpanded] = useState(false);
   const [heroIndex, setHeroIndex] = useState(0);
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -147,7 +148,11 @@ export default function HousingDetailScreen() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      if (!id) return;
+      if (!id) {
+        setError("Listing not found.");
+        setLoading(false);
+        return;
+      }
       let res = await supabase.from("property_units").select(SELECT_WITH_BUSINESS).eq("id", id).maybeSingle();
       if (res.error) {
         res = await supabase.from("property_units").select(SELECT_NO_BUSINESS).eq("id", id).maybeSingle();
@@ -167,6 +172,14 @@ export default function HousingDetailScreen() {
           void loadBizMeta(supabase, [p0.business_id]).then((m) => {
             if (!cancelled) setBizMeta(m[p0.business_id as string] ?? null);
           });
+          void supabase
+            .from("business_profiles")
+            .select("display_name, logo_url")
+            .eq("id", p0.business_id)
+            .maybeSingle()
+            .then(({ data: b }) => {
+              if (!cancelled && b?.display_name) setAgency({ name: b.display_name as string, logo_url: (b.logo_url as string | null) ?? null });
+            });
         }
         if (p0?.lat != null && p0?.lng != null && user) {
           void loadSavedLocation(supabase, user.id).then((loc) => {
@@ -368,7 +381,7 @@ export default function HousingDetailScreen() {
         <View style={styles.hero}>
           <MediaGallery items={media} height={320} index={heroIndex} onIndexChange={setHeroIndex} placeholderColor={colors.heroBg} />
           <View style={[styles.heroActions, { paddingTop: insets.top + 8 }]}>
-            <Pressable onPress={() => router.back()} style={styles.round}>
+            <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/housing"))} style={styles.round}>
               <Ionicons name="arrow-back" size={18} color="#111" />
             </Pressable>
             <View style={{ flexDirection: "row", gap: 8 }}>
@@ -406,6 +419,18 @@ export default function HousingDetailScreen() {
                 <AppText size={14} weight="600" muted>
                   {property.title}
                 </AppText>
+              ) : null}
+              {property?.business_id ? (
+                <Pressable
+                  onPress={() => router.push(`/explore/business/${property.business_id}` as never)}
+                  style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 }}
+                >
+                  <Ionicons name="storefront-outline" size={14} color={colors.accent} />
+                  <AppText size={13} weight="700" style={{ color: colors.accent }}>
+                    {agency?.name ? `${agency.name} · View profile` : "View landlord / agent profile"}
+                  </AppText>
+                  <Ionicons name="chevron-forward" size={14} color={colors.accent} />
+                </Pressable>
               ) : null}
               {bizMeta && (metaLine(bizMeta) || levelLabel(bizMeta.level) || bizMeta.endorsed) ? (
                 <AppText size={12} weight="600">

@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { PortalShell } from "@/components/portal-shell";
 import { ThemeProvider } from "@/components/theme-provider";
 import { loadAccess } from "@/lib/access";
+import { publicMediaUrl } from "@/lib/media-url";
 import { displayNameFromProfile, usernameFromEmail } from "@/lib/nav";
 import { createClient } from "@/lib/supabase/server";
 
@@ -41,7 +42,7 @@ export async function PortalShellServer({ children }: { children: React.ReactNod
       email: user.email ?? null,
       displayName,
       username: usernameFromEmail(user.email),
-      avatarUrl: profile?.avatar_url ?? null,
+      avatarUrl: publicMediaUrl("avatars", profile?.avatar_url),
       personas: access.personas,
       teamRole: access.teamRole,
       premium,

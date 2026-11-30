@@ -38,7 +38,11 @@ export default function StudyFeedItemScreen() {
   }, [id]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      setMissing(true);
+      setLoading(false);
+      return;
+    }
     let alive = true;
     void (async () => {
       try {
@@ -135,6 +139,18 @@ export default function StudyFeedItemScreen() {
               <Button title="Try again" variant="secondary" compact onPress={() => void writeDetail()} />
             </View>
           ) : null}
+
+          <Button
+            title="Ask the AI tutor about this"
+            variant="secondary"
+            compact
+            onPress={() =>
+              router.push({
+                pathname: "/study/ai",
+                params: { ask: `Explain "${item.title}" (${item.scope_label}) with a worked example, then quiz me.` },
+              } as unknown as Href)
+            }
+          />
         </>
       ) : null}
     </PageShell>

@@ -71,6 +71,10 @@ export default function QuizScreen() {
   const submitting = useRef(false);
 
   const load = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     const { data } = await supabase
       .from("room_quizzes")
       .select("id, room_id, title, instructions, status, open_at, close_at, duration_min, attempts_allowed, show_answers, pass_mark")
@@ -110,7 +114,7 @@ export default function QuizScreen() {
     const guard = session.block_screenshots ? screenGuard() : null;
     void guard?.preventScreenCaptureAsync("quiz");
     const sub = AppState.addEventListener("change", (s) => {
-      if (s !== "active") void supabase.rpc("quiz_flag", { p_attempt: session.attempt_id, p_reason: "left_app" });
+      if (s !== "active") void supabase.rpc("quiz_flag", { p_attempt: session.attempt_id, p_reason: "left_app" }).then(() => undefined);
     });
     return () => {
       sub.remove();
@@ -125,7 +129,7 @@ export default function QuizScreen() {
     setAnswers(next);
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      if (session) void supabase.rpc("quiz_save", { p_attempt: session.attempt_id, p_answers: next });
+      if (session) void supabase.rpc("quiz_save", { p_attempt: session.attempt_id, p_answers: next }).then(() => undefined);
     }, 600);
   }
 

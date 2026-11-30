@@ -38,7 +38,11 @@ export default function RoommateDetailScreen() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    if (!id) return;
+    if (!id) {
+      setMissing(true);
+      setLoading(false);
+      return;
+    }
     roommateDetail(id)
       .then((x) => {
         setD(x);
@@ -189,6 +193,20 @@ export default function RoommateDetailScreen() {
             ))}
           </View>
         </Section>
+      ) : null}
+
+      {!d.is_mine ? (
+        <Pressable
+          hitSlop={8}
+          onPress={() =>
+            router.push({ pathname: "/report", params: { type: "roommate_post", id: String(id), title: d.poster.name } } as never)
+          }
+          style={{ alignSelf: "center", paddingVertical: 6 }}
+        >
+          <AppText muted size={12}>
+            Report this post
+          </AppText>
+        </Pressable>
       ) : null}
 
       {!d.is_mine && !d.mine ? (

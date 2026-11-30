@@ -293,7 +293,10 @@ export default function RoomScreen() {
       </View>
 
       <View style={{ gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Pressable
+          onPress={() => router.push(`/explore/business/${room.tutor.id}` as never)}
+          style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+        >
           <Avatar label={room.tutor.name} size={36} uri={room.tutor.logo} />
           <View style={{ flex: 1 }}>
             <AppText weight="700">{room.tutor.name}</AppText>
@@ -312,7 +315,8 @@ export default function RoomScreen() {
               </AppText>
             </View>
           ) : null}
-        </View>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+        </Pressable>
         <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
           <Pill label={categoryLabel(room.category)} />
           <Pill label={room.billing === "free" ? "Free" : `${naira(room.price)}/month`} />

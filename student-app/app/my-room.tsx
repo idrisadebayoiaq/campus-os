@@ -80,7 +80,7 @@ export default function MyRoomScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top }}>
       <View style={styles.top}>
-        <Pressable onPress={() => router.back()} style={[styles.back, { backgroundColor: colors.surface }]} accessibilityLabel="Back">
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)"))} style={[styles.back, { backgroundColor: colors.surface }]} accessibilityLabel="Back">
           <Ionicons name="chevron-back" size={20} color={colors.fg} />
         </Pressable>
         <AppText size={18} weight="700">

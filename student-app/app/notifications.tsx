@@ -1,4 +1,4 @@
-import { router, useFocusEffect, type Href } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -14,6 +14,7 @@ import { Select } from "@/src/components/picker-sheet";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { notify } from "@/src/lib/feedback";
+import { navigateToStudentLink } from "@/src/lib/push";
 import { recall, remember, useRestoreScreen } from "@/src/lib/screen-cache";
 import { liveChannel, supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
@@ -60,7 +61,9 @@ function iconFor(n: NotificationRow): keyof typeof Ionicons.glyphMap {
 }
 
 function timeAgo(iso: string) {
-  const diff = Date.now() - new Date(iso).getTime();
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return "";
+  const diff = Date.now() - ms;
   const mins = Math.round(diff / 60000);
   if (mins < 1) return "now";
   if (mins < 60) return `${mins}m`;
@@ -68,15 +71,16 @@ function timeAgo(iso: string) {
   if (hours < 24) return `${hours}h`;
   const days = Math.round(hours / 24);
   if (days < 7) return `${days}d`;
-  return new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 function sectionFor(iso: string) {
-  const d = new Date(iso);
+  const ms = new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return "Earlier";
   const today = new Date();
   const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
-  if (d.getTime() >= startOfToday) return "Today";
-  if (d.getTime() >= startOfToday - 6 * 86400000) return "This week";
+  if (ms >= startOfToday) return "Today";
+  if (ms >= startOfToday - 6 * 86400000) return "This week";
   return "Earlier";
 }
 
@@ -178,9 +182,10 @@ export default function NotificationsScreen() {
   async function open(n: NotificationRow) {
     if (!n.is_read) {
       setRows((prev) => prev.map((r) => (r.id === n.id ? { ...r, is_read: true } : r)));
-      void supabase.from("notifications").update({ is_read: true }).eq("id", n.id);
+      // Supabase queries only run when awaited, so this must not be a bare `void`.
+      await supabase.from("notifications").update({ is_read: true }).eq("id", n.id);
     }
-    if (n.link?.startsWith("/")) router.push(n.link as Href);
+    if (n.link?.startsWith("/")) navigateToStudentLink(n.link);
   }
 
   async function remove(n: NotificationRow) {

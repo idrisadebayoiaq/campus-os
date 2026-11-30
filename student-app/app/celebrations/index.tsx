@@ -1,21 +1,37 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import { DateTimeField, toPickerString } from "@/src/components/date-time-picker";
 import { Empty, Group, Notice, PageShell, Pill, Section } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
-import { daysLabel, fetchMyCelebrations, KINDS, kindMeta, type CelebrationKind, type MyCelebration } from "@/src/lib/celebrations";
+import {
+  daysLabel,
+  fetchMyCelebrations,
+  KINDS,
+  kindMeta,
+  PREP_KINDS,
+  type CelebrationKind,
+  type MyCelebration,
+} from "@/src/lib/celebrations";
 import { errorText, rpc } from "@/src/lib/community";
 import { notify } from "@/src/lib/feedback";
+import { useStudentKind } from "@/src/lib/student-kind";
 import { useTheme } from "@/src/theme/ThemeProvider";
+
+const SCHOOL_KINDS = KINDS.filter((k) => !["exam_day", "results_day", "admission"].includes(k.value));
 
 export default function CelebrationsScreen() {
   const colors = useTheme();
+  const { isExamPrep } = useStudentKind();
+  const kinds = useMemo(() => (isExamPrep ? KINDS.filter((k) => PREP_KINDS.includes(k.value)) : SCHOOL_KINDS), [isExamPrep]);
   const [items, setItems] = useState<MyCelebration[]>([]);
   const [loading, setLoading] = useState(true);
-  const [kind, setKind] = useState<CelebrationKind>("graduation");
+  const [kind, setKind] = useState<CelebrationKind>(isExamPrep ? "results_day" : "graduation");
+  useEffect(() => {
+    setKind((k) => (kinds.some((x) => x.value === k) ? k : kinds[0].value));
+  }, [kinds]);
   const [date, setDate] = useState<Date | null>(null);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -83,7 +99,7 @@ export default function CelebrationsScreen() {
           <Select
             label="What are you celebrating?"
             value={kind}
-            options={KINDS.map((k) => ({ value: k.value, label: `${k.emoji}  ${k.label}` }))}
+            options={kinds.map((k) => ({ value: k.value, label: `${k.emoji}  ${k.label}` }))}
             onChange={setKind}
             title="Celebration"
           />
@@ -121,7 +137,15 @@ export default function CelebrationsScreen() {
             })}
           </Group>
         ) : (
-          <Empty icon="sparkles-outline" title="Nothing yet" body="Add your matriculation, graduation or birthday. We will celebrate when the day comes." />
+          <Empty
+            icon="sparkles-outline"
+            title="Nothing yet"
+            body={
+              isExamPrep
+                ? "Set your exam date in Exam goals, or add your results day, admission or birthday. We will cheer you on when the day comes."
+                : "Add your matriculation, graduation or birthday. We will celebrate when the day comes."
+            }
+          />
         )}
       </Section>
     </PageShell>

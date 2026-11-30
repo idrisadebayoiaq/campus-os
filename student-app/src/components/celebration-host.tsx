@@ -40,6 +40,9 @@ const CROWN: Record<string, string> = {
   matriculation: "\u{1F451}",
   birthday: "\u{1F451}",
   custom: "\u{1F451}",
+  exam_day: "\u{1F4DD}",
+  results_day: "\u{1F3C6}",
+  admission: "\u{1F393}",
 };
 
 function Effects({ theme }: { theme: string }) {

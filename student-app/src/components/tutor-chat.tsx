@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Clipboard from "expo-clipboard";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useFocusEffect } from "expo-router";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { router, useFocusEffect, type Href } from "expo-router";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -23,6 +24,7 @@ import { actionSheet, notify } from "@/src/lib/feedback";
 import { stripMarkdown } from "@/src/lib/markdown";
 import { clearConversation } from "@/src/lib/messaging";
 import { speakText, stopSpeaking } from "@/src/lib/speech";
+import { useStudentKind, type ExamGoals } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme, useThemeControls } from "@/src/theme/ThemeProvider";
 
@@ -102,34 +104,91 @@ function saveCache(uid: string, s: TutorState) {
   void AsyncStorage.setItem(cacheKey(uid), JSON.stringify(trimmed)).catch(() => undefined);
 }
 
-async function readTutorError(error: unknown): Promise<string | null> {
+async function readTutorError(error: unknown): Promise<{ text: string | null; code: string | null }> {
   const ctx = (error as { context?: Response } | null)?.context;
   if (ctx && typeof ctx.json === "function") {
     try {
-      const body = (await ctx.json()) as { error?: string };
-      if (body?.error) return body.error;
+      const body = (await ctx.json()) as { error?: string; code?: string };
+      return { text: body?.error ?? null, code: body?.code ?? null };
     } catch {
       /* not JSON */
     }
   }
-  return null;
+  return { text: null, code: null };
+}
+
+type ChatError = { text: string; retry?: () => void; action?: { label: string; run: () => void } };
+
+function tutorError(text: string | null, code: string | null, retry: () => void): ChatError {
+  if (code === "premium_required") {
+    return { text: text || "The AI tutor comes with Premium.", action: { label: "Get Premium", run: () => router.push("/premium") } };
+  }
+  if (code === "limit") return { text: text || "You've reached the tutor limit for now." };
+  return { text: text || "The tutor couldn't reply. Check your connection and try again.", retry };
+}
+
+type Idea = { label: string; icon: keyof typeof Ionicons.glyphMap; send?: string; fill?: string; href?: Href };
+
+const EXAM_SHORT: Record<string, string> = { jamb: "JAMB", waec: "WAEC", neco: "NECO", post_utme: "Post-UTME" };
+
+/** Quick-start prompts: exam candidates get ones built from their exam goals. */
+function ideasFor(examPrep: boolean, goals: ExamGoals): Idea[] {
+  if (!examPrep) {
+    return [
+      { label: "Plan my week", icon: "calendar-outline", send: "Plan my study week around my classes and deadlines." },
+      { label: "Explain a topic", icon: "bulb-outline", fill: "Explain this topic simply: " },
+      { label: "Quiz me", icon: "help-circle-outline", send: "Quiz me on one of my courses this semester, one question at a time." },
+      { label: "Exam tips", icon: "school-outline", send: "How should I prepare for my exams this semester?" },
+    ];
+  }
+  const exam = EXAM_SHORT[goals.exams[0] ?? ""] ?? "my exam";
+  const subjects = goals.subjects;
+  const ideas: Idea[] = [];
+  if (!subjects.length || !goals.date) ideas.push({ label: "Set exam goals", icon: "flag-outline", href: "/exam-goals" });
+  for (const s of subjects.slice(0, 3)) {
+    ideas.push({
+      label: `Quiz me on ${s}`,
+      icon: "help-circle-outline",
+      send: `Quiz me on ${s} for ${exam}: one multiple-choice question at a time, then mark my answer and explain.`,
+    });
+  }
+  ideas.push(
+    { label: "Explain this topic", icon: "bulb-outline", fill: subjects[0] ? `Explain this ${subjects[0]} topic simply: ` : "Explain this topic simply: " },
+    {
+      label: "Past question practice",
+      icon: "document-text-outline",
+      send: `Give me ${exam} past-question style practice${subjects.length ? ` in ${subjects.slice(0, 4).join(", ")}` : ""}: 5 questions, one at a time, and explain each answer.`,
+    },
+    {
+      label: "Countdown plan",
+      icon: "calendar-outline",
+      send: goals.date ? `Make my study plan from now until my exam on ${goals.date}.` : "Make my study plan for the next 7 days.",
+    },
+    { label: "Exam-day tips", icon: "time-outline", send: `Give me exam-day and CBT time-management tips for ${exam}.` },
+  );
+  if (!subjects.length) ideas.push({ label: "Help me pick subjects", icon: "list-outline", send: "Help me choose the right exam subjects for the course I want to study." });
+  return ideas;
 }
 
 /** The AI tutor chat: one screen, one server call to open, one call per reply. */
-export function TutorChat() {
+export function TutorChat({ ask }: { ask?: string } = {}) {
   const { user } = useAuth();
   const colors = useTheme();
   const { resolved } = useThemeControls();
+  const { isExamPrep, goals } = useStudentKind();
   const palette = resolved === "dark" ? CHAT.dark : CHAT.light;
   const insets = useSafeAreaInsets();
   const uid = user?.id ?? null;
 
   const [state, setState] = useState<TutorState | null>(() => (uid ? (memoryCache.get(uid) ?? null) : null));
   const [openError, setOpenError] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(ask ?? "");
   const [thinking, setThinking] = useState(false);
-  const [error, setError] = useState<{ text: string; retry?: () => void } | null>(null);
+  const [error, setError] = useState<ChatError | null>(null);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [showIdeas, setShowIdeas] = useState(false);
+  const ideas = useMemo(() => ideasFor(isExamPrep, goals), [isExamPrep, goals]);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const thinkingRef = useRef(false);
@@ -143,6 +202,10 @@ export function TutorChat() {
       stopSpeaking();
     };
   }, []);
+
+  useEffect(() => {
+    if (ask) setDraft(ask);
+  }, [ask]);
 
   const update = useCallback(
     (fn: (s: TutorState) => TutorState) => {
@@ -260,16 +323,14 @@ export function TutorChat() {
         );
         if (!mounted.current) return;
         if (fnError) {
-          const serverText = await readTutorError(fnError);
-          setError({
-            text: serverText || "The tutor couldn't reply. Check your connection and try again.",
-            retry: () => void requestReply(conversationId, text),
-          });
+          const server = await readTutorError(fnError);
+          if (!mounted.current) return;
+          setError(tutorError(server.text, server.code, () => void requestReply(conversationId, text)));
           return;
         }
-        const json = (data ?? {}) as { error?: string; message?: TutorMessage; speakLocally?: string };
+        const json = (data ?? {}) as { error?: string; code?: string; message?: TutorMessage; speakLocally?: string };
         if (json.error) {
-          setError({ text: json.error, retry: () => void requestReply(conversationId, text) });
+          setError(tutorError(json.error, json.code ?? null, () => void requestReply(conversationId, text)));
           return;
         }
         const reply = json.message;
@@ -326,7 +387,20 @@ export function TutorChat() {
   );
 
   function onSend() {
-    const text = draft.trim();
+    sendText(draft);
+  }
+
+  function pickIdea(idea: Idea) {
+    setShowIdeas(false);
+    if (idea.href) router.push(idea.href);
+    else if (idea.fill) {
+      setDraft(idea.fill);
+      inputRef.current?.focus();
+    } else if (idea.send) sendText(idea.send);
+  }
+
+  function sendText(raw: string) {
+    const text = raw.trim();
     if (!text || !state || thinking) return;
     setDraft("");
     setError(null);
@@ -393,6 +467,8 @@ export function TutorChat() {
 
   const list = state ? [...state.messages].reverse() : [];
   const canSend = Boolean(draft.trim()) && Boolean(state) && !thinking;
+  const asked = Boolean(state?.messages.some((m) => m.sender_id === uid));
+  const ideasVisible = Boolean(state) && !thinking && !draft.trim() && (showIdeas || !asked);
   const statusFooter = (
     <View>
       {thinking ? <TypingBubble color={palette.theirs} dot={colors.muted} /> : null}
@@ -402,7 +478,13 @@ export function TutorChat() {
           <AppText size={13} style={{ flex: 1 }}>
             {error.text}
           </AppText>
-          {error.retry ? (
+          {error.action ? (
+            <Pressable onPress={error.action.run} hitSlop={8}>
+              <AppText size={13} weight="700" style={{ color: colors.accent }}>
+                {error.action.label}
+              </AppText>
+            </Pressable>
+          ) : error.retry ? (
             <Pressable onPress={error.retry} hitSlop={8}>
               <AppText size={13} weight="700" style={{ color: colors.accent }}>
                 Try again
@@ -434,7 +516,7 @@ export function TutorChat() {
               {state?.name ?? "CampusOS Tutor"}
             </AppText>
             <AppText size={12} numberOfLines={1} style={{ color: thinking ? colors.success : colors.muted }}>
-              {thinking ? "typing…" : "AI tutor"}
+              {thinking ? "typing…" : isExamPrep ? "Exam coach" : "AI tutor"}
             </AppText>
           </View>
         </Pressable>
@@ -477,7 +559,9 @@ export function TutorChat() {
             {thinking ? null : (
               <View style={[styles.hint, { backgroundColor: palette.theirs }]}>
                 <AppText size={13} muted style={{ textAlign: "center" }}>
-                  Ask anything about your courses, exams or assignments.
+                  {isExamPrep
+                    ? "Ask about any topic in your exam subjects, or pick an idea below."
+                    : "Ask anything about your courses, exams or assignments."}
                 </AppText>
               </View>
             )}
@@ -512,12 +596,49 @@ export function TutorChat() {
           />
         )}
 
+        {ideasVisible ? (
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={styles.ideas}
+          >
+            {ideas.map((idea) => (
+              <Pressable
+                key={idea.label}
+                onPress={() => pickIdea(idea)}
+                style={({ pressed }) => [
+                  styles.idea,
+                  { backgroundColor: palette.theirs, borderColor: colors.border, opacity: pressed ? 0.7 : 1 },
+                ]}
+              >
+                <Ionicons name={idea.icon} size={14} color={colors.accent} />
+                <AppText size={13} weight="600">
+                  {idea.label}
+                </AppText>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
         <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
           <View style={[styles.inputPill, { backgroundColor: palette.composer }]}>
+            {asked ? (
+              <Pressable
+                onPress={() => setShowIdeas((v) => !v)}
+                hitSlop={8}
+                style={styles.ideaToggle}
+                accessibilityLabel={showIdeas ? "Hide ideas" : "Show ideas"}
+              >
+                <Ionicons name={showIdeas ? "close" : "sparkles-outline"} size={18} color={colors.muted} />
+              </Pressable>
+            ) : null}
             <TextInput
+              ref={inputRef}
               value={draft}
               onChangeText={setDraft}
-              placeholder="Ask your tutor"
+              placeholder={isExamPrep ? "Ask about your exam" : "Ask your tutor"}
               placeholderTextColor={colors.muted}
               multiline
               style={[styles.input, { color: colors.fg }]}
@@ -671,9 +792,22 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
+  ideas: { gap: 8, paddingHorizontal: 10, paddingTop: 6 },
+  idea: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  ideaToggle: { width: 28, height: 46, alignItems: "center", justifyContent: "center", marginLeft: -4 },
   composer: { flexDirection: "row", alignItems: "flex-end", gap: 6, paddingHorizontal: 8, paddingTop: 6 },
   inputPill: {
     flex: 1,
+    flexDirection: "row",
+    alignItems: "flex-end",
     minHeight: 46,
     borderRadius: 23,
     paddingHorizontal: 14,
@@ -684,6 +818,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
   },
-  input: { maxHeight: 120, paddingVertical: 10, fontSize: 16 },
+  input: { flex: 1, maxHeight: 120, paddingVertical: 10, fontSize: 16 },
   send: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
 });

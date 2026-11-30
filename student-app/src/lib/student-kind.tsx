@@ -22,6 +22,8 @@ export type ExamGoals = {
   course: string | null;
   /** Campus of the school they want, used to show housing and marketplace listings there */
   campusId: string | null;
+  /** Score they are aiming for (JAMB is out of 400) */
+  targetScore: number | null;
 };
 
 type Ctx = {
@@ -33,7 +35,7 @@ type Ctx = {
   refresh: () => Promise<void>;
 };
 
-const EMPTY: ExamGoals = { exams: [], subjects: [], date: null, school: null, course: null, campusId: null };
+const EMPTY: ExamGoals = { exams: [], subjects: [], date: null, school: null, course: null, campusId: null, targetScore: null };
 
 const StudentKindContext = createContext<Ctx>({
   kind: "enrolled",
@@ -63,7 +65,7 @@ export function StudentKindProvider({ children }: { children: ReactNode }) {
     try {
       const { data, error } = await supabase
         .from("student_profiles")
-        .select("kind, exam_targets, exam_subjects, exam_date, target_school, target_course, target_campus_id")
+        .select("kind, exam_targets, exam_subjects, exam_date, exam_target_score, target_school, target_course, target_campus_id")
         .eq("user_id", uid)
         .maybeSingle();
       if (error) return;
@@ -76,6 +78,7 @@ export function StudentKindProvider({ children }: { children: ReactNode }) {
             school: (data.target_school as string | null) ?? null,
             course: (data.target_course as string | null) ?? null,
             campusId: (data.target_campus_id as string | null) ?? null,
+            targetScore: data.exam_target_score == null ? null : Number(data.exam_target_score),
           }
         : EMPTY;
       setKind(nextKind);

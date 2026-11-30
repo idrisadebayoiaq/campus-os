@@ -38,6 +38,10 @@ export default function DebateScreen() {
   const [voted, setVoted] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     const { data: auth } = await supabase.auth.getUser();
     setMe(auth.user?.id ?? null);
     const { data: d } = await supabase

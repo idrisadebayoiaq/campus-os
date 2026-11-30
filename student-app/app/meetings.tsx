@@ -1,7 +1,7 @@
 import { schoolOnly } from "@/src/components/school-only";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { Empty } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
 import { Row, StudyShell, SyncBanner } from "@/src/components/study";
@@ -146,6 +146,13 @@ function MeetingsScreen() {
                     badgeTone: m.status === "live" ? "success" : "neutral",
                   }}
                 />
+                {m.lecturer_user_id ? (
+                  <Pressable onPress={() => router.push(`/lecturer/${m.lecturer_user_id}` as never)} hitSlop={6}>
+                    <AppText size={13} weight="700">
+                      {`Lecturer profile · ${m.lecturerName} →`}
+                    </AppText>
+                  </Pressable>
+                ) : null}
                 {m.notes ? (
                   <AppText muted size={13}>
                     {m.notes}

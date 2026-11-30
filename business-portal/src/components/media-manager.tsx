@@ -9,6 +9,7 @@ import {
   syncCoverImage,
   type MediaTarget,
 } from "@/lib/listing-media";
+import { publicMediaUrl, removePublicMedia, uploadPublicMedia } from "@/lib/media";
 import { createClient } from "@/lib/supabase/client";
 
 export type MediaRow = {
@@ -62,16 +63,11 @@ export function MediaManager({
       throw new Error(`${file.name} is larger than 50 MB.`);
     }
     const path = `${userId}/${target.id}/${crypto.randomUUID()}.${extensionOf(prepared)}`;
-    const { error: uploadError } = await supabase.storage
-      .from("listing-media")
-      .upload(path, prepared, { contentType: prepared.type, upsert: false });
-    if (uploadError) throw new Error(uploadError.message);
-
-    const { data: publicUrl } = supabase.storage.from("listing-media").getPublicUrl(path);
+    const uploaded = await uploadPublicMedia("listing-media", path, prepared);
     const row: Record<string, unknown> = {
       [target.column]: target.id,
-      url: publicUrl.publicUrl,
-      storage_path: path,
+      url: uploaded.url,
+      storage_path: uploaded.storagePath,
       kind: isVideo ? "video" : "image",
       sort_order: startOrder + index,
       is_cover: !isVideo && isFirstImage,
@@ -84,7 +80,7 @@ export function MediaManager({
       .select("id, url, kind, caption, is_cover, sort_order, storage_path")
       .single();
     if (insertError) {
-      await supabase.storage.from("listing-media").remove([path]);
+      await removePublicMedia("listing-media", uploaded.storagePath);
       throw new Error(insertError.message);
     }
     return data as MediaRow;
@@ -143,9 +139,7 @@ export function MediaManager({
       setError(deleteError.message);
       return;
     }
-    if (row.storage_path) {
-      await supabase.storage.from("listing-media").remove([row.storage_path]);
-    }
+    await removePublicMedia("listing-media", row.storage_path);
     let next = items.filter((m) => m.id !== row.id);
     if (row.is_cover) {
       const nextCover = next.find((m) => m.kind === "image");
@@ -293,10 +287,10 @@ export function MediaManager({
             <li key={row.id} className="overflow-hidden rounded-2xl border border-border bg-bg">
               <div className="relative aspect-[4/3] bg-surface">
                 {row.kind === "video" ? (
-                  <video src={row.url} className="h-full w-full object-cover" muted playsInline controls />
+                  <video src={publicMediaUrl("listing-media", row.url) ?? ""} className="h-full w-full object-cover" muted playsInline controls />
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={row.url} alt={row.caption ?? ""} className="h-full w-full object-cover" />
+                  <img src={publicMediaUrl("listing-media", row.url) ?? ""} alt={row.caption ?? ""} className="h-full w-full object-cover" />
                 )}
                 {row.is_cover ? (
                   <span className="absolute left-2 top-2 rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-on-accent">

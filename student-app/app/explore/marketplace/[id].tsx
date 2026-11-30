@@ -73,7 +73,10 @@ function MarketplaceDetailScreen() {
   }, [id, user]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     async function load() {
       const { data, error } = await supabase
@@ -287,7 +290,7 @@ function MarketplaceDetailScreen() {
               <Ionicons name="image-outline" size={40} color={colors.heroMuted} />
             </View>
           )}
-          <Pressable onPress={() => router.back()} style={[styles.back, { top: insets.top + 8 }]}>
+          <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/(tabs)/marketplace"))} style={[styles.back, { top: insets.top + 8 }]}>
             <Ionicons name="arrow-back" size={18} color="#111" />
           </Pressable>
         </View>
@@ -329,14 +332,23 @@ function MarketplaceDetailScreen() {
               </View>
             ) : null}
           </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <AppText muted size={13}>
+          <Pressable
+            onPress={() => {
+              if (item.business_id) router.push(`/explore/business/${item.business_id}` as never);
+              else if (item.seller_user_id) router.push(`/people/${item.seller_user_id}` as never);
+            }}
+            disabled={!item.business_id && !item.seller_user_id}
+            style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap", paddingVertical: 2 }}
+          >
+            <Ionicons name={item.business_id ? "storefront-outline" : "person-outline"} size={15} color={colors.accent} />
+            <AppText size={13} weight="700" style={{ color: colors.accent }}>
               {sellerName}
               {sellerPremium ? " · Verified" : ""}
               {bizMeta && levelLabel(bizMeta.level) ? ` · ${levelLabel(bizMeta.level)}` : ""}
               {bizMeta?.endorsed ? " · School-approved" : ""}
             </AppText>
-          </View>
+            {item.business_id || item.seller_user_id ? <Ionicons name="chevron-forward" size={14} color={colors.accent} /> : null}
+          </Pressable>
           {bizMeta && metaLine(bizMeta) ? (
             <AppText size={12} weight="600">
               {metaLine(bizMeta)}

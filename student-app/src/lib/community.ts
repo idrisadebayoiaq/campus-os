@@ -227,17 +227,29 @@ export type Post = {
   inner: Post | null;
 };
 
+export type ProfileLink = { label: string; url: string };
+
 export type Person = {
   id: string;
   handle: string | null;
   name: string;
   avatar_url: string | null;
+  banner_url?: string | null;
   label: string | null;
   headline: string;
   bio: string;
   interests: string[];
+  links?: ProfileLink[];
+  hometown?: string | null;
   school: string | null;
   department: string | null;
+  faculty?: string | null;
+  programme?: string | null;
+  level?: string | null;
+  relationship?: string | null;
+  verified_student?: boolean;
+  joined_at?: string | null;
+  connections_count?: number;
   followers_count: number;
   following_count: number;
   posts_count: number;
@@ -248,6 +260,15 @@ export type Person = {
   can_message: "ok" | "request" | "blocked";
   muted: boolean;
   is_me: boolean;
+  badges?: { kind: string; label: string; detail: string | null }[];
+  roles?: {
+    is_lecturer?: boolean;
+    is_authority?: boolean;
+    has_office?: boolean;
+    tutor_business_id?: string | null;
+  };
+  mutual_groups?: { id: string; name: string; avatar_url: string | null; members: number }[];
+  mutual_classes?: { id: string; course_code: string; course_title: string }[];
   privacy?: {
     who_can_message: "everyone" | "connections" | "nobody";
     profile_visibility: "public" | "school" | "connections";
