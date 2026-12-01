@@ -33,10 +33,13 @@ export default function StudyFeedScreen() {
     }, [load]),
   );
 
+  const scopes = new Set(items.map((i) => i.scope_label));
+  const oneScope = scopes.size === 1 ? items[0].scope_label : null;
+
   return (
     <PageShell
       title="For you"
-      subtitle={items[0]?.scope_label ? `New every hour · ${items[0].scope_label}` : "New every hour"}
+      subtitle={oneScope ? `New every day · ${oneScope}` : "New every day"}
       loading={loading}
       refreshing={refreshing}
       onRefresh={() => {
@@ -53,7 +56,7 @@ export default function StudyFeedScreen() {
                 key={item.id}
                 icon={item.saved ? "bookmark" : meta.icon}
                 title={item.title}
-                subtitle={`${meta.label} · ${timeAgo(item.created_at)} · ${item.summary}`}
+                subtitle={`${meta.label}${oneScope ? "" : ` · ${item.scope_label}`} · ${timeAgo(item.created_at)} · ${item.summary}`}
                 numberOfLines={2}
                 chevron
                 onPress={() => router.push(`/study/feed/${item.id}` as Href)}
@@ -62,7 +65,7 @@ export default function StudyFeedScreen() {
           })}
         </Group>
       ) : (
-        <Empty icon="bulb-outline" title="Nothing yet" body="Add your department or exam subjects to get tips." />
+        <Empty icon="bulb-outline" title="Nothing yet" body="Add your department or exam subjects. New cards arrive every morning." />
       )}
     </PageShell>
   );

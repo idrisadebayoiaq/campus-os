@@ -52,7 +52,7 @@ export const TERMS: LegalDoc = {
     {
       title: "5. AI tutor and study tips",
       body: [
-        "AI answers and the hourly study tips can be wrong or incomplete. Use them to learn, not as official academic advice, and check them against your course materials.",
+        "AI answers and the daily study tips can be wrong or incomplete. Use them to learn, not as official academic advice, and check them against your course materials.",
         "Do not use CampusOS to cheat in tests or exams or to break your school's academic rules.",
       ],
     },
@@ -171,7 +171,7 @@ export const PRIVACY: LegalDoc = {
       title: "4. AI features",
       body: [
         "When you use the AI tutor, your message and relevant study context are sent to our AI provider to generate a reply. Do not share passwords, ID numbers or bank details in chat.",
-        "Hourly study tips are written by AI for course areas and levels, not from your messages or personal data.",
+        "Daily study tips are written by AI for course areas, levels and exam subjects, not from your messages or personal data.",
       ],
     },
     {

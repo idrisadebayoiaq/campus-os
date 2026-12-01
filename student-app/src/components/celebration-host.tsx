@@ -21,14 +21,13 @@ import { useAuth } from "@/src/lib/auth";
 import {
   defaultMessage,
   fetchTodayCelebrations,
+  getCelebrationSounds,
   headlineFor,
   kindMeta,
   markCelebrationSeen,
+  soundFor,
   type TodayCelebration,
 } from "@/src/lib/celebrations";
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const CHIME = require("../../assets/sounds/campusos_other.mp3");
 
 const GOLD = "#FFD166";
 const BG = "#1A1030";
@@ -66,6 +65,27 @@ function Effects({ theme }: { theme: string }) {
         <>
           <EmojiRain glyphs={["\u2B50", "\u2728", "\u{1F31F}"]} count={20} />
           <ConfettiRain count={14} />
+        </>
+      );
+    case "crescent":
+      return (
+        <>
+          <EmojiRain glyphs={["\u{1F319}", "\u2B50", "\u2728", "\u{1FA94}"]} count={18} />
+          <ConfettiRain count={12} />
+        </>
+      );
+    case "christmas":
+      return (
+        <>
+          <EmojiRain glyphs={["\u2744\uFE0F", "\u2B50", "\u{1F384}", "\u{1F381}"]} count={20} />
+          <ConfettiRain count={14} />
+        </>
+      );
+    case "easter":
+      return (
+        <>
+          <EmojiRain glyphs={["\u{1F337}", "\u{1F54A}\uFE0F", "\u{1F338}", "\u2728"]} count={16} />
+          <ConfettiRain count={8} />
         </>
       );
     default:
@@ -113,10 +133,11 @@ function Card({ item, onClose }: { item: TodayCelebration; onClose: () => void }
   const meta = kindMeta(item.kind);
   const name = item.first_name || "Friend";
   const message = item.message?.trim() || defaultMessage(item.kind);
-  const headline = headlineFor(item.kind, name);
+  const emoji = item.emoji || meta.emoji;
+  const headline = item.headline?.trim() || headlineFor(item.kind, name);
 
   const share = () =>
-    Share.share({ message: `${headline} ${meta.emoji}\n${item.title}\n#CampusOS` }).catch(() => undefined);
+    Share.share({ message: `${headline} ${emoji}\n${item.title}\n#CampusOS` }).catch(() => undefined);
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + 12, paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
@@ -129,7 +150,7 @@ function Card({ item, onClose }: { item: TodayCelebration; onClose: () => void }
       </Pressable>
 
       <View style={styles.center}>
-        <HeroPhoto name={name} uri={item.avatar_url} crown={CROWN[item.kind] ?? "\u{1F451}"} />
+        <HeroPhoto name={name} uri={item.avatar_url} crown={item.emoji || (CROWN[item.kind] ?? "\u{1F451}")} />
 
         <Animated.Text entering={FadeInDown.delay(450).duration(550)} style={styles.headline}>
           {headline}
@@ -137,7 +158,7 @@ function Card({ item, onClose }: { item: TodayCelebration; onClose: () => void }
 
         <Animated.View entering={FadeInDown.delay(650).duration(550)} style={styles.pill}>
           <Text style={styles.pillText} numberOfLines={1}>
-            {meta.emoji} {item.title}
+            {emoji} {item.title}
             {item.kind === "birthday" && item.years > 0 ? `  \u00B7  ${item.years}` : ""}
           </Text>
         </Animated.View>
@@ -176,7 +197,32 @@ export function CelebrationHost() {
   const known = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const player = useRef<AudioPlayer | null>(null);
+  const preloaded = useRef<{ src: unknown; player: AudioPlayer } | null>(null);
   const current = queue[0] ?? null;
+
+  const releasePreload = useCallback(() => {
+    try {
+      preloaded.current?.player.remove();
+    } catch {
+      // already released
+    }
+    preloaded.current = null;
+  }, []);
+
+  // Load the first tune while the launch splash is still fading so it starts with the animation.
+  const preload = useCallback(
+    async (kind: string) => {
+      try {
+        if (!(await getCelebrationSounds())) return;
+        releasePreload();
+        const src = soundFor(kind);
+        preloaded.current = { src, player: createAudioPlayer(src) };
+      } catch {
+        // No sound is fine.
+      }
+    },
+    [releasePreload],
+  );
 
   const check = useCallback(
     async (delay: number) => {
@@ -189,13 +235,14 @@ export function CelebrationHost() {
         const fresh = (rows ?? []).filter((r) => !known.current.has(r.id));
         if (!fresh.length) return;
         fresh.forEach((r) => known.current.add(r.id));
+        void preload(fresh[0].kind);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => setQueue((q) => [...q, ...fresh]), delay);
       } catch {
         // Offline or signed out: try again next time the app opens.
       }
     },
-    [user],
+    [user, preload],
   );
 
   useEffect(() => {
@@ -211,24 +258,42 @@ export function CelebrationHost() {
     return () => {
       sub.remove();
       if (timer.current) clearTimeout(timer.current);
+      releasePreload();
     };
-  }, [user, check]);
+  }, [user, check, releasePreload]);
 
   // Each one counts as seen the moment it opens, so it never repeats today.
   const currentId = current?.id;
+  const currentKind = current?.kind;
   useEffect(() => {
     if (!currentId) return;
     void markCelebrationSeen(currentId).catch(() => undefined);
     Vibration.vibrate([0, 60, 90, 60, 90, 220]);
-    try {
-      player.current?.remove();
-      const p = createAudioPlayer(CHIME);
-      player.current = p;
-      p.play();
-    } catch {
-      // No sound is fine.
-    }
+    // One short tune per popup: the birthday tune for birthdays, the shared one for everything else.
+    let cancelled = false;
+    void (async () => {
+      try {
+        if (!(await getCelebrationSounds()) || cancelled) return;
+        const src = soundFor(currentKind ?? "custom");
+        let p: AudioPlayer;
+        if (preloaded.current && preloaded.current.src === src) {
+          p = preloaded.current.player;
+          preloaded.current = null;
+        } else {
+          p = createAudioPlayer(src);
+        }
+        if (cancelled) {
+          p.remove();
+          return;
+        }
+        player.current = p;
+        p.play();
+      } catch {
+        // No sound is fine.
+      }
+    })();
     return () => {
+      cancelled = true;
       try {
         player.current?.remove();
       } catch {
@@ -236,7 +301,7 @@ export function CelebrationHost() {
       }
       player.current = null;
     };
-  }, [currentId]);
+  }, [currentId, currentKind]);
 
   const close = useCallback(() => setQueue((q) => q.slice(1)), []);
 

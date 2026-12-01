@@ -27,7 +27,7 @@ const STEPS_ANDROID = [
 ];
 
 const NEW_IN_APP = [
-  { title: "Study tips every hour", body: "Fresh, short tips and practice questions for your courses. Save the ones you like." },
+  { title: "Daily study tips", body: "A fresh tip, topic and practice question every day for your course or exam subjects. Save the ones you like." },
   { title: "Roommate finder", body: "Post what you need, see who fits, and chat once you both say yes." },
   { title: "SOS and emergency contacts", body: "Add people you trust. One tap shares your live location with them, only when you press SOS." },
   { title: "Daily streak", body: "Open the app daily and earn ₦1 a day, ₦5 on day 7. Move it to your wallet when you like." },

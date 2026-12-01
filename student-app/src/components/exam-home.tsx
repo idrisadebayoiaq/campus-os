@@ -306,7 +306,7 @@ export function ExamHome() {
 
         <HomeExtras />
 
-        <StudyFeedCard title="For your exams" />
+        <StudyFeedCard title="Today for your subjects" showScope />
 
         <AppText weight="700" size={16} style={{ paddingHorizontal: 20, marginTop: 4 }}>
           Study tools

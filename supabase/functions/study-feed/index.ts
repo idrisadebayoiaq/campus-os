@@ -1,10 +1,14 @@
 // Study feed: short AI tips, topics and questions for each department (or exam subject).
 //
-// action "generate" (hourly, pg_cron through pg_net): header x-feed-token must match
-//   internal_secrets.study_feed_token. Writes one new item per scope that has students and
-//   notifies them (study_feed_notify -> notifications -> push-dispatch, channel "study").
-//   Body options: wait (answer after the run), force (ignore the 50-minute guard), notify (ignore quiet hours).
+// action "generate" (daily at 06:30 Lagos, pg_cron through pg_net; later catch-up runs only fill
+//   scopes the first run missed): header x-feed-token must match internal_secrets.study_feed_token.
+//   Writes one tip, one topic and one Q&A per scope that has students, then one push per student
+//   (study_feed_daily_push -> notifications -> push-dispatch, channel "study").
+//   Body options: wait (answer after the run), force (ignore the 18-hour guard), notify (ignore quiet
+//   hours), dry (write cards, send no push), only (list of scope keys to run).
 // action "detail" { id } (signed-in student): writes the full "Learn more" guide once and stores it.
+// action "cbt_topup" { subject, exam } (signed-in student): adds AI-written CBT questions to
+//   prep_cbt_questions when a subject's bank is small; at most one batch per subject every 2 hours.
 //
 // AI keys: same lookup as study-tutor (GROQ_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY;
 // Groq and Gemini keys may live in public.internal_secrets).
@@ -25,12 +29,13 @@ function json(data: unknown, status = 200) {
 type Admin = ReturnType<typeof createClient>;
 type Kind = "tip" | "topic" | "question";
 type Answer = { text: string; model: string; promptTokens: number; completionTokens: number };
-type Ask = { system: string; prompt: string; maxTokens: number; json?: boolean };
-type Scope = { scope_key: string; label: string; exam: boolean; users: string[] };
+type Ask = { system: string; prompt: string; maxTokens: number; json?: boolean; temperature?: number };
+type Scope = { scope_key: string; label: string; exam: boolean; users: string[]; exams?: string[] };
 
 const KINDS: Kind[] = ["tip", "topic", "question"];
 const MAX_SCOPES = 40;
 const RUN_BUDGET_MS = 110_000;
+const DAY_GUARD_MS = 18 * 3600_000;
 
 const stored: Record<string, string> = {};
 let storedAt = 0;
@@ -92,7 +97,7 @@ async function askGroq(ask: Ask, signal: AbortSignal): Promise<Answer> {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({
         model,
-        temperature: 0.8,
+        temperature: ask.temperature ?? 0.8,
         max_tokens: ask.maxTokens,
         ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
         ...(ask.json ? { response_format: { type: "json_object" } } : {}),
@@ -139,7 +144,7 @@ async function askGemini(ask: Ask, signal: AbortSignal): Promise<Answer> {
         contents: [{ role: "user", parts: [{ text: ask.prompt }] }],
         // Thinking tokens count against the limit, so leave room for them.
         generationConfig: {
-          temperature: 0.8,
+          temperature: ask.temperature ?? 0.8,
           maxOutputTokens: ask.maxTokens * 2,
           ...(ask.json ? { responseMimeType: "application/json" } : {}),
         },
@@ -179,7 +184,7 @@ async function askOpenAI(ask: Ask, signal: AbortSignal): Promise<Answer> {
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret("OPENAI_API_KEY")}` },
     body: JSON.stringify({
       model,
-      temperature: 0.8,
+      temperature: ask.temperature ?? 0.8,
       max_tokens: ask.maxTokens,
       ...(ask.json ? { response_format: { type: "json_object" } } : {}),
       messages: [
@@ -215,7 +220,7 @@ async function askOpenRouter(ask: Ask, signal: AbortSignal): Promise<Answer> {
     body: JSON.stringify({
       model,
       models: [model, fallback],
-      temperature: 0.8,
+      temperature: ask.temperature ?? 0.8,
       max_tokens: ask.maxTokens,
       reasoning: { effort: "low", exclude: true },
       provider: { sort: "price", allow_fallbacks: true },
@@ -237,9 +242,23 @@ async function askOpenRouter(ask: Ask, signal: AbortSignal): Promise<Answer> {
   };
 }
 
-function audience(scope: { label: string; exam: boolean; key: string }) {
+const EXAM_NAMES: Record<string, string> = {
+  jamb: "JAMB UTME",
+  waec: "WAEC (WASSCE)",
+  neco: "NECO",
+  post_utme: "Post-UTME screening",
+  other: "GCE or a similar exam",
+};
+
+function examList(exams?: string[]) {
+  const names = (exams ?? []).map((e) => EXAM_NAMES[e] ?? e.toUpperCase()).filter(Boolean);
+  if (!names.length) return "JAMB, WAEC or NECO";
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+function audience(scope: { label: string; exam: boolean; key: string; exams?: string[] }) {
   if (scope.key.startsWith("examgoal:")) return `Nigerian students preparing for the ${scope.label} exam`;
-  if (scope.exam) return `Nigerian students preparing for JAMB, WAEC or NECO in ${scope.label}`;
+  if (scope.exam) return `Nigerian secondary school leavers preparing for ${examList(scope.exams)} in ${scope.label}, following that exam's syllabus`;
   return `Nigerian university and polytechnic students in the ${scope.label} department`;
 }
 
@@ -252,19 +271,32 @@ const KIND_BRIEF: Record<Kind, string> = {
 const cleanLine = (v: unknown, max: number) =>
   typeof v === "string" ? v.replace(/\s+/g, " ").replace(/^["'\s]+|["'\s]+$/g, "").slice(0, max).trim() : "";
 
-function parseCard(text: string) {
+function parseJson(text: string): Record<string, unknown> | null {
   const match = text.replace(/<think>[\s\S]*?<\/think>/gi, "").match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
-    const raw = JSON.parse(match[0]) as Record<string, unknown>;
-    const title = cleanLine(raw.title, 140);
-    const summary = cleanLine(raw.summary, 400);
-    const answer = cleanLine(raw.answer, 600);
-    if (title.length < 3 || !summary) return null;
-    return { title, summary, answer: answer || null };
+    return JSON.parse(match[0]) as Record<string, unknown>;
   } catch {
     return null;
   }
+}
+
+function cardFrom(raw: unknown) {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const title = cleanLine(r.title, 140);
+  const summary = cleanLine(r.summary, 400);
+  const answer = cleanLine(r.answer, 600);
+  if (title.length < 3 || !summary) return null;
+  return { title, summary, answer: answer || null };
+}
+
+/** The day's three cards from one reply: { tip, topic, question }. */
+function parseCards(text: string) {
+  const raw = parseJson(text);
+  if (!raw) return null;
+  const cards = KINDS.map((kind) => ({ kind, card: cardFrom(raw[kind]) })).filter((c) => c.card);
+  return cards.length ? (cards as { kind: Kind; card: NonNullable<ReturnType<typeof cardFrom>> }[]) : null;
 }
 
 async function quietNow(admin: Admin) {
@@ -278,11 +310,11 @@ async function quietNow(admin: Admin) {
   return from < to ? hour >= from && hour < to : hour >= from || hour < to;
 }
 
-async function generate(admin: Admin, opts: { force: boolean; notify: boolean }) {
+async function generate(admin: Admin, opts: { force: boolean; notify: boolean; dry: boolean; only: string[] }) {
   const started = Date.now();
   const { data, error } = await admin.rpc("study_feed_scopes");
   if (error) throw error;
-  const all = (data ?? []) as Scope[];
+  const all = ((data ?? []) as Scope[]).filter((s) => !opts.only.length || opts.only.includes(s.scope_key));
   const bySize = (a: Scope, b: Scope) => b.users.length - a.users.length;
   const dept = all.filter((s) => !s.exam).sort(bySize);
   const exam = all.filter((s) => s.exam).sort(bySize);
@@ -293,8 +325,7 @@ async function generate(admin: Admin, opts: { force: boolean; notify: boolean })
     if (i < exam.length && scopes.length < MAX_SCOPES) scopes.push(exam[i]);
   }
   const quiet = opts.notify ? false : await quietNow(admin).catch(() => false);
-  const notified = new Set<string>();
-  const results: { scope: string; title?: string; kind?: Kind; notified?: number; skipped?: string; error?: string }[] = [];
+  const results: { scope: string; cards?: number; skipped?: string; error?: string }[] = [];
 
   for (const scope of scopes) {
     if (Date.now() - started > RUN_BUDGET_MS) {
@@ -304,72 +335,72 @@ async function generate(admin: Admin, opts: { force: boolean; notify: boolean })
     try {
       const { data: recent } = await admin
         .from("study_feed_items")
-        .select("title, kind, created_at")
+        .select("title, created_at")
         .eq("scope_key", scope.scope_key)
         .order("created_at", { ascending: false })
-        .limit(30);
-      const last = (recent ?? [])[0] as { kind: Kind; created_at: string } | undefined;
-      if (!opts.force && last && Date.now() - new Date(last.created_at).getTime() < 50 * 60_000) {
-        results.push({ scope: scope.scope_key, skipped: "recent" });
+        .limit(45);
+      const last = (recent ?? [])[0] as { created_at: string } | undefined;
+      if (!opts.force && last && Date.now() - new Date(last.created_at).getTime() < DAY_GUARD_MS) {
+        results.push({ scope: scope.scope_key, skipped: "today" });
         continue;
       }
-      const kind = KINDS[last ? (KINDS.indexOf(last.kind) + 1) % KINDS.length : Math.floor(Math.random() * KINDS.length)];
       const avoid = (recent ?? []).map((r) => `- ${r.title}`).join("\n");
       const out = await askModel(
         {
           system: "You write short study cards for CampusOS, a study app for Nigerian students. Be accurate; never invent facts or statistics. Reply with one JSON object only.",
           prompt: [
-            `Audience: ${audience({ label: scope.label, exam: scope.exam, key: scope.scope_key })}.`,
-            `Write ${KIND_BRIEF[kind]}.`,
-            avoid ? `Pick something different from these recent cards:\n${avoid}` : "",
-            `JSON keys: "title" (catchy, at most 70 characters${kind === "question" ? ", the question itself" : ""}), "summary" (1 or 2 plain sentences, at most 200 characters${kind === "question" ? ", context or a hint, not the answer" : ""}), "answer" (${kind === "question" ? "the correct answer in 1 to 3 sentences" : "null"}). No markdown.`,
+            `Audience: ${audience({ label: scope.label, exam: scope.exam, key: scope.scope_key, exams: scope.exams })}.`,
+            `Write today's three cards: "tip" is ${KIND_BRIEF.tip}; "topic" is ${KIND_BRIEF.topic}; "question" is ${KIND_BRIEF.question}. Cover three different parts of the syllabus.`,
+            avoid ? `Pick things different from these recent cards:\n${avoid}` : "",
+            `JSON shape: {"tip": CARD, "topic": CARD, "question": CARD}. Each CARD has "title" (catchy, at most 70 characters; for the question, the question itself), "summary" (1 or 2 plain sentences, at most 200 characters; for the question, context or a hint, not the answer) and "answer" (for the question, the correct answer in 1 to 3 sentences; otherwise null). No markdown.`,
           ]
             .filter(Boolean)
             .join("\n"),
-          maxTokens: 700,
+          maxTokens: 1400,
           json: true,
         },
         Math.max(5_000, Math.min(45_000, RUN_BUDGET_MS - (Date.now() - started))),
       );
-      const card = parseCard(out.text);
-      if (!card) {
+      const cards = parseCards(out.text);
+      if (!cards) {
         results.push({ scope: scope.scope_key, error: "bad_json" });
         continue;
       }
-      const { data: item, error: insErr } = await admin
-        .from("study_feed_items")
-        .insert({
+      // Topic first, Q&A last, so the question is the newest card of the day.
+      const order: Kind[] = ["topic", "tip", "question"];
+      cards.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+      const base = Date.now();
+      const { error: insErr } = await admin.from("study_feed_items").insert(
+        cards.map((c, i) => ({
           scope_key: scope.scope_key,
           scope_label: scope.label,
-          kind,
-          title: card.title,
-          summary: card.summary,
-          answer: kind === "question" ? card.answer : null,
+          kind: c.kind,
+          title: c.card.title,
+          summary: c.card.summary,
+          answer: c.kind === "question" ? c.card.answer : null,
           model: out.model,
-        })
-        .select("id")
-        .single();
-      if (insErr || !item) throw insErr ?? new Error("insert_failed");
-
-      let sent = 0;
-      if (!quiet) {
-        // Exam candidates can be in several subject scopes: one push per student per run.
-        const users = scope.users.filter((u) => !notified.has(u));
-        if (users.length) {
-          const { data: n } = await admin.rpc("study_feed_notify", { p_item: item.id, p_users: users });
-          sent = Number(n ?? 0);
-          users.forEach((u) => notified.add(u));
-        }
-      }
-      results.push({ scope: scope.scope_key, kind, title: card.title, notified: sent });
+          created_at: new Date(base + i * 1000).toISOString(),
+        })),
+      );
+      if (insErr) throw insErr;
+      results.push({ scope: scope.scope_key, cards: cards.length });
     } catch (e) {
       const message = e instanceof Error ? e.message : String((e as { message?: string })?.message ?? e);
       console.error("feed_scope_failed", scope.scope_key, message);
       results.push({ scope: scope.scope_key, error: message });
     }
   }
-  console.log("study_feed_run", JSON.stringify({ scopes: scopes.length, quiet, ms: Date.now() - started }));
-  return { scopes: scopes.length, quiet, results };
+
+  let notified = 0;
+  if (!quiet && !opts.dry) {
+    const { data: n, error: pushErr } = await admin.rpc("study_feed_daily_push", {
+      p_since: new Date(started - DAY_GUARD_MS).toISOString(),
+    });
+    if (pushErr) console.error("study_feed_push_failed", pushErr.message);
+    notified = Number(n ?? 0);
+  }
+  console.log("study_feed_run", JSON.stringify({ scopes: scopes.length, quiet, notified, ms: Date.now() - started }));
+  return { scopes: scopes.length, quiet, notified, results };
 }
 
 const DETAIL_SHAPE: Record<Kind, string> = {
@@ -460,6 +491,121 @@ async function detail(req: Request, admin: Admin, id: string) {
   return json({ item: fresh ?? { ...item, detail_md: md } });
 }
 
+// Same list as EXAM_SUBJECTS in the student app.
+const CBT_SUBJECTS = [
+  "English Language", "Mathematics", "Physics", "Chemistry", "Biology", "Further Mathematics", "Economics",
+  "Government", "Literature in English", "Commerce", "Financial Accounting", "Geography", "Agricultural Science",
+  "Christian Religious Studies", "Islamic Studies", "Civic Education", "Computer Studies", "History",
+  "Yoruba", "Igbo", "Hausa",
+];
+const CBT_BANK_CAP = 400;
+const CBT_BATCH = 12;
+const CBT_TOPUP_EVERY_MS = 2 * 3600_000;
+
+type CbtDraft = { topic: string | null; prompt: string; options: string[]; correct_index: number; explanation: string | null };
+
+function parseCbt(text: string): CbtDraft[] {
+  const raw = parseJson(text);
+  const list = Array.isArray(raw?.questions) ? (raw!.questions as unknown[]) : [];
+  const out: CbtDraft[] = [];
+  for (const q of list) {
+    if (!q || typeof q !== "object") continue;
+    const r = q as Record<string, unknown>;
+    const prompt = cleanLine(r.prompt, 500);
+    const options = Array.isArray(r.options) ? r.options.map((o) => cleanLine(o, 150)) : [];
+    const idx = Number(r.answer_index);
+    if (prompt.length < 10 || options.length !== 4 || options.some((o) => !o)) continue;
+    if (new Set(options.map((o) => o.toLowerCase())).size !== 4) continue;
+    if (!Number.isInteger(idx) || idx < 0 || idx > 3) continue;
+    out.push({
+      topic: cleanLine(r.topic, 60) || null,
+      prompt,
+      options,
+      correct_index: idx,
+      explanation: cleanLine(r.explanation, 300) || null,
+    });
+  }
+  return out;
+}
+
+async function cbtTopup(req: Request, admin: Admin, subject: string, exam: string) {
+  const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    global: { headers: { Authorization: req.headers.get("Authorization") ?? "" } },
+    auth: { persistSession: false },
+  });
+  const {
+    data: { user },
+  } = await userClient.auth.getUser();
+  if (!user) return json({ error: "Sign in first." }, 401);
+  if (!CBT_SUBJECTS.includes(subject)) return json({ error: "Unknown subject" }, 400);
+  const examType = ["jamb", "waec", "neco"].includes(exam) ? exam : "general";
+
+  const { count: total } = await admin
+    .from("prep_cbt_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("subject", subject)
+    .eq("is_active", true);
+  if ((total ?? 0) >= CBT_BANK_CAP) return json({ added: 0, skipped: "full" });
+  const { count: lately } = await admin
+    .from("prep_cbt_questions")
+    .select("id", { count: "exact", head: true })
+    .eq("subject", subject)
+    .eq("source", "ai")
+    .gte("created_at", new Date(Date.now() - CBT_TOPUP_EVERY_MS).toISOString());
+  if ((lately ?? 0) > 0) return json({ added: 0, skipped: "recent" });
+
+  const { data: recent } = await admin
+    .from("prep_cbt_questions")
+    .select("prompt")
+    .eq("subject", subject)
+    .order("created_at", { ascending: false })
+    .limit(60);
+  const avoid = ((recent ?? []) as { prompt: string }[]).map((r) => `- ${r.prompt.slice(0, 90)}`).join("\n");
+
+  let out: Answer;
+  try {
+    out = await askModel(
+      {
+        system:
+          "You write multiple-choice CBT practice questions for Nigerian secondary school leavers. Every question must have exactly one correct option; double-check each answer and any calculation before you reply. Stay inside the official syllabus. Reply with one JSON object only.",
+        prompt: [
+          `Subject: ${subject}. Exam: ${examList(examType === "general" ? [] : [examType])}.`,
+          `Write ${CBT_BATCH} new questions across different topics of the syllabus, mixing easy, medium and hard.`,
+          avoid ? `Do not repeat or rephrase these existing questions:\n${avoid}` : "",
+          `JSON shape: {"questions": [{"topic": "short topic", "prompt": "the question", "options": ["A", "B", "C", "D"], "answer_index": 0-3, "explanation": "one sentence on why"}]}. Plain text, no markdown, no "all of the above".`,
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        maxTokens: 3200,
+        json: true,
+        temperature: 0.4,
+      },
+      55_000,
+    );
+  } catch {
+    return json({ added: 0, skipped: "ai_unavailable" });
+  }
+
+  const drafts = parseCbt(out.text);
+  if (!drafts.length) return json({ added: 0, skipped: "bad_json" });
+  const { data: rows, error } = await admin
+    .from("prep_cbt_questions")
+    .upsert(
+      drafts.map((d) => ({ ...d, exam_type: examType, subject, source: "ai" })),
+      { onConflict: "exam_type,subject,prompt", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (error) return json({ error: error.message }, 500);
+  await admin.from("ai_usage_events").insert({
+    user_id: user.id,
+    feature: "cbt_bank",
+    model: out.model,
+    prompt_tokens: out.promptTokens,
+    completion_tokens: out.completionTokens,
+  });
+  return json({ added: (rows ?? []).length });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
@@ -473,13 +619,18 @@ Deno.serve(async (req) => {
     wait?: boolean;
     force?: boolean;
     notify?: boolean;
+    dry?: boolean;
+    only?: unknown;
+    subject?: string;
+    exam?: string;
   };
   await loadStoredKeys(admin).catch(() => undefined);
 
   if (body.action === "generate") {
     const { data: secretRow } = await admin.from("internal_secrets").select("value").eq("key", "study_feed_token").maybeSingle();
     if (!secretRow?.value || req.headers.get("x-feed-token") !== secretRow.value) return json({ error: "Forbidden" }, 403);
-    const run = generate(admin, { force: body.force === true, notify: body.notify === true });
+    const only = Array.isArray(body.only) ? body.only.map(String) : [];
+    const run = generate(admin, { force: body.force === true, notify: body.notify === true, dry: body.dry === true, only });
     if (body.wait) {
       try {
         return json(await run);
@@ -497,6 +648,14 @@ Deno.serve(async (req) => {
     if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: "Bad request" }, 400);
     try {
       return await detail(req, admin, id);
+    } catch (e) {
+      return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 500);
+    }
+  }
+
+  if (body.action === "cbt_topup") {
+    try {
+      return await cbtTopup(req, admin, String(body.subject ?? "").trim(), String(body.exam ?? "").trim().toLowerCase());
     } catch (e) {
       return json({ error: e instanceof Error ? e.message : "Something went wrong" }, 500);
     }

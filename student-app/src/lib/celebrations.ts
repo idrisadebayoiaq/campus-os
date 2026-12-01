@@ -1,5 +1,7 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Ionicons } from "@expo/vector-icons";
 import { rpc } from "@/src/lib/community";
+import { supabase } from "@/src/lib/supabase";
 
 export type CelebrationKind =
   | "matriculation"
@@ -9,8 +11,10 @@ export type CelebrationKind =
   | "custom"
   | "exam_day"
   | "results_day"
-  | "admission";
-export type CelebrationTheme = "confetti" | "fireworks" | "gown" | "stars";
+  | "admission"
+  | "festival";
+/** crescent / christmas / easter belong to the automatic festival greetings. */
+export type CelebrationTheme = "confetti" | "fireworks" | "gown" | "stars" | "crescent" | "christmas" | "easter";
 
 export const KINDS: { value: CelebrationKind; label: string; emoji: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: "matriculation", label: "Matriculation", emoji: "\u{1F31F}", icon: "ribbon-outline" },
@@ -47,6 +51,9 @@ export type TodayCelebration = {
   first_name: string;
   avatar_url: string | null;
   years: number;
+  /** Set for automatic festival greetings ("Eid Mubarak, Aisha!"). */
+  headline?: string | null;
+  emoji?: string | null;
 };
 
 export type MyCelebration = {
@@ -62,7 +69,18 @@ export type MyCelebration = {
   days_until: number;
 };
 
-export const fetchTodayCelebrations = () => rpc<TodayCelebration[]>("todays_celebrations");
+/**
+ * Today's popups. Festival greetings (New Year, Eid, Christmas...) are created for the signed-in
+ * student by the server, so ask it to make sure today's exist first; failing there never blocks the rest.
+ */
+export async function fetchTodayCelebrations() {
+  try {
+    await rpc("my_festivals_today");
+  } catch {
+    // Older server or offline: the normal list still loads below.
+  }
+  return rpc<TodayCelebration[]>("todays_celebrations");
+}
 export const markCelebrationSeen = (id: string) => rpc("mark_celebration_seen", { p_id: id });
 export const fetchMyCelebrations = () => rpc<MyCelebration[]>("my_celebrations");
 
@@ -110,3 +128,44 @@ export function daysLabel(days: number) {
   if (days > 1) return `In ${days} days`;
   return `${-days} days ago`;
 }
+
+// ------------------------------------------------------------------ sounds and preferences
+
+/** Trimmed clips (about 8 s and 6 s, fading out). Metro bundles only what is required here. */
+/* eslint-disable @typescript-eslint/no-require-imports */
+export const BIRTHDAY_SOUND = require("../../assets/sounds/birthday-short.mp3");
+export const CELEBRATION_SOUND = require("../../assets/sounds/celebration-short.mp3");
+/* eslint-enable @typescript-eslint/no-require-imports */
+
+/** Birthdays have their own tune; every other celebration shares one. */
+export const soundFor = (kind: string) => (kind === "birthday" ? BIRTHDAY_SOUND : CELEBRATION_SOUND);
+
+const SOUND_KEY = "celebrations:sound";
+
+export async function getCelebrationSounds() {
+  try {
+    return (await AsyncStorage.getItem(SOUND_KEY)) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export async function setCelebrationSounds(on: boolean) {
+  try {
+    await AsyncStorage.setItem(SOUND_KEY, on ? "on" : "off");
+  } catch {
+    // best effort
+  }
+}
+
+/** Festival greetings switch (server side, so the daily push honours it too). Defaults to on. */
+export async function getFestivalGreetings(userId: string) {
+  const { data } = await supabase
+    .from("notification_preferences")
+    .select("festival_greetings")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return (data as { festival_greetings?: boolean | null } | null)?.festival_greetings !== false;
+}
+
+export const setFestivalGreetings = (on: boolean) => rpc("set_festival_greetings", { p_on: on });

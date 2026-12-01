@@ -310,7 +310,11 @@ export async function loadChatFaces(
   );
 
   for (const conv of convs) {
-    const others = rows.filter((r) => r.conversation_id === conv.id && r.user_id !== userId);
+    // Business team members see the customer; everyone else sees the business.
+    const bizSide = Boolean(conv.businessId) && rows.some((r) => r.conversation_id === conv.id && r.user_id === userId && r.role === "owner_business");
+    const others = rows.filter(
+      (r) => r.conversation_id === conv.id && r.user_id !== userId && (!bizSide || r.role !== "owner_business"),
+    );
     const first = others[0];
     const personRow = first ? byId.get(first.user_id) : undefined;
     const person: ChatPerson | null = first
@@ -321,7 +325,12 @@ export async function loadChatFaces(
           role: first.role || "member",
         }
       : null;
-    const biz = conv.businessId ? bizById.get(conv.businessId) : undefined;
+    const biz = conv.businessId && !bizSide ? bizById.get(conv.businessId) : undefined;
+    const bizLogo = biz?.logo_url
+      ? /^https?:\/\//i.test(biz.logo_url)
+        ? biz.logo_url
+        : supabase.storage.from("business-media").getPublicUrl(biz.logo_url).data.publicUrl
+      : null;
     const everyone = rows
       .filter((r) => r.conversation_id === conv.id)
       .map((r) => {
@@ -333,10 +342,11 @@ export async function loadChatFaces(
           role: r.role || "member",
         };
       });
-    const oneToOne = conv.kind !== "group" && others.length <= 1;
+    // A business chat is one-to-one from the customer's side however many team members are in it.
+    const oneToOne = conv.kind !== "group" && (others.length <= 1 || Boolean(biz));
     out.set(conv.id, {
       name: oneToOne ? biz?.display_name || person?.name || null : null,
-      avatarUrl: oneToOne ? biz?.logo_url || person?.avatarUrl || null : (groupPhoto.get(conv.id) ?? null),
+      avatarUrl: oneToOne ? bizLogo || person?.avatarUrl || null : (groupPhoto.get(conv.id) ?? null),
       person: oneToOne ? person : null,
       members: oneToOne ? [] : everyone,
     });

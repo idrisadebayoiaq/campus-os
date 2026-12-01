@@ -85,7 +85,7 @@ const CHANNELS = [
   { id: "campusos_rooms_s2", name: "Rooms and classes", description: "Class chats and community rooms", sound: SOUND.message },
   { id: "campusos_money_s2", name: "Money and orders", description: "Payments, orders and receipts", sound: SOUND.money },
   { id: "campusos_school_s2", name: "School", description: "Classes, assignments, exams and announcements", sound: SOUND.other },
-  { id: "campusos_study_s1", name: "Study tips", description: "Hourly tips, topics and questions for your course", sound: SOUND.other },
+  { id: "campusos_study_s1", name: "Study tips", description: "A daily tip, topic and question for your course or exam subjects", sound: SOUND.other },
   { id: "campusos_call_s3", name: "Calls", description: "Incoming voice and video calls", sound: SOUND.call },
   { id: "campusos_sos_s1", name: "SOS alerts", description: "Emergency alerts from people who trust you", sound: SOUND.call },
 ] as const;

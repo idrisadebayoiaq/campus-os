@@ -130,13 +130,25 @@ export default function CbtScreen() {
     return [...mine, ...rest];
   }, [goals.subjects]);
 
+  const [bankCounts, setBankCounts] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!isExamPrep) return;
+    supabase
+      .rpc("cbt_bank_counts", { p_exam: examFilter === "all" ? null : examFilter })
+      .then(({ data }) => {
+        const next: Record<string, number> = {};
+        for (const r of (data as { subject: string; total: number }[] | null) ?? []) next[r.subject] = Number(r.total);
+        setBankCounts(next);
+      });
+  }, [isExamPrep, examFilter]);
+
   const subjectOptions = useMemo(() => {
     if (isExamPrep) {
       return [
-        { value: "all", label: "All subjects (mixed)" },
+        { value: "all", label: goals.subjects.length ? "My subjects (mixed)" : "All subjects (mixed)" },
         ...orderedSubjects.map((s) => ({
           value: s,
-          label: goals.subjects.includes(s) ? `${s} ★` : s,
+          label: `${s}${goals.subjects.includes(s) ? " ★" : ""}${bankCounts[s] ? ` · ${bankCounts[s]}` : ""}`,
         })),
       ];
     }
@@ -147,7 +159,7 @@ export default function CbtScreen() {
       { value: "all", label: "All my questions" },
       ...mine.map((c) => ({ value: c, label: c })),
     ];
-  }, [isExamPrep, orderedSubjects, goals.subjects, myQuestions.items]);
+  }, [isExamPrep, orderedSubjects, goals.subjects, myQuestions.items, bankCounts]);
 
   // Stats
   const scored = useMemo(
@@ -183,58 +195,71 @@ export default function CbtScreen() {
       const limit = Number(questionCount) || 10;
       const mins = Number(minutesLimit) || 10;
 
-      // Combine curated bank (for prep or anyone practicing standard subjects) + user's own saved questions
+      const shuffle = <T,>(arr: T[]) => {
+        for (let i = arr.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [arr[i], arr[j]] = [arr[j], arr[i]];
+        }
+        return arr;
+      };
+
+      const mineMatching: PracticeQuestion[] = shuffle(
+        myQuestions.items
+          .filter((q) => {
+            if (subjectFilter === "all") return true;
+            return (q.course_code ?? "").trim().toLowerCase() === subjectFilter.toLowerCase();
+          })
+          .map((q) => ({
+            id: q.id,
+            subject: q.course_code || "Custom",
+            topic: q.topic ?? undefined,
+            prompt: q.prompt,
+            options: Array.isArray(q.options) ? q.options.map(String) : [],
+            correct_index: Number(q.correct_index) || 0,
+            explanation: q.explanation ?? undefined,
+          })),
+      );
+
+      // The bank never repeats a question until that subject's pool runs out, and every question it
+      // returns is marked seen, so ask only for what the test will use. Own questions fill up to half.
+      const mineQuota = isExamPrep ? Math.min(mineMatching.length, Math.ceil(limit / 2)) : limit;
       let bank: PracticeQuestion[] = [];
       if (isExamPrep) {
-        const { data, error } = await supabase.rpc("list_prep_cbt_questions", {
-          p_subject: subjectFilter === "all" ? null : subjectFilter,
-          p_exam: examFilter === "all" ? null : examFilter,
-          p_limit: limit,
+        const subject = subjectFilter === "all" ? null : subjectFilter;
+        const exam = examFilter === "all" ? null : examFilter;
+        const { data, error } = await supabase.rpc("cbt_next_questions", {
+          p_subject: subject,
+          p_exam: exam,
+          p_count: Math.max(1, limit - mineQuota),
         });
         if (!error && Array.isArray(data)) {
-          bank = (data as PracticeQuestion[]).map((q) => ({
+          const rows = data as (PracticeQuestion & { unseen_left?: number | null })[];
+          bank = rows.map((q) => ({
             ...q,
             options: Array.isArray(q.options) ? q.options.map(String) : [],
           }));
+          // Running low on new questions for this subject: ask for more in the background.
+          if (subject && Number(rows[0]?.unseen_left ?? 0) < limit) {
+            void supabase.functions.invoke("study-feed", { body: { action: "cbt_topup", subject, exam } });
+          }
         }
       }
 
-      const mineMatching: PracticeQuestion[] = myQuestions.items
-        .filter((q) => {
-          if (subjectFilter === "all") return true;
-          return (q.course_code ?? "").trim().toLowerCase() === subjectFilter.toLowerCase();
-        })
-        .map((q) => ({
-          id: q.id,
-          subject: q.course_code || "Custom",
-          topic: q.topic ?? undefined,
-          prompt: q.prompt,
-          options: Array.isArray(q.options) ? q.options.map(String) : [],
-          correct_index: Number(q.correct_index) || 0,
-          explanation: q.explanation ?? undefined,
-        }));
-
       const seen = new Set<string>();
       const combined: PracticeQuestion[] = [];
-      for (const q of [...mineMatching, ...bank]) {
+      for (const q of [...mineMatching.slice(0, mineQuota), ...bank, ...mineMatching.slice(mineQuota)]) {
         const key = q.prompt.trim().toLowerCase();
         if (seen.has(key) || q.options.length < 2) continue;
         seen.add(key);
         combined.push(q);
       }
-
-      // Shuffle and slice
-      for (let i = combined.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [combined[i], combined[j]] = [combined[j], combined[i]];
-      }
-      const picked = combined.slice(0, limit);
+      const picked = shuffle(combined.slice(0, limit));
 
       if (picked.length === 0) {
         if (isExamPrep && subjectFilter !== "all") {
           notify(
             "No questions for this subject yet",
-            `We don't have starter questions for ${subjectFilter} yet. Practice all subjects or add your own questions.`,
+            `We're adding ${subjectFilter} questions now. Try again in a minute, practise all subjects, or add your own.`,
             [
               { text: "Cancel", style: "cancel" },
               {
@@ -545,7 +570,12 @@ export default function CbtScreen() {
 
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Button title="Back to CBT" variant="secondary" onPress={() => setMode("home")} style={{ flex: 1 }} />
-          <Button title="Practice again" onPress={() => { setMode("home"); setSetupOpen(true); }} style={{ flex: 1 }} />
+          <Button
+            title={isExamPrep ? "New questions" : "Practice again"}
+            loading={starting}
+            onPress={() => void startQuiz()}
+            style={{ flex: 1 }}
+          />
         </View>
 
         {reviewItems.length === 0 ? (

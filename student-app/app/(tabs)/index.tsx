@@ -14,6 +14,7 @@ import {
   Screen,
   TAB_BAR_CLEARANCE,
 } from "@/src/components/ui";
+import { CalendarCard } from "@/src/components/calendar-card";
 import { ExamHome } from "@/src/components/exam-home";
 import { HomeExtras } from "@/src/components/home-extras";
 import { StudyFeedCard } from "@/src/components/study-feed-card";
@@ -25,7 +26,6 @@ import {
   DAYS,
   STUDY_TOOLS,
   calcCgpa,
-  formatDate,
   getNextClass,
   type TimetableRow,
 } from "@/src/lib/study";
@@ -33,13 +33,6 @@ import { getCached, scopedKey } from "@/src/lib/offline";
 import { supabase } from "@/src/lib/supabase";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
-
-type CalendarEvent = {
-  id: string;
-  title: string;
-  starts_at: string;
-  ends_at?: string | null;
-};
 
 type QuickAction = {
   key: string;
@@ -85,16 +78,6 @@ function dayLabel(dayOffset: number, dayOfWeek: number) {
   return DAYS[dayOfWeek] ?? "";
 }
 
-function pickNextCalendarEvent(events: CalendarEvent[], now = new Date()) {
-  const upcoming = events
-    .filter((e) => {
-      const t = new Date(e.starts_at).getTime();
-      return !Number.isNaN(t) && t >= now.getTime() - 12 * 60 * 60 * 1000;
-    })
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  return upcoming[0] ?? events[0] ?? null;
-}
-
 export default function HomeScreen() {
   const { isExamPrep } = useStudentKind();
   return isExamPrep ? <ExamHome /> : <StudentHome />;
@@ -108,7 +91,7 @@ function StudentHome() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [timetable, setTimetable] = useState<TimetableRow[]>([]);
-  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
+  const [calendarTick, setCalendarTick] = useState(0);
   const [cgpa, setCgpa] = useState<number | null>(null);
   const [credits, setCredits] = useState(0);
   const [courseCount, setCourseCount] = useState(0);
@@ -155,7 +138,7 @@ function StudentHome() {
 
   const load = useCallback(async () => {
     if (!user) return;
-    const [{ data: profile }, ttRes, gradesRes, coursesRes, tasksRes, calRes] = await Promise.all([
+    const [{ data: profile }, ttRes, gradesRes, coursesRes, tasksRes] = await Promise.all([
       supabase
         .from("profiles")
         .select("preferred_name, first_name, full_name, avatar_url")
@@ -169,11 +152,6 @@ function StudentHome() {
         .select("id", { count: "exact", head: true })
         .eq("user_id", user.id)
         .eq("is_done", false),
-      supabase
-        .from("academic_calendar_events")
-        .select("id, title, starts_at, ends_at")
-        .eq("user_id", user.id)
-        .order("starts_at", { ascending: true }),
     ]);
 
     setName(
@@ -191,13 +169,6 @@ function StudentHome() {
       if (cached.length) rows = cached;
     }
     setTimetable(rows);
-
-    let events = (calRes.data as CalendarEvent[]) || [];
-    if (calRes.error || !events.length) {
-      const cached = await getCached<CalendarEvent[]>(scopedKey("study:calendar", user.id), []);
-      if (cached.length) events = cached;
-    }
-    setCalendarEvents(events);
 
     const gradeRows = gradesRes.data || [];
     if (!gradesRes.error && gradeRows.length) {
@@ -223,8 +194,6 @@ function StudentHome() {
   }, [load]);
 
   const next = useMemo(() => getNextClass(timetable), [timetable]);
-  const nextEvent = useMemo(() => pickNextCalendarEvent(calendarEvents), [calendarEvents]);
-
   return (
     <Screen padded={false} tabClearance>
       <ScrollView
@@ -235,6 +204,7 @@ function StudentHome() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
+              setCalendarTick((t) => t + 1);
               void load();
             }}
             tintColor={colors.fg}
@@ -286,38 +256,7 @@ function StudentHome() {
           </View>
         </View>
 
-        <Pressable
-          onPress={() => router.push("/study/calendar")}
-          style={[styles.heroCard, { backgroundColor: colors.accent }]}
-        >
-          <View style={styles.heroTop}>
-            <View style={[styles.heroBadge, { backgroundColor: "rgba(60,49,91,0.14)" }]}>
-              <Ionicons name="calendar" size={14} color={colors.onAccent} />
-              <AppText size={11} weight="700" style={{ color: colors.onAccent }}>
-                CALENDAR
-              </AppText>
-            </View>
-            <View style={styles.heroRight}>
-              {assignmentCount > 0 ? (
-                <View style={[styles.heroBadge, { backgroundColor: "rgba(60,49,91,0.14)" }]}>
-                  <AppText size={11} weight="700" style={{ color: colors.onAccent }}>
-                    {assignmentCount} due
-                  </AppText>
-                </View>
-              ) : null}
-              <Ionicons name="chevron-forward" size={18} color={colors.onAccent} />
-            </View>
-          </View>
-
-          <AppText size={20} weight="700" style={{ color: colors.onAccent }} numberOfLines={2}>
-            {nextEvent ? nextEvent.title : "Academic calendar"}
-          </AppText>
-          <AppText size={13} style={{ color: colors.onAccent, opacity: 0.85 }} numberOfLines={1}>
-            {nextEvent
-              ? `${formatDate(nextEvent.starts_at)}${nextEvent.ends_at ? ` – ${formatDate(nextEvent.ends_at)}` : ""}`
-              : "Tap to add dates"}
-          </AppText>
-        </Pressable>
+        <CalendarCard assignmentCount={assignmentCount} refreshKey={calendarTick} />
 
         <View style={styles.glanceRow}>
           <Pressable
@@ -483,27 +422,6 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
-  },
-  heroCard: {
-    marginHorizontal: 20,
-    borderRadius: radii.lg,
-    padding: 16,
-    gap: 6,
-  },
-  heroTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 2,
-  },
-  heroRight: { flexDirection: "row", alignItems: "center", gap: 6 },
-  heroBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
   },
   glanceRow: {
     marginHorizontal: 20,

@@ -365,11 +365,13 @@ export default function ChatThreadScreen() {
       ]);
       const face = faces.get(id);
       setTitle(
-        conversationTitle({
-          kind: conv.kind,
-          subject: conv.subject,
-          peerName: face?.name,
-        }),
+        conv.business_id && face?.name
+          ? face.name
+          : conversationTitle({
+              kind: conv.kind,
+              subject: conv.subject,
+              peerName: face?.name,
+            }),
       );
       setPeerAvatar(face?.avatarUrl ?? null);
       setSubtitle(

@@ -16,7 +16,15 @@ import {
 } from "react-native";
 import { ActionTiles, Card, Divider, Hero, InfoScreen, MediaStrip, Row, type Tile } from "@/src/components/info-parts";
 import { GroupPrivacyFields, type PrivacyValue } from "@/src/components/group-privacy";
-import { ChipRow, CollapsibleText } from "@/src/components/profile-parts";
+import {
+  BusinessAbout,
+  BusinessChatContextCard,
+  BusinessTrustChips,
+  businessNote,
+  businessSubtitle,
+  type ChatContext,
+} from "@/src/components/business-chat-info";
+import { CollapsibleText } from "@/src/components/profile-parts";
 import { RoleBadges, useRoleBadges } from "@/src/components/role-badges";
 import { ClassInfo, RoomInfo } from "@/src/components/space-info";
 import { AppText, Avatar, Button } from "@/src/components/ui";
@@ -43,7 +51,7 @@ import {
   type GroupMember,
   type SpaceInfo,
 } from "@/src/lib/group";
-import { businessTypeLabel } from "@/src/lib/market-discovery";
+import { formatNaira } from "@/src/lib/campus";
 import { conversationTitle, kindLabel, loadChatFaces } from "@/src/lib/messaging";
 import { loadBusinessProfile, normalizeUrl, type BusinessPublicProfile } from "@/src/lib/profiles";
 import { supabase } from "@/src/lib/supabase";
@@ -52,6 +60,61 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 const FEW = 8;
 
 type Edit = { field: "name" | "description"; value: string } | null;
+
+type ConvLinks = { listing_enquiry_id?: string | null; food_order_id?: string | null } | null;
+
+/** What a business chat is about: the listing/unit enquired on, or the food order. */
+async function loadChatContext(conv: ConvLinks, businessSide: boolean): Promise<ChatContext | null> {
+  if (conv?.listing_enquiry_id) {
+    const { data: enq } = await supabase
+      .from("listing_enquiries")
+      .select("marketplace_listing_id, unit_id, subject")
+      .eq("id", conv.listing_enquiry_id)
+      .maybeSingle();
+    if (enq?.marketplace_listing_id) {
+      const { data: m } = await supabase.from("marketplace_listings").select("title, price").eq("id", enq.marketplace_listing_id).maybeSingle();
+      if (m) {
+        return {
+          icon: "pricetag-outline",
+          title: m.title as string,
+          subtitle: m.price != null ? formatNaira(Number(m.price)) : "Listing enquiry",
+          href: businessSide ? undefined : `/explore/marketplace/${enq.marketplace_listing_id}`,
+        };
+      }
+    } else if (enq?.unit_id) {
+      const { data: u } = await supabase.from("property_units").select("title, rent_base").eq("id", enq.unit_id).maybeSingle();
+      if (u) {
+        return {
+          icon: "home-outline",
+          title: u.title as string,
+          subtitle: u.rent_base != null ? formatNaira(Number(u.rent_base)) : "Housing enquiry",
+          href: businessSide ? undefined : `/housing/${enq.unit_id}`,
+        };
+      }
+    }
+    return { icon: "chatbubble-outline", title: (enq?.subject as string | null) || "Enquiry" };
+  }
+  if (conv?.food_order_id) {
+    const { data: o } = await supabase
+      .from("food_orders")
+      .select("id, status, total, receipt_no, fulfilment")
+      .eq("id", conv.food_order_id)
+      .maybeSingle();
+    if (o) {
+      const status = String(o.status ?? "").replace(/_/g, " ");
+      return {
+        icon: "receipt-outline",
+        title: `Order${o.receipt_no ? ` · ${o.receipt_no}` : ""}`,
+        subtitle: [status ? status.charAt(0).toUpperCase() + status.slice(1) : null, o.total != null ? formatNaira(Number(o.total)) : null]
+          .filter(Boolean)
+          .join(" · "),
+        href: businessSide ? undefined : `/receipt?kind=food&id=${o.id}`,
+      };
+    }
+    return { icon: "receipt-outline", title: "Order chat" };
+  }
+  return null;
+}
 
 export default function ChatInfoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -69,6 +132,8 @@ export default function ChatInfoScreen() {
   } | null>(null);
   const [profile, setProfile] = useState<Person | null>(null);
   const [bizInfo, setBizInfo] = useState<BusinessPublicProfile | null>(null);
+  const [bizLoading, setBizLoading] = useState(false);
+  const [chatContext, setChatContext] = useState<ChatContext | null>(null);
   const [common, setCommon] = useState<CommonGroup[]>([]);
   const [parent, setParent] = useState<{ label: string; href: string } | null>(null);
   const [space, setSpace] = useState<SpaceInfo | null>(null);
@@ -86,46 +151,67 @@ export default function ChatInfoScreen() {
     }
     if (!user) return;
     try {
-      const data = await loadChatInfo(id);
+      const oneToOneKinds = ["direct", "support", "listing", "order"];
+      const [data, convRes] = await Promise.all([
+        loadChatInfo(id),
+        supabase
+          .from("conversations")
+          .select("kind, business_id, listing_enquiry_id, food_order_id")
+          .eq("id", id)
+          .maybeSingle(),
+      ]);
       if (!data) {
         setLoaded(true);
         return;
       }
       setInfo(data);
-      setLoaded(true);
+      const conv = convRes.data;
 
+      // Shared media thumbnails never block the header.
       if (data.recent_media.length) {
-        const urls = await signedUrls(data.recent_media.map((m) => m.path));
-        setThumbs(data.recent_media.map((m) => urls[m.path]).filter(Boolean));
+        void signedUrls(data.recent_media.map((m) => m.path))
+          .then((urls) => setThumbs(data.recent_media.map((m) => urls[m.path]).filter(Boolean)))
+          .catch(() => undefined);
       } else {
         setThumbs([]);
       }
 
-      if (data.kind === "direct" || data.kind === "support") {
-        const { data: conv } = await supabase.from("conversations").select("kind, subject, business_id").eq("id", id).maybeSingle();
+      if (oneToOneKinds.includes(data.kind)) {
         const businessId = (conv?.business_id as string | null) ?? null;
-        const faces = await loadChatFaces(supabase, user.id, [
-          { id, kind: data.kind, businessId },
-        ]);
+        // Business team members see the student on the other side, like any person chat.
+        const businessSide = data.my_role === "owner_business";
+        const faces = await loadChatFaces(supabase, user.id, [{ id, kind: data.kind, businessId }]);
         const face = faces.get(id);
-        const other = data.members.find((m) => m.user_id !== user.id);
+        const other = data.members.find((m) => m.user_id !== user.id && (!businessSide || m.role !== "owner_business"));
         if (face && (other || businessId)) {
-          const business = Boolean(businessId);
+          const business = Boolean(businessId) && !businessSide;
           setPeer({
             id: other?.user_id ?? businessId ?? id,
-            name: face.name || other?.name || "Business",
+            name: face.name || other?.name || (business ? "Business" : "Student"),
             avatar: face.avatarUrl ?? other?.avatar_url ?? null,
             business,
-            businessId,
+            businessId: business ? businessId : null,
           });
           if (business && businessId) {
-            void loadBusinessProfile(businessId).then(setBizInfo).catch(() => undefined);
-          } else if (!business && data.kind === "direct" && other) {
+            setBizLoading(true);
+            void loadBusinessProfile(businessId)
+              .then(setBizInfo)
+              .catch(() => setBizInfo(null))
+              .finally(() => setBizLoading(false));
+          } else if (!business && other && data.kind !== "support") {
             void rpc<Person>("social_profile", { p_user: other.user_id }).then(setProfile).catch(() => undefined);
             void groupsInCommon(other.user_id).then(setCommon).catch(() => undefined);
           }
         }
-      } else if (data.kind === "class" || data.kind === "room") {
+        setLoaded(true);
+        void loadChatContext(conv, businessSide)
+          .then(setChatContext)
+          .catch(() => undefined);
+        return;
+      }
+      setLoaded(true);
+
+      if (data.kind === "class" || data.kind === "room") {
         const s = await loadSpaceInfo(id).catch(() => null);
         setSpace(s);
         if (s) setParent({ label: s.type === "class" ? "Open class" : "Open room", href: s.type === "class" ? `/study/class/${s.id}` : `/rooms/${s.id}` });
@@ -348,7 +434,7 @@ export default function ChatInfoScreen() {
     }
   }
   if (isGroup && iAmAdmin) tiles.push({ icon: "person-add-outline", label: "Add", onPress: () => router.push(`/inbox/add-members?id=${chatId}` as never) });
-  if (info.kind === "direct" && peer && !peer.business) tiles.push({ icon: "person-circle-outline", label: "Profile", onPress: () => router.push(`/people/${peer.id}` as never) });
+  if (["direct", "listing", "order"].includes(info.kind) && peer && !peer.business && peer.id !== chatId) tiles.push({ icon: "person-circle-outline", label: "Profile", onPress: () => router.push(`/people/${peer.id}` as never) });
   if (!isGroup && parent) tiles.push({ icon: "open-outline", label: parent.label.replace("Open ", ""), onPress: () => router.push(parent.href as never) });
 
   const members = info.members;
@@ -357,16 +443,15 @@ export default function ChatInfoScreen() {
   /* -------------------------------------------------------------- contact -- */
   if (!isShared) {
     const name = peer?.name || conversationTitle({ kind: info.kind, subject: info.name, peerName: undefined });
-    const bizType = bizInfo ? businessTypeLabel(bizInfo.business_type) : "Business";
-    const bizRating = bizInfo?.stats?.rating_avg != null ? `★ ${Number(bizInfo.stats.rating_avg).toFixed(1)} (${bizInfo.stats.review_count})` : null;
     const sub = peer?.business
-      ? [bizType, bizRating].filter(Boolean).join(" · ")
+      ? businessSubtitle(bizInfo)
       : profile?.handle
         ? `@${profile.handle}`
         : kindLabel(info.kind);
+    const heroUri = peer?.business ? publicMediaUrl("business-media", bizInfo?.logo_url) ?? peer.avatar : peer?.avatar;
 
     const note = peer?.business
-      ? [bizInfo?.campus?.name, bizInfo?.address_text].filter(Boolean).join(" · ") || undefined
+      ? businessNote(bizInfo)
       : profile?.school
         ? [profile.school, profile.department, profile.level ? `${profile.level}L` : null].filter(Boolean).join(" · ")
         : undefined;
@@ -375,40 +460,25 @@ export default function ChatInfoScreen() {
       <InfoScreen title={peer?.business ? "Business info" : "Contact info"}>
         <Hero
           label={name}
-          uri={peer?.avatar}
+          uri={heroUri}
           title={name}
           subtitle={sub}
           note={note}
-          onAvatarPress={() => peer?.avatar && setPhotoOpen(true)}
+          onAvatarPress={() => heroUri && setPhotoOpen(true)}
         >
-          <RoleBadges badges={badges} center fg={colors.fg} bg={colors.accentSoft} />
+          {peer?.business ? (
+            <BusinessTrustChips biz={bizInfo} />
+          ) : (
+            <RoleBadges badges={badges} center fg={colors.fg} bg={colors.accentSoft} />
+          )}
         </Hero>
         {tiles.length ? <ActionTiles items={tiles} /> : null}
 
         {peer?.business && peer.businessId ? (
-          <Card title="Business profile">
-            <View style={{ paddingHorizontal: 16, paddingBottom: 12, paddingTop: 4, gap: 10 }}>
-              {bizInfo?.bio ? <CollapsibleText text={bizInfo.bio} limit={120} /> : null}
-              {bizInfo?.discovery_tags?.length ? (
-                <ChipRow items={bizInfo.discovery_tags.map((t) => ({ label: t, tone: "accent" }))} />
-              ) : null}
-              <ChipRow
-                items={[
-                  ...(bizInfo ? [{ label: bizInfo.open_now && bizInfo.accepting_orders ? "Open now" : "Closed", tone: (bizInfo.open_now && bizInfo.accepting_orders ? "success" : "danger") as "success" | "danger" }] : []),
-                  ...(bizInfo?.verification?.cac_verified ? [{ label: "CAC verified", icon: "shield-checkmark" as const, tone: "accent" as const }] : []),
-                  ...(bizInfo?.verification?.endorsed ? [{ label: "School-approved", icon: "school-outline" as const, tone: "accent" as const }] : []),
-                ]}
-              />
-            </View>
-            <Divider />
-            <Row
-              icon="storefront-outline"
-              title="Open full business profile"
-              subtitle="Hours, menu or listings, delivery & reviews"
-              onPress={() => router.push(`/explore/business/${peer.businessId}` as never)}
-            />
-          </Card>
+          <BusinessAbout biz={bizInfo} loading={bizLoading} businessId={peer.businessId} />
         ) : null}
+
+        {chatContext && !isShared ? <BusinessChatContextCard context={chatContext} /> : null}
 
         {!peer?.business && profile && (profile.roles?.is_lecturer || profile.roles?.is_authority || profile.roles?.has_office) ? (
           <Card title="Campus roles">
@@ -510,6 +580,7 @@ export default function ChatInfoScreen() {
             />
           </Card>
         ) : null}
+        <PhotoModal uri={photoOpen ? (heroUri ?? null) : null} onClose={() => setPhotoOpen(false)} />
       </InfoScreen>
     );
   }

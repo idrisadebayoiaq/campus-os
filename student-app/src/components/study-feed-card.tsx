@@ -9,7 +9,7 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 /** Home carousel of the latest AI tips, topics and questions for the student's course or exams. */
-export function StudyFeedCard({ title = "For your course" }: { title?: string }) {
+export function StudyFeedCard({ title = "For your course", showScope = false }: { title?: string; showScope?: boolean }) {
   const { user } = useAuth();
   const colors = useTheme();
   const [items, setItems] = useState<FeedCard[]>([]);
@@ -58,6 +58,11 @@ export function StudyFeedCard({ title = "For your course" }: { title?: string })
                     {meta.label}
                   </AppText>
                 </View>
+                {showScope ? (
+                  <AppText muted size={11} weight="600" numberOfLines={1} style={{ flex: 1, textAlign: "right" }}>
+                    {item.scope_label}
+                  </AppText>
+                ) : null}
                 {item.saved ? <Ionicons name="bookmark" size={14} color={colors.muted} /> : null}
               </View>
               <AppText weight="700" size={14} numberOfLines={2}>
@@ -82,7 +87,7 @@ export function StudyFeedCard({ title = "For your course" }: { title?: string })
 const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", paddingHorizontal: 20 },
   card: { width: 250, minHeight: 170, borderRadius: radii.md, padding: 14, gap: 6 },
-  badgeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  badgeRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   badge: {
     flexDirection: "row",
     alignItems: "center",

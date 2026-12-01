@@ -1,20 +1,25 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Pressable, Switch, View } from "react-native";
 import { DateTimeField, toPickerString } from "@/src/components/date-time-picker";
-import { Empty, Group, Notice, PageShell, Pill, Section } from "@/src/components/page";
+import { Empty, Group, ListRow, Notice, PageShell, Pill, Section } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
 import { AppText, Button, Input } from "@/src/components/ui";
 import {
   daysLabel,
   fetchMyCelebrations,
+  getCelebrationSounds,
+  getFestivalGreetings,
   KINDS,
   kindMeta,
   PREP_KINDS,
+  setCelebrationSounds,
+  setFestivalGreetings,
   type CelebrationKind,
   type MyCelebration,
 } from "@/src/lib/celebrations";
+import { useAuth } from "@/src/lib/auth";
 import { errorText, rpc } from "@/src/lib/community";
 import { notify } from "@/src/lib/feedback";
 import { useStudentKind } from "@/src/lib/student-kind";
@@ -24,7 +29,25 @@ const SCHOOL_KINDS = KINDS.filter((k) => !["exam_day", "results_day", "admission
 
 export default function CelebrationsScreen() {
   const colors = useTheme();
+  const { user } = useAuth();
   const { isExamPrep } = useStudentKind();
+  const [sounds, setSounds] = useState(true);
+  const [festivals, setFestivals] = useState(true);
+  useEffect(() => {
+    void getCelebrationSounds().then(setSounds);
+    if (user) void getFestivalGreetings(user.id).then(setFestivals).catch(() => undefined);
+  }, [user]);
+  function flipSounds(on: boolean) {
+    setSounds(on);
+    void setCelebrationSounds(on);
+  }
+  function flipFestivals(on: boolean) {
+    setFestivals(on);
+    setFestivalGreetings(on).catch((e) => {
+      setFestivals(!on);
+      notify("Couldn't save", errorText(e));
+    });
+  }
   const kinds = useMemo(() => (isExamPrep ? KINDS.filter((k) => PREP_KINDS.includes(k.value)) : SCHOOL_KINDS), [isExamPrep]);
   const [items, setItems] = useState<MyCelebration[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,6 +117,23 @@ export default function CelebrationsScreen() {
 
   return (
     <PageShell title="Celebrations" subtitle="Your big days, with a little party" loading={loading}>
+      <Section title="Settings">
+        <Group>
+          <ListRow
+            icon="musical-notes-outline"
+            title="Celebration sounds"
+            chevron={false}
+            right={<Switch value={sounds} onValueChange={flipSounds} trackColor={{ true: colors.accent, false: colors.border }} />}
+          />
+          <ListRow
+            icon="sparkles-outline"
+            title="Festival greetings"
+            chevron={false}
+            right={<Switch value={festivals} onValueChange={flipFestivals} trackColor={{ true: colors.accent, false: colors.border }} />}
+          />
+        </Group>
+      </Section>
+
       <Section title="Add a day">
         <View style={{ gap: 12 }}>
           <Select
