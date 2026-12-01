@@ -1,0 +1,38 @@
+/**
+ * Draws a random batch (max 10, 1 credit) from ALOC into the cache. Cursor paging is deliberately not used:
+ * ALOC bills deep pages at 25 credits, while a random draw costs 1. Returns how many rows were new.
+ */
+async function drawRandom(admin: Admin, exam: string, subject: string, year: number | null): Promise<number> {
+  const res = await aloc(admin, "/questions", {
+    subject,
+    examType: exam,
+    year: year ?? undefined,
+    random: "true",
+    limit: 10,
+  });
+  const items: Json[] = Array.isArray(res?.data) ? res.data : [];
+  const rows: { exam: string; subject: string; year: number; source_id: string; payload: Json }[] = [];
+  for (const item of items) {
+    const n = normalise(item, exam, subject, year ?? 0);
+    // Keep only what was asked for (the API should already filter, but never trust the filter blindly).
+    if (n && n.year > 0 && (year == null || n.year === year)) rows.push({ exam, subject, year: n.year, source_id: n.sourceId, payload: n.q });
+  }
+  if (!rows.length) return 0;
+  const { data, error } = await admin
+    .from("aloc_questions")
+    .upsert(rows, { onConflict: "exam,subject,year,source_id", ignoreDuplicates: true })
+    .select("id");
+  if (error) {
+    console.error("aloc_cache_write", error.message);
+    return 0;
+  }
+  return (data ?? []).length;
+}
+
+async function cachedCount(admin: Admin, exam: string, subject: string, year: number | null) {
+  let q = admin.from("aloc_questions").select("id", { count: "exact", head: true }).eq("exam", exam).eq("subject", subject);
+  if (year != null) q = q.eq("year", year);
+  const { count } = await q;
+  return count ?? 0;
+}
+

@@ -20,6 +20,8 @@ type Options = {
   table: string;
   cacheKey: string;
   orderBy?: { column: string; ascending?: boolean };
+  /** Max server rows fetched per load (default 500). */
+  limit?: number;
   /** Delay loading until true (e.g. waiting on a parent table to sync). */
   enabled?: boolean;
   /** Transform a pending row before insert. Return null to skip syncing for now. */
@@ -151,7 +153,7 @@ export function useStudyTable<T extends StudyRow = StudyRow>(opts: Options) {
         let q = supabase.from(optsRef.current.table).select("*").eq("user_id", userId);
         const ob = optsRef.current.orderBy;
         q = q.order(ob?.column ?? "created_at", { ascending: ob?.ascending ?? false });
-        const { data, error: err } = await q.limit(500);
+        const { data, error: err } = await q.limit(optsRef.current.limit ?? 500);
         if (err) throw err;
 
         const stillPending = itemsRef.current.filter(

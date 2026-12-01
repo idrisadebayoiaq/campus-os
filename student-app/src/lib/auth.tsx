@@ -13,6 +13,8 @@ export type SignUpProfile = {
   firstName: string;
   lastName: string;
   preferredName?: string;
+  /** Optional. Lets people who added this number as an emergency contact reach this account. */
+  phone?: string | null;
   marketing?: boolean;
   location?: { label: string; lat: number; lng: number } | null;
   /** "enrolled" = already in school, "exam_prep" = preparing for JAMB, WAEC, NECO etc. */
@@ -115,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 first_name: firstName,
                 last_name: lastName,
                 preferred_name: preferredName,
+                phone: profile.phone?.trim() || null,
                 signup_intent: "student",
                 student_kind: profile.studentKind ?? "enrolled",
                 exam_targets: (profile.exams ?? []).join(","),

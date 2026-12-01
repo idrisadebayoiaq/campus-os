@@ -24,6 +24,7 @@ const EXAM_TOOLS = new Set([
   "tutors",
   "insights",
   "notes",
+  "books",
 ]);
 
 const QUICK_ENROLLED: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -35,20 +36,20 @@ const QUICK_ENROLLED: { href: string; label: string; icon: keyof typeof Ionicons
 
 const QUICK_EXAM: { href: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { href: "ai", label: "Tutor", icon: "sparkles" },
+  { href: "past-questions", label: "Past Qs", icon: "document-text" },
   { href: "cbt", label: "CBT", icon: "clipboard" },
   { href: "focus", label: "Focus", icon: "timer" },
-  { href: "planner", label: "Plan", icon: "calendar" },
 ];
 
 const SECTIONS: { title: string; tools: string[] }[] = [
   { title: "School", tools: ["courses", "timetable", "classes", "assignments", "exams", "calendar", "cgpa"] },
-  { title: "Practice", tools: ["notes", "flashcards", "cbt", "past-questions"] },
+  { title: "Practice", tools: ["books", "notes", "flashcards", "cbt", "past-questions"] },
   { title: "More", tools: ["groups", "tutors", "insights"] },
 ];
 
 const EXAM_SECTIONS: { title: string; tools: string[] }[] = [
   { title: "Exam prep", tools: ["planner", "assignments", "exams", "calendar"] },
-  { title: "Practice", tools: ["notes", "flashcards", "cbt", "past-questions"] },
+  { title: "Practice", tools: ["books", "notes", "flashcards", "cbt", "past-questions"] },
   { title: "Community & progress", tools: ["groups", "tutors", "library", "insights"] },
 ];
 
@@ -72,7 +73,7 @@ export default function StudyScreen() {
   const router = useRouter();
   const { isExamPrep } = useStudentKind();
   const { lock } = useStudyLock();
-  const allowed = (href: string) => (isExamPrep ? EXAM_TOOLS.has(href) : href !== "past-questions");
+  const allowed = (href: string) => (isExamPrep ? EXAM_TOOLS.has(href) : true);
   const byHref = new Map<string, StudyTool>(STUDY_TOOLS.map((t) => [t.href, t]));
   const open = (href: string) => router.push(`/study/${href}` as Href);
   const quick = isExamPrep ? QUICK_EXAM : QUICK_ENROLLED;

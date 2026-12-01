@@ -19,7 +19,8 @@ export type StudyToolKey =
   | "groups"
   | "tutors"
   | "insights"
-  | "notes";
+  | "notes"
+  | "books";
 
 export type StudyTool = {
   href: StudyToolKey;
@@ -40,8 +41,9 @@ export const STUDY_TOOLS: StudyTool[] = [
   { href: "calendar", title: "Calendar", body: "Academic calendar events", icon: "today-outline", offline: true },
   { href: "planner", title: "Planner", body: "Plan revision blocks", icon: "list-outline", offline: true },
   { href: "cgpa", title: "CGPA", body: "Grades and standing", icon: "stats-chart-outline", offline: true },
-  { href: "library", title: "Library", body: "Notes and study material", icon: "library-outline", offline: true },
-  { href: "past-questions", title: "Past questions", body: "Save past question notes", icon: "document-text-outline", offline: true },
+  { href: "library", title: "Notes", body: "Notes and study material", icon: "document-text-outline", offline: true },
+  { href: "books", title: "Library", body: "Your PDFs, read in the app", icon: "library-outline", offline: true },
+  { href: "past-questions", title: "Past questions", body: "Real JAMB and WAEC questions by year", icon: "document-text-outline", offline: false },
   { href: "flashcards", title: "Flashcards", body: "Decks and spaced recall", icon: "albums-outline", offline: true },
   { href: "cbt", title: "CBT practice", body: "Log practice attempts", icon: "clipboard-outline", offline: true },
   { href: "focus", title: "Focus timer", body: "25/5 pomodoro sessions", icon: "timer-outline", offline: true },
@@ -109,6 +111,9 @@ export type FlashcardDeck = LocalMeta & {
   id: string;
   user_id?: string;
   title: string;
+  /** Set when the deck holds AI flashcards made from a study note. */
+  note_id?: string | null;
+  source?: "manual" | "note" | null;
   created_at?: string;
 };
 

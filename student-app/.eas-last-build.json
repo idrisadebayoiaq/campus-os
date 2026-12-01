@@ -1,0 +1,39 @@
+﻿[
+  {
+    "id": "2165db2e-1518-4bb4-b802-dc577bf888df",
+    "status": "NEW",
+    "platform": "ANDROID",
+    "artifacts": {},
+    "fingerprint": {
+      "id": "01a222c3-5dc2-779e-830c-ce036cbbf8da",
+      "hash": "22f4dc9ed5f9ffb805a4a66f7b79da64d32ae703"
+    },
+    "initiatingActor": {
+      "id": "a6b85079-74c7-4150-a351-18f775130abd",
+      "displayName": "epicbda"
+    },
+    "logFiles": [],
+    "app": {
+      "id": "a94a7f49-cdac-408e-9c6b-d8c4cbacacf6",
+      "name": "campusos-student",
+      "slug": "campusos-student",
+      "ownerAccount": {
+        "id": "b462cce0-894d-4cc9-afb7-1ea283a7e372",
+        "name": "epicbda"
+      }
+    },
+    "distribution": "INTERNAL",
+    "buildProfile": "preview",
+    "appIdentifier": "com.campusos.app",
+    "sdkVersion": "58.0.0",
+    "appVersion": "1.2.1",
+    "appBuildVersion": "20",
+    "gitCommitHash": "30db21e7045cca721876de66053c3ed9ba8da16d",
+    "gitCommitMessage": "Portal and website: school authority and lecturer signup steps, pending review page, admin school request review\n\nCo-authored-by: Cursor <cursoragent@cursor.com>",
+    "priority": "HIGH",
+    "createdAt": "2026-11-28T19:00:30.741Z",
+    "updatedAt": "2026-11-28T19:00:30.741Z",
+    "expirationDate": "2027-02-26T19:00:30.779Z",
+    "isForIosSimulator": false
+  }
+]

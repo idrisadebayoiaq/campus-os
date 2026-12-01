@@ -4,20 +4,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Switch, View } from "react-native";
 import { Empty, PageShell, Pill, Section, Segmented } from "@/src/components/page";
 import { Select } from "@/src/components/picker-sheet";
+import { FormSheet } from "@/src/components/study";
 import { AppText, Avatar, Button, Input, SearchBar } from "@/src/components/ui";
+import { useAuth } from "@/src/lib/auth";
 import { errorText, rpc, type Person } from "@/src/lib/community";
 import { notify, toast } from "@/src/lib/feedback";
 import {
   addContact,
   callNumber,
+  firstNameOf,
+  inviteText,
   loadSosOverview,
   MAX_CONTACTS,
+  normalizePhone,
+  prettyPhone,
   RELATIONS,
   removeContact,
   respondContact,
   setSosAlerts,
   SOS_RED,
+  textNumbers,
+  whatsappText,
   type ContactRequest,
+  type ContactState,
   type EmergencyContact,
   type SosOverview,
 } from "@/src/lib/sos";
@@ -25,12 +34,25 @@ import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
 type Mode = "app" | "phone";
+type InviteTarget = { name: string; phone: string };
+
+const CHIP: Record<ContactState, { label: string; tone: "success" | "warn" | "danger" }> = {
+  accepted: { label: "Accepted", tone: "success" },
+  waiting: { label: "Waiting", tone: "warn" },
+  invite: { label: "Waiting", tone: "warn" },
+  declined: { label: "Declined", tone: "danger" },
+};
+
+const stateOf = (c: EmergencyContact): ContactState =>
+  c.state ?? (c.status === "accepted" ? "accepted" : c.status === "declined" ? "declined" : c.app_user ? "waiting" : "invite");
 
 export default function SosContactsScreen() {
   const colors = useTheme();
+  const { user } = useAuth();
   const [data, setData] = useState<SosOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [invite, setInvite] = useState<InviteTarget | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -148,9 +170,10 @@ export default function SosContactsScreen() {
         {adding ? (
           <AddForm
             onClose={() => setAdding(false)}
-            onAdded={() => {
+            onAdded={(target) => {
               setAdding(false);
               void load();
+              if (target) setInvite(target);
             }}
           />
         ) : null}
@@ -163,7 +186,11 @@ export default function SosContactsScreen() {
           />
         ) : null}
 
-        {contacts.map((c) => (
+        {contacts.map((c) => {
+          const state = stateOf(c);
+          const chip = CHIP[state];
+          const sub = [c.relationship, c.account_name ? `as ${c.account_name}` : null].filter(Boolean).join(" · ");
+          return (
           <View key={c.id} style={[styles.card, { backgroundColor: colors.surface }]}>
             <Avatar label={c.name} uri={c.avatar_url} size={40} />
             <View style={{ flex: 1, gap: 3 }}>
@@ -171,21 +198,27 @@ export default function SosContactsScreen() {
                 {c.name}
               </AppText>
               <View style={styles.row}>
-                {c.app_user ? (
-                  <Pill
-                    label={c.status === "accepted" ? "Accepted" : c.status === "pending" ? "Pending" : "Declined"}
-                    tone={c.status === "accepted" ? "success" : c.status === "pending" ? "warn" : "danger"}
-                  />
-                ) : (
-                  <Pill label="Phone only" />
-                )}
-                {c.relationship ? (
-                  <AppText size={12} muted numberOfLines={1}>
-                    {c.relationship}
+                <Pill label={chip.label} tone={chip.tone} />
+                {sub ? (
+                  <AppText size={12} muted numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {sub}
                   </AppText>
                 ) : null}
               </View>
             </View>
+            {state === "invite" && c.phone ? (
+              <Pressable
+                onPress={() => setInvite({ name: c.name, phone: c.phone as string })}
+                hitSlop={6}
+                accessibilityLabel={`Invite ${c.name}`}
+                style={[styles.inviteBtn, { backgroundColor: colors.accent }]}
+              >
+                <Ionicons name="paper-plane" size={14} color={colors.onAccent} />
+                <AppText size={12} weight="700" style={{ color: colors.onAccent }}>
+                  Invite
+                </AppText>
+              </Pressable>
+            ) : null}
             {c.phone ? (
               <Pressable
                 onPress={() => void callNumber(c.phone as string)}
@@ -205,7 +238,8 @@ export default function SosContactsScreen() {
               <Ionicons name="trash-outline" size={17} color={colors.danger} />
             </Pressable>
           </View>
-        ))}
+          );
+        })}
       </Section>
 
       {data?.protecting.length ? (
@@ -247,13 +281,49 @@ export default function SosContactsScreen() {
           </View>
         </Section>
       ) : null}
+
+      <InviteSheet target={invite} myName={firstNameOf(user)} onClose={() => setInvite(null)} />
     </PageShell>
+  );
+}
+
+/* ------------------------------ invite ------------------------------ */
+
+function InviteSheet({ target, myName, onClose }: { target: InviteTarget | null; myName: string | null; onClose: () => void }) {
+  const colors = useTheme();
+  const text = inviteText(myName);
+
+  async function send(via: "whatsapp" | "sms") {
+    if (!target) return;
+    const ok = via === "whatsapp" ? await whatsappText([target.phone], text) : await textNumbers([target.phone], text);
+    if (!ok) toast.error(via === "whatsapp" ? "WhatsApp isn't available" : "Couldn't open messages");
+    else onClose();
+  }
+
+  return (
+    <FormSheet visible={!!target} title={target ? `Invite ${target.name}` : "Invite"} onClose={onClose}>
+      <View style={{ gap: 12 }}>
+        <View style={styles.row}>
+          <Ionicons name="call-outline" size={15} color={colors.muted} />
+          <AppText size={13} muted>
+            {target ? prettyPhone(target.phone) : ""}
+          </AppText>
+        </View>
+        <View style={[styles.preview, { backgroundColor: colors.surface }]}>
+          <AppText size={13}>{text}</AppText>
+        </View>
+        <View style={styles.row}>
+          <Button title="WhatsApp" onPress={() => void send("whatsapp")} style={{ flex: 1 }} />
+          <Button title="SMS" variant="secondary" onPress={() => void send("sms")} style={{ flex: 1 }} />
+        </View>
+      </View>
+    </FormSheet>
   );
 }
 
 /* ------------------------------ add form ------------------------------ */
 
-function AddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => void }) {
+function AddForm({ onClose, onAdded }: { onClose: () => void; onAdded: (invite?: InviteTarget) => void }) {
   const colors = useTheme();
   const [mode, setMode] = useState<Mode>("app");
   const [query, setQuery] = useState("");
@@ -283,7 +353,9 @@ function AddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
     return () => clearTimeout(t);
   }, [query, mode, picked]);
 
-  const ready = mode === "app" ? !!picked : name.trim().length > 0 && phone.replace(/\D/g, "").length >= 7;
+  const e164 = normalizePhone(phone);
+  const typedDigits = phone.replace(/\D/g, "").length;
+  const ready = mode === "app" ? !!picked : name.trim().length > 0 && !!e164;
 
   async function save() {
     if (!ready || busy) return;
@@ -292,11 +364,11 @@ function AddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
       await addContact({
         user: mode === "app" ? (picked?.id ?? null) : null,
         name: mode === "app" ? (picked?.name ?? "") : name.trim(),
-        phone: mode === "phone" ? phone.trim() : "",
+        phone: mode === "phone" ? (e164 ?? phone.trim()) : "",
         relation,
       });
-      toast.success(mode === "app" ? "Request sent" : "Contact added");
-      onAdded();
+      toast.success("Request sent");
+      onAdded(mode === "phone" && e164 ? { name: name.trim(), phone: e164 } : undefined);
     } catch (e) {
       notify("Couldn't add", errorText(e), undefined, { tone: "danger" });
     } finally {
@@ -314,7 +386,7 @@ function AddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
         }}
         options={[
           { value: "app", label: "App user" },
-          { value: "phone", label: "Phone only" },
+          { value: "phone", label: "Phone number" },
         ]}
       />
 
@@ -357,7 +429,12 @@ function AddForm({ onClose, onAdded }: { onClose: () => void; onAdded: () => voi
       ) : (
         <View style={{ gap: 10 }}>
           <Input value={name} onChangeText={setName} placeholder="Name" maxLength={80} />
-          <Input value={phone} onChangeText={setPhone} placeholder="Phone" keyboardType="phone-pad" maxLength={20} />
+          <Input value={phone} onChangeText={setPhone} placeholder="0803 123 4567" keyboardType="phone-pad" maxLength={20} />
+          {typedDigits >= 7 ? (
+            <AppText size={12} style={{ color: e164 ? colors.success : colors.warn }}>
+              {e164 ? prettyPhone(e164) : "Check the number. Outside Nigeria, start with +"}
+            </AppText>
+          ) : null}
         </View>
       )}
 
@@ -382,5 +459,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
   card: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: radii.md },
   roundBtn: { width: 38, height: 38, borderRadius: 19, alignItems: "center", justifyContent: "center" },
+  inviteBtn: { flexDirection: "row", alignItems: "center", gap: 5, height: 32, paddingHorizontal: 10, borderRadius: 16 },
   form: { gap: 12, padding: 14, borderRadius: radii.lg },
+  preview: { padding: 12, borderRadius: radii.md },
 });

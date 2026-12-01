@@ -7,15 +7,20 @@ export const SOS_RED = "#DC2626";
 export const SOS_RED_DARK = "#991B1B";
 
 export type ContactStatus = "pending" | "accepted" | "declined";
+/** waiting = picked person who has not answered; invite = added by phone and not accepted yet. */
+export type ContactState = "accepted" | "declined" | "waiting" | "invite";
 
 export type EmergencyContact = {
   id: string;
   contact_user_id: string | null;
   name: string;
+  account_name: string | null;
   avatar_url: string | null;
   phone: string | null;
   relationship: string | null;
   status: ContactStatus;
+  state: ContactState;
+  added_via: "person" | "phone";
   app_user: boolean;
 };
 
@@ -35,7 +40,17 @@ export type SosOverview = {
   active_alert: { id: string; created_at: string; updated_at: string; message: string | null } | null;
 };
 
-export type SosStart = { id: string; notified: number; phone_contacts: number; existing: boolean };
+export type SosStart = {
+  id: string;
+  /** Accepted app contacts alerted with location. */
+  notified: number;
+  /** App users who have not accepted yet: told "may need help", no location. */
+  pending_nudged: number;
+  /** Numbers to text from the phone because they are not alerted in the app. */
+  phone_contacts: number;
+  contacts: number;
+  existing: boolean;
+};
 
 export type SosForContact = {
   id: string;
@@ -168,12 +183,97 @@ export const openDirections = (lat: number, lng: number) => Linking.openURL(maps
 export const callNumber = (phone: string) => Linking.openURL(`tel:${phone}`);
 
 /** Opens the SMS app with a ready SOS text carrying a Maps link. */
-export function smsSos(phone: string, fix: { lat: number; lng: number } | null) {
-  const text = fix
-    ? `SOS: I need help. My location: ${mapsPoint(fix.lat, fix.lng)}`
-    : "SOS: I need help. Please call me now.";
+export function smsSos(phone: string, fix: { lat: number; lng: number } | null, firstName?: string | null) {
+  return textNumbers([phone], sosText(firstName ?? null, fix));
+}
+
+/* ------------------------------ phone numbers ------------------------------ */
+
+const WEB = (process.env.EXPO_PUBLIC_STUDENT_WEB_URL || "https://campusos-stud.vercel.app").replace(/\/$/, "");
+export const DOWNLOAD_URL = `${WEB}/download`;
+
+/** Same rules as public.normalize_phone: Nigerian 0803…, 803…, 234803…, +234803… and any +country number. */
+export function normalizePhone(raw: string | null | undefined): string | null {
+  let s = (raw ?? "").replace(/[^0-9+]/g, "");
+  if (!s) return null;
+  if (s.startsWith("00")) s = `+${s.slice(2)}`;
+  let d = s.replace(/\D/g, "");
+  if (s.startsWith("+")) {
+    if (d.startsWith("2340")) d = `234${d.slice(4)}`;
+  } else if (d.startsWith("2340") && d.length === 14) d = `234${d.slice(4)}`;
+  else if (d.startsWith("234") && d.length === 13) {
+    // already international
+  } else if (d.startsWith("0") && d.length === 11) d = `234${d.slice(1)}`;
+  else if (d.length === 10 && /^[789]/.test(d)) d = `234${d}`;
+  else return null;
+  if (d.startsWith("234") && !/^234[789][01]\d{8}$/.test(d)) return null;
+  if (!/^[1-9]\d{7,14}$/.test(d)) return null;
+  return `+${d}`;
+}
+
+/** "+234 803 123 4567" for Nigerian numbers, else the E.164 form. */
+export function prettyPhone(e164: string) {
+  const m = /^\+234(\d{3})(\d{3})(\d{4})$/.exec(e164);
+  return m ? `+234 ${m[1]} ${m[2]} ${m[3]}` : e164;
+}
+
+/** First name from the signed-in account (works offline, which matters during an SOS). */
+export function firstNameOf(user: { user_metadata?: Record<string, unknown> } | null | undefined) {
+  const m = user?.user_metadata ?? {};
+  const pick = [m.preferred_name, m.first_name, m.full_name].find((v) => typeof v === "string" && v.trim());
+  return typeof pick === "string" ? pick.trim().split(/\s+/)[0] : null;
+}
+
+export function sosText(firstName: string | null, fix: { lat: number; lng: number } | null) {
+  const who = firstName?.trim() || "I";
+  const needs = who === "I" ? "I need help" : `${who} needs help`;
+  return fix
+    ? `🚨 ${needs} (SOS from CampusOS). Live location: https://www.google.com/maps?q=${fix.lat.toFixed(6)},${fix.lng.toFixed(6)} Call them now.`
+    : `🚨 ${needs} (SOS from CampusOS). Location not available. Call them now.`;
+}
+
+export function inviteText(myName: string | null) {
+  const who = myName?.trim() || "A friend";
+  return `${who} added you as an emergency contact on CampusOS. Install the app and sign up with this number (or add it in Edit profile) to accept: ${DOWNLOAD_URL}`;
+}
+
+/**
+ * Opens the SMS composer with every number and the text filled in. The person still taps Send.
+ * expo-sms handles several recipients; older builds without it fall back to an sms: link.
+ */
+export async function textNumbers(phones: string[], text: string) {
+  const list = [...new Set(phones.filter(Boolean))];
+  if (!list.length) return false;
+  try {
+    const SMS = await import("expo-sms");
+    if (await SMS.isAvailableAsync()) {
+      await SMS.sendSMSAsync(list, text);
+      return true;
+    }
+  } catch {
+    // Native module missing in this build: use the link below.
+  }
+  const to = Platform.OS === "ios" ? `/open?addresses=${list.join(",")}` : list.join(";");
   const sep = Platform.OS === "ios" ? "&" : "?";
-  return Linking.openURL(`sms:${phone}${sep}body=${encodeURIComponent(text)}`);
+  try {
+    await Linking.openURL(`sms:${to}${sep}body=${encodeURIComponent(text)}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** WhatsApp to one number, or the chat picker when there are several. */
+export async function whatsappText(phones: string[], text: string) {
+  const list = [...new Set(phones.filter(Boolean))];
+  const digits = list.length === 1 ? (normalizePhone(list[0]) ?? list[0]).replace(/\D/g, "") : "";
+  const url = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+  try {
+    await Linking.openURL(url);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Metres between two points (haversine). */

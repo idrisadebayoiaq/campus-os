@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 import { AppText, Button, Card, EmptyState } from "@/src/components/ui";
 import {
@@ -38,6 +39,7 @@ export default function FlashcardsScreen() {
     table: "flashcards",
     cacheKey: CACHE_KEYS.flashcards,
     enabled: decks.synced,
+    limit: 1000,
     prepareInsert: (row) => {
       const deckId = idMap.current[String(row.deck_id)] ?? String(row.deck_id);
       if (isLocalId(deckId)) return null;
@@ -45,7 +47,25 @@ export default function FlashcardsScreen() {
     },
   });
 
-  const [selected, setSelected] = useState<string | null>(null);
+  // Decks can be created on the server (AI flashcards from notes), so refetch on return.
+  const refreshAll = useRef(() => {});
+  refreshAll.current = () => {
+    void decks.refresh();
+    void cards.refresh();
+  };
+  const seenFocus = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (seenFocus.current) refreshAll.current();
+      seenFocus.current = true;
+    }, []),
+  );
+
+  const { deck: deckParam } = useLocalSearchParams<{ deck?: string }>();
+  const [selected, setSelected] = useState<string | null>(deckParam ?? null);
+  useEffect(() => {
+    if (deckParam) setSelected(deckParam);
+  }, [deckParam]);
   const [addingDeck, setAddingDeck] = useState(false);
   const [addingCard, setAddingCard] = useState(false);
   const [studying, setStudying] = useState(false);
@@ -260,7 +280,7 @@ export default function FlashcardsScreen() {
                 pending={d._pending}
                 info={{
                   title: d.title,
-                  subtitle: `${count} card${count === 1 ? "" : "s"}`,
+                  subtitle: `${count} card${count === 1 ? "" : "s"}${d.source === "note" ? " · From your notes" : ""}`,
                   onPress: () => {
                     setSelected(d.id);
                     setIndex(0);

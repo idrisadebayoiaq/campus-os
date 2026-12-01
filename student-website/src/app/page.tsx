@@ -224,7 +224,7 @@ export default function LandingPage() {
             <h1 className="max-w-xl text-[2.35rem] font-semibold leading-[1.1] tracking-tight text-hero-fg sm:text-5xl lg:text-6xl">
               Your whole campus,{" "}
               <span className="text-accent">in one app</span>
-            </h1>
+          </h1>
             <p className="max-w-lg text-base leading-7 text-hero-muted sm:text-lg">
               In school or preparing for JAMB, WAEC and NECO: find housing, study with
               an AI tutor, get rent reminders, order food and chat with anyone on campus.

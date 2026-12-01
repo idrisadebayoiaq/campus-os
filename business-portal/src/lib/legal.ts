@@ -53,6 +53,7 @@ export const TERMS: LegalDoc = {
       title: "5. AI tutor and study tips",
       body: [
         "AI answers and the daily study tips can be wrong or incomplete. Use them to learn, not as official academic advice, and check them against your course materials.",
+        "Past questions are supplied by a third-party provider (ALOC) and are for practice only. They can contain errors, so check important answers against official materials.",
         "Do not use CampusOS to cheat in tests or exams or to break your school's academic rules.",
       ],
     },
@@ -86,6 +87,7 @@ export const TERMS: LegalDoc = {
       body: [
         "You own what you post. You give CampusOS permission to store, display and share it inside the product so the feature you used can work.",
         "Make sure you have the right to post photos, documents and other content you upload.",
+        "Only add books and PDFs to your Library that you have the right to use. Do not upload pirated or copyrighted material without permission.",
       ],
     },
     {
@@ -188,6 +190,7 @@ export const PRIVACY: LegalDoc = {
       title: "6. Security and retention",
       body: [
         "Data is encrypted in transit and access is restricted by account. ID photos, verification documents, class files and order evidence are kept in private storage.",
+        "Files you upload to your study Library are stored privately and only you can open them. They are deleted when you delete them or your account.",
         "Public media (profile photos, posts, listing photos, room covers and photos attached to reports) is hosted by Cloudinary and can be opened by anyone who has the link.",
         "We keep your data while your account is active. When you delete your account we delete or anonymise it within 30 days, except records we must keep by law.",
       ],

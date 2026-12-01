@@ -1,12 +1,16 @@
 // CampusOS AI: study notes, room files, catch-me-up, class recaps, debate summaries, quiz drafts.
 //
-// Secrets (Supabase > Edge Functions > Secrets), same ones the AI tutor uses. The first one set is tried first:
-//   GROQ_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
+// Secrets (Supabase > Edge Functions > Secrets), same ones the AI tutor uses:
+//   GROQ_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY (Groq and Gemini may live in
+//   public.internal_secrets). Optional model overrides: GROQ_STUDY_MODEL, GEMINI_STUDY_MODEL, OPENAI_STUDY_MODEL.
+// Every configured provider is tried in turn (Groq, then Gemini; Gemini first for long notes); a key that
+// answers 401/403 is skipped for 10 minutes. Failed calls give the student's AI credits back.
 // Photos of notes (OCR) need GEMINI_API_KEY or OPENAI_API_KEY.
 //
 // POST { action, ... } with the signed-in user's JWT. Actions:
 //   extract       { note_id }                       read text out of an uploaded PDF or photo
 //   generate      { note_id, kind, count? }         summary | flashcards | questions | revise | quiz_draft
+//                                                   (flashcards are also saved to the note's deck in Flashcards)
 //   ask           { note_id, question, history? }   chat about one note ("Revise with me")
 //   ask_file      { room_file_id, question }        ask about a room file (members only)
 //   catch_up      { conversation_id }               what happened while the student was away
@@ -25,86 +29,179 @@ const CORS = {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-const secret = (name: string) => Deno.env.get(name)?.trim().replace(/^["']|["']$/g, "") || "";
+const clean = (v?: string | null) => v?.trim().replace(/^["']|["']$/g, "") || "";
+
+// Keys not set as function secrets can live in public.internal_secrets (service role only),
+// the same place the AI tutor reads them from.
+const stored: Record<string, string> = {};
+let storedAt = 0;
+const STORED_KEYS: Record<string, string> = { GEMINI_API_KEY: "gemini_api_key", GROQ_API_KEY: "groq_api_key" };
+
+const secret = (name: string) => clean(Deno.env.get(name)) || stored[name] || "";
+
+async function loadStoredKeys(admin: ReturnType<typeof createClient>) {
+  if (Date.now() - storedAt < 5 * 60_000) return;
+  storedAt = Date.now();
+  const missing = Object.keys(STORED_KEYS).filter((k) => !clean(Deno.env.get(k)));
+  if (!missing.length) return;
+  const { data } = await admin
+    .from("internal_secrets")
+    .select("key, value")
+    .in("key", missing.map((k) => STORED_KEYS[k]));
+  for (const row of (data ?? []) as { key: string; value: string }[]) {
+    const name = missing.find((k) => STORED_KEYS[k] === row.key);
+    if (name) stored[name] = clean(row.value);
+  }
+}
 
 type Turn = { role: "user" | "assistant"; content: string };
-type Opts = { json?: boolean; maxTokens?: number; temperature?: number };
+type Opts = { json?: boolean; maxTokens?: number; temperature?: number; budgetMs?: number; perProviderMs?: number };
 
 class UserError extends Error {
   status: number;
-  constructor(message: string, status = 400) {
+  code?: string;
+  constructor(message: string, status = 400, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
 // ---------------------------------------------------------------------------
 // Models (first working provider wins)
 // ---------------------------------------------------------------------------
+const unique = (list: (string | undefined)[]) => [...new Set(list.map((m) => clean(m)).filter(Boolean))];
+
+// Providers whose key was rejected; skipped for a while so every request does not pay for the failure.
+const deadUntil: Record<string, number> = {};
+const DEAD_FOR_MS = 10 * 60_000;
+// Groq's free tier rejects very long prompts, so long notes go to Gemini first.
+const LONG_PROMPT_CHARS = 24_000;
+
 async function ask(system: string, turns: Turn[], opts: Opts = {}): Promise<string> {
-  const attempts: { name: string; run: () => Promise<string> }[] = [];
-  if (secret("GROQ_API_KEY")) attempts.push({ name: "groq", run: () => viaOpenAICompatible("https://api.groq.com/openai/v1", secret("GROQ_API_KEY"), Deno.env.get("GROQ_STUDY_MODEL") || "llama-3.3-70b-versatile", system, turns, opts) });
-  if (secret("GEMINI_API_KEY")) attempts.push({ name: "gemini", run: () => viaGemini(system, turns, opts) });
-  if (secret("OPENAI_API_KEY")) attempts.push({ name: "openai", run: () => viaOpenAICompatible((Deno.env.get("AI_BASE_URL") || "https://api.openai.com/v1").replace(/\/$/, ""), secret("OPENAI_API_KEY"), Deno.env.get("OPENAI_STUDY_MODEL") || "gpt-4o-mini", system, turns, opts) });
-  if (secret("OPENROUTER_API_KEY")) attempts.push({ name: "openrouter", run: () => viaOpenAICompatible("https://openrouter.ai/api/v1", secret("OPENROUTER_API_KEY"), Deno.env.get("TUTOR_MODEL") || "deepseek/deepseek-v4.1-flash", system, turns, opts) });
-  if (!attempts.length) throw new UserError("The AI is not set up yet.", 503);
-  let last = "model_error";
+  const chars = system.length + turns.reduce((n, t) => n + t.content.length, 0);
+  const groq = secret("GROQ_API_KEY")
+    ? { name: "groq", run: (s: AbortSignal) => viaOpenAICompatible("groq", "https://api.groq.com/openai/v1", secret("GROQ_API_KEY"), unique([Deno.env.get("GROQ_STUDY_MODEL"), "openai/gpt-oss-20b", "llama-3.1-8b-instant"]), system, turns, opts, s) }
+    : null;
+  const gemini = secret("GEMINI_API_KEY") ? { name: "gemini", run: (s: AbortSignal) => viaGemini(system, turns, opts, s) } : null;
+  const ordered = chars > LONG_PROMPT_CHARS ? [gemini, groq] : [groq, gemini];
+  const all = [
+    ...ordered,
+    secret("OPENAI_API_KEY")
+      ? { name: "openai", run: (s: AbortSignal) => viaOpenAICompatible("openai", (Deno.env.get("AI_BASE_URL") || "https://api.openai.com/v1").replace(/\/$/, ""), secret("OPENAI_API_KEY"), unique([Deno.env.get("OPENAI_STUDY_MODEL"), "gpt-4o-mini"]), system, turns, opts, s) }
+      : null,
+    secret("OPENROUTER_API_KEY")
+      ? { name: "openrouter", run: (s: AbortSignal) => viaOpenAICompatible("openrouter", "https://openrouter.ai/api/v1", secret("OPENROUTER_API_KEY"), unique([Deno.env.get("TUTOR_MODEL"), "deepseek/deepseek-v4.1-flash"]), system, turns, opts, s) }
+      : null,
+  ].filter((a): a is { name: string; run: (s: AbortSignal) => Promise<string> } => !!a);
+  const attempts = all.filter((a) => (deadUntil[a.name] ?? 0) < Date.now());
+
+  const unavailable = () => new UserError("AI is unavailable right now. Please try again later.", 503, "unavailable");
+  if (!attempts.length) {
+    console.error(`campus_ai_no_provider configured=${all.map((a) => a.name).join(",") || "none"}`);
+    throw unavailable();
+  }
+
+  const deadline = Date.now() + (opts.budgetMs ?? 40_000);
+  const failures: string[] = [];
   for (const a of attempts) {
+    const left = deadline - Date.now();
+    if (left < 3_000) {
+      failures.push("timeout");
+      break;
+    }
     try {
-      return await a.run();
+      return await a.run(AbortSignal.timeout(Math.min(opts.perProviderMs ?? 20_000, left)));
     } catch (e) {
-      last = e instanceof Error ? e.message : "model_error";
-      console.error(`campus_ai_provider_failed ${a.name} ${last}`);
+      const code = e instanceof Error ? (e.name === "TimeoutError" || e.name === "AbortError" ? "timeout" : e.message) : "model_error";
+      if (code === "provider_auth") deadUntil[a.name] = Date.now() + DEAD_FOR_MS;
+      failures.push(code);
+      console.error(`campus_ai_provider_failed ${a.name} ${code}`);
     }
   }
-  throw new UserError(`The AI is busy right now. Try again in a minute. (${last})`, 503);
+  if (failures.every((f) => f === "provider_auth")) throw unavailable();
+  throw new UserError("The AI is busy right now. Try again in a minute.", 503, "busy");
 }
 
-async function viaOpenAICompatible(base: string, key: string, model: string, system: string, turns: Turn[], opts: Opts) {
-  const res = await fetch(`${base}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model,
-      temperature: opts.temperature ?? 0.4,
-      max_tokens: opts.maxTokens ?? 3000,
-      messages: [{ role: "system", content: system }, ...turns],
-      ...(opts.json ? { response_format: { type: "json_object" } } : {}),
-    }),
-  });
-  if (!res.ok) {
-    console.error(`provider_${res.status}`, (await res.text().catch(() => "")).slice(0, 200));
-    throw new Error(`model_${res.status}`);
-  }
-  const data = await res.json();
-  const text: string | undefined = data?.choices?.[0]?.message?.content;
-  if (!text?.trim()) throw new Error("empty");
-  return text.trim();
-}
-
-async function viaGemini(system: string, turns: Turn[], opts: Opts) {
-  const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-3.5-flash";
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": secret("GEMINI_API_KEY") },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: turns.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.content }] })),
-      generationConfig: {
+// Tries each model in turn: a missing model (404), a request too big (413) or a rate limit (429) on one
+// model often works on the next. A rejected key (401/402/403) ends this provider.
+async function viaOpenAICompatible(name: string, base: string, key: string, models: string[], system: string, turns: Turn[], opts: Opts, signal: AbortSignal) {
+  let last = "model_error";
+  for (const model of models) {
+    if (signal.aborted) break;
+    const res = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
         temperature: opts.temperature ?? 0.4,
-        maxOutputTokens: opts.maxTokens ?? 3000,
-        ...(opts.json ? { responseMimeType: "application/json" } : {}),
-      },
-    }),
-  });
-  if (!res.ok) {
-    console.error(`gemini_${res.status}`, (await res.text().catch(() => "")).slice(0, 200));
-    throw new Error(`model_${res.status}`);
+        max_tokens: opts.maxTokens ?? 3000,
+        messages: [{ role: "system", content: system }, ...turns],
+        ...(model.startsWith("openai/gpt-oss") ? { reasoning_effort: "low" } : {}),
+        ...(opts.json ? { response_format: { type: "json_object" } } : {}),
+      }),
+    });
+    if (res.status === 401 || res.status === 402 || res.status === 403) {
+      console.error(`${name}_${res.status}`, (await res.text().catch(() => "")).slice(0, 200));
+      throw new Error("provider_auth");
+    }
+    if (!res.ok) {
+      last = `model_${res.status}`;
+      console.error(`${name}_${res.status} ${model}`, (await res.text().catch(() => "")).slice(0, 200));
+      continue;
+    }
+    const data = await res.json();
+    const text: string | undefined = data?.choices?.[0]?.message?.content;
+    if (!text?.trim()) {
+      last = "empty";
+      continue;
+    }
+    return text.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
   }
-  const data = await res.json();
-  const text: string | undefined = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("");
-  if (!text?.trim()) throw new Error("empty");
-  return text.trim();
+  throw new Error(last);
+}
+
+async function viaGemini(system: string, turns: Turn[], opts: Opts, signal: AbortSignal) {
+  const models = unique([Deno.env.get("GEMINI_STUDY_MODEL"), "gemini-3.5-flash", "gemini-3.5-flash-lite"]);
+  let last = "model_error";
+  for (const model of models) {
+    if (signal.aborted) break;
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": secret("GEMINI_API_KEY") },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: turns.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.content }] })),
+        // Thinking tokens count against the limit, so leave room for them.
+        generationConfig: {
+          temperature: opts.temperature ?? 0.4,
+          maxOutputTokens: (opts.maxTokens ?? 3000) * 2,
+          ...(opts.json ? { responseMimeType: "application/json" } : {}),
+        },
+      }),
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      console.error(`gemini_${res.status} ${model}`, detail.slice(0, 200));
+      // A bad Gemini key comes back as 400 API_KEY_INVALID.
+      if (res.status === 401 || res.status === 403 || (res.status === 400 && /API[_ ]KEY/i.test(detail))) throw new Error("provider_auth");
+      last = `model_${res.status}`;
+      continue;
+    }
+    const data = await res.json();
+    const text: string | undefined = data?.candidates?.[0]?.content?.parts
+      ?.filter((p: { thought?: boolean }) => !p.thought)
+      .map((p: { text?: string }) => p.text ?? "")
+      .join("");
+    if (!text?.trim()) {
+      last = "empty";
+      continue;
+    }
+    return text.trim();
+  }
+  throw new Error(last);
 }
 
 // deno-lint-ignore no-explicit-any
@@ -142,37 +239,50 @@ function toBase64(bytes: Uint8Array) {
 async function ocrImage(bytes: Uint8Array, mime: string): Promise<string> {
   const prompt = "Copy all the text and formulas from this photo of study notes exactly. If there are diagrams, describe them in one line. Reply with the text only.";
   if (secret("GEMINI_API_KEY")) {
-    const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-3.5-flash";
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": secret("GEMINI_API_KEY") },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: toBase64(bytes) } }] }],
-        generationConfig: { temperature: 0, maxOutputTokens: 4000 },
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const text = data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("");
-      if (text?.trim()) return text.trim();
-    } else console.error(`ocr_gemini_${res.status}`);
+    try {
+      const model = Deno.env.get("GEMINI_STUDY_MODEL") || "gemini-3.5-flash";
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+        headers: { "Content-Type": "application/json", "x-goog-api-key": secret("GEMINI_API_KEY") },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: toBase64(bytes) } }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 8000 },
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts
+          ?.filter((p: { thought?: boolean }) => !p.thought)
+          .map((p: { text?: string }) => p.text ?? "")
+          .join("");
+        if (text?.trim()) return text.trim();
+      } else console.error(`ocr_gemini_${res.status}`);
+    } catch (e) {
+      console.error("ocr_gemini_failed", e instanceof Error ? e.name : "error");
+    }
   }
   if (secret("OPENAI_API_KEY")) {
-    const base = (Deno.env.get("AI_BASE_URL") || "https://api.openai.com/v1").replace(/\/$/, "");
-    const res = await fetch(`${base}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret("OPENAI_API_KEY")}` },
-      body: JSON.stringify({
-        model: Deno.env.get("OPENAI_STUDY_MODEL") || "gpt-4o-mini",
-        max_tokens: 4000,
-        messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: `data:${mime};base64,${toBase64(bytes)}` } }] }],
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const text = data?.choices?.[0]?.message?.content;
-      if (text?.trim()) return text.trim();
-    } else console.error(`ocr_openai_${res.status}`);
+    try {
+      const base = (Deno.env.get("AI_BASE_URL") || "https://api.openai.com/v1").replace(/\/$/, "");
+      const res = await fetch(`${base}/chat/completions`, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${secret("OPENAI_API_KEY")}` },
+        body: JSON.stringify({
+          model: Deno.env.get("OPENAI_STUDY_MODEL") || "gpt-4o-mini",
+          max_tokens: 4000,
+          messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: `data:${mime};base64,${toBase64(bytes)}` } }] }],
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.choices?.[0]?.message?.content;
+        if (text?.trim()) return text.trim();
+      } else console.error(`ocr_openai_${res.status}`);
+    } catch (e) {
+      console.error("ocr_openai_failed", e instanceof Error ? e.name : "error");
+    }
   }
   throw new UserError("Reading photos is not available right now. Paste the text instead.", 503);
 }
@@ -254,7 +364,7 @@ function tidy(kind: string, out: any) {
 // ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
-Deno.serve(async (req) => {
+async function handle(req: Request, bill: { userId: string; cost: number; feature: string }): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
 
@@ -277,6 +387,7 @@ Deno.serve(async (req) => {
   }
   const action = String(body.action ?? "");
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  await loadStoredKeys(admin).catch(() => undefined);
 
   try {
     if (!(await admin.rpc("setting_bool", { p_key: "ai_enabled", p_default: true })).data) {
@@ -285,6 +396,7 @@ Deno.serve(async (req) => {
     const cost = action === "extract" ? 1 : action === "generate" || action === "quiz_from_text" ? 2 : 1;
     const { data: allowed } = await admin.rpc("ai_consume", { p_user: user.id, p_feature: action || "misc", p_cost: cost });
     if (allowed === false) return json({ error: "You have used today's AI allowance. It resets at midnight." }, 429);
+    Object.assign(bill, { userId: user.id, cost, feature: action || "misc" });
 
     // ---- notes ----
     const loadNote = async (id: string) => {
@@ -293,6 +405,10 @@ Deno.serve(async (req) => {
       return note;
     };
     const noteText = async (note: any) => {
+      // Plain notes keep their body in text_content, like pasted text.
+      if (note.source_kind === "plain" && String(note.text_content ?? "").trim().length < 20) {
+        throw new UserError("Write a little more in this note first (at least 20 characters).");
+      }
       if (note.text_content?.trim()) return String(note.text_content).slice(0, MAX_CHARS);
       if (note.source_path && note.source_bucket) {
         const text = await readStored(admin, note.source_bucket, note.source_path, note.mime ?? "", note.source_path);
@@ -315,14 +431,21 @@ Deno.serve(async (req) => {
       const text = await noteText(note);
       const count = clamp(body.count, 3, 25, kind === "revise" ? 6 : kind === "flashcards" ? 12 : 8);
       const p = KINDS[kind](count);
-      const raw = await ask(p.system, [{ role: "user", content: `NOTES:\n${text}\n\n${p.user}` }], { json: true, maxTokens: 4000 });
+      const raw = await ask(p.system, [{ role: "user", content: `NOTES:\n${text}\n\n${p.user}` }], { json: true, maxTokens: 4000, budgetMs: 50_000, perProviderMs: 25_000 });
       const content = tidy(kind, parseJson(raw));
       const { data: saved } = await admin
         .from("study_note_outputs")
         .insert({ note_id: note.id, user_id: user.id, kind, content })
         .select("id, kind, content, created_at")
         .single();
-      return json({ output: saved });
+      // Flashcards also go into the student's deck for this note (deduped by front).
+      let deck: unknown = null;
+      if (kind === "flashcards") {
+        const { data: d, error: deckErr } = await admin.rpc("save_note_flashcards", { p_user: user.id, p_note: note.id, p_cards: content.cards });
+        if (deckErr) console.error("save_note_flashcards", deckErr.message);
+        else deck = d;
+      }
+      return json({ output: saved, deck });
     }
 
     if (action === "ask") {
@@ -334,7 +457,7 @@ Deno.serve(async (req) => {
         .slice(-8)
         .map((h: any) => ({ role: h.role === "assistant" ? "assistant" : "user", content: String(h.content ?? "").slice(0, 1500) }));
       const answer = await ask(
-        `${BASE_RULES} Answer the student's question from their notes. Explain simply, give a short example when it helps, and tell them if the notes do not cover it.\n\nNOTES:\n${text}`,
+        `${BASE_RULES} Answer the student's question from their notes. Explain simply, give a short example when it helps, and tell them if the notes do not cover it. Format: short paragraphs, **bold** key terms, "1." numbered steps or "- " bullets when useful; no tables, no headings for short answers.\n\nNOTES:\n${text}`,
         [...history, { role: "user", content: question }],
         { maxTokens: 1500 },
       );
@@ -460,14 +583,26 @@ Deno.serve(async (req) => {
       const text = String(body.text ?? "").trim().slice(0, MAX_CHARS);
       if (text.length < 80) return json({ error: "Paste at least a paragraph of notes." }, 400);
       const p = KINDS.quiz_draft(clamp(body.count, 3, 25, 8));
-      const raw = await ask(p.system, [{ role: "user", content: `NOTES:\n${text}\n\n${p.user}` }], { json: true, maxTokens: 4000 });
+      const raw = await ask(p.system, [{ role: "user", content: `NOTES:\n${text}\n\n${p.user}` }], { json: true, maxTokens: 4000, budgetMs: 50_000, perProviderMs: 25_000 });
       return json(tidy("quiz_draft", parseJson(raw)));
     }
 
     return json({ error: "Unknown action" }, 400);
   } catch (e) {
-    if (e instanceof UserError) return json({ error: e.message }, e.status);
+    if (e instanceof UserError) return json({ error: e.message, ...(e.code ? { code: e.code } : {}) }, e.status);
     console.error("campus_ai_failed", e instanceof Error ? e.message : String(e));
     return json({ error: "Something went wrong. Please try again." }, 500);
   }
+}
+
+Deno.serve(async (req) => {
+  const bill = { userId: "", cost: 0, feature: "misc" };
+  const res = await handle(req, bill);
+  // Credits are taken before the AI runs; a request that fails gives them back.
+  if (bill.cost > 0 && res.status >= 400) {
+    const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const { error } = await admin.rpc("ai_refund", { p_user: bill.userId, p_feature: bill.feature, p_cost: bill.cost });
+    if (error) console.error("campus_ai_refund_failed", error.message);
+  }
+  return res;
 });

@@ -1,7 +1,7 @@
 // A small markdown reader for the AI tutor's replies: headings, quotes, lists, tables,
 // fenced diagrams (flow / mindmap) and code. Kept dependency-free on purpose.
 
-export type ListItem = { text: string; depth: number; n?: string };
+export type ListItem = { text: string; depth: number; ordered: boolean; n?: string };
 
 export type Block =
   | { t: "h"; level: number; text: string }
@@ -33,6 +33,26 @@ function splitRow(line: string) {
 
 function isTableStart(lines: string[], i: number) {
   return lines[i].includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && TABLE_SEP.test(lines[i + 1]);
+}
+
+const indentOf = (line: string) => (line.match(/^\s*/)?.[0] ?? "").replace(/\t/g, "    ").length;
+
+/** Nesting below the list's first item: 2-4 extra spaces is one level, more is two. */
+const depthOf = (indent: number, base: number) => (indent - base <= 1 ? 0 : indent - base <= 4 ? 1 : 2);
+
+function listMatch(line: string) {
+  const o = line.match(ORDERED);
+  if (o) return { indent: indentOf(line), ordered: true, n: o[2], text: o[3] };
+  const b = line.match(BULLET);
+  if (b) return { indent: indentOf(line), ordered: false, n: undefined, text: b[2] };
+  return null;
+}
+
+/** After a blank line, does this line still belong to the list (next step, sub-point or indented text)? */
+function continuesList(line: string, ordered: boolean, base: number) {
+  const m = listMatch(line);
+  if (m) return depthOf(m.indent, base) > 0 || m.ordered === ordered;
+  return indentOf(line) - base >= 2 && !FENCE.test(line) && !HEADING.test(line);
 }
 
 function startsBlock(lines: string[], i: number) {
@@ -101,23 +121,30 @@ export function parseBlocks(source: string): Block[] {
       continue;
     }
 
-    if (BULLET.test(line) || ORDERED.test(line)) {
-      const ordered = ORDERED.test(line) && !BULLET.test(line);
+    const first = listMatch(line);
+    if (first) {
+      // One list block holds the top-level items (all numbered or all bullets) and their sub-points,
+      // even when the writer leaves blank lines between steps.
+      const { ordered, indent: base } = first;
       const items: ListItem[] = [];
       while (i < lines.length) {
         const cur = lines[i];
-        const b = cur.match(BULLET);
-        const o = cur.match(ORDERED);
-        if (ordered && o) {
-          items.push({ text: o[3], depth: Math.min(2, Math.floor(o[1].length / 2)), n: o[2] });
-        } else if (!ordered && b) {
-          items.push({ text: b[2], depth: Math.min(2, Math.floor(b[1].length / 2)) });
-        } else if (cur.trim() && /^\s{2,}\S/.test(cur) && items.length && !startsBlock(lines, i)) {
-          items[items.length - 1].text += `\n${cur.trim()}`; // wrapped line of the item above
-        } else if (!ordered && o && /^\s{2,}/.test(cur)) {
-          items.push({ text: o[3], depth: 1 });
-        } else if (ordered && b && /^\s{2,}/.test(cur)) {
-          items.push({ text: b[2], depth: 1 });
+        if (!cur.trim()) {
+          let j = i + 1;
+          while (j < lines.length && !lines[j].trim()) j++;
+          if (j < lines.length && items.length && continuesList(lines[j], ordered, base)) {
+            i = j;
+            continue;
+          }
+          break;
+        }
+        const m = listMatch(cur);
+        if (m) {
+          const depth = depthOf(m.indent, base);
+          if (depth === 0 && m.ordered !== ordered) break;
+          items.push({ text: m.text, depth, ordered: m.ordered, n: m.n });
+        } else if (items.length && indentOf(cur) - base >= 2 && !FENCE.test(cur) && !HEADING.test(cur)) {
+          items[items.length - 1].text += `\n${cur.trim()}`; // wrapped or extra line of the item above
         } else {
           break;
         }
@@ -137,7 +164,7 @@ export function parseBlocks(source: string): Block[] {
 
 export type Span = { text: string; bold?: boolean; italic?: boolean; code?: boolean; strike?: boolean };
 
-const INLINE_SOURCE = /\*\*(.+?)\*\*|__(.+?)__|`([^`\n]+)`|~~(.+?)~~|\*(\S(?:[^*\n]*?\S)?)\*/.source;
+const INLINE_SOURCE = /\*\*(.+?)\*\*|__(.+?)__|`([^`\n]+)`|~~(.+?)~~|\*(\S(?:[^*\n]*?\S)?)\*|\[([^\]\n]+)\]\([^)\s]+\)/.source;
 
 export function parseInline(text: string, base: Omit<Span, "text"> = {}): Span[] {
   const out: Span[] = [];
@@ -155,10 +182,58 @@ export function parseInline(text: string, base: Omit<Span, "text"> = {}): Span[]
     else if (m[3] !== undefined) out.push({ text: m[3], ...base, code: true });
     else if (m[4] !== undefined) out.push(...parseInline(m[4], { ...base, strike: true }));
     else if (m[5] !== undefined) out.push(...parseInline(m[5], { ...base, italic: true }));
+    else if (m[6] !== undefined) out.push(...parseInline(m[6], base));
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push({ text: text.slice(last), ...base });
   return out;
+}
+
+const CODE_LANGS = /^(js|jsx|ts|tsx|javascript|typescript|python|py|java|c|cpp|c\+\+|cs|csharp|go|rust|php|ruby|kotlin|swift|sql|html|css|bash|sh|shell|json|xml|yaml|r|matlab|dart|vb|pascal|fortran)$/;
+
+/** A fenced block written as prose (an example letter, a news lead) rather than code or maths. */
+export function isProse(lang: string, text: string) {
+  if (CODE_LANGS.test(lang)) return false;
+  const lines = text.split("\n").filter((l) => l.trim());
+  if (!lines.length) return false;
+  const words = lines.reduce((n, l) => n + l.trim().split(/\s+/).length, 0) / lines.length;
+  const symbols = (text.match(/[{}();=<>[\]^\\/_|]/g) ?? []).length / Math.max(1, text.length);
+  return words >= 4 && symbols < 0.02;
+}
+
+export type Callout = { label: string; kind: "remember" | "definition" | "tip" | "warning" | "formula" | "example" | "note"; body: string };
+
+/** "> **Remember:** ..." style quotes: the bold label and the text after it. */
+export function calloutOf(text: string): Callout | null {
+  const m = text.match(/^\s*\*\*([^*\n]{2,32}?)\s*:?\s*\*\*\s*:?\s*([\s\S]*)$/);
+  if (!m) return null;
+  const label = m[1].replace(/:$/, "").trim();
+  const l = label.toLowerCase();
+  const kind: Callout["kind"] = /remember|key|takeaway|important|summary/.test(l)
+    ? "remember"
+    : /defin|meaning|term/.test(l)
+      ? "definition"
+      : /tip|hint|trick|memory|mnemonic/.test(l)
+        ? "tip"
+        : /warn|caution|mistake|avoid|trap|careful/.test(l)
+          ? "warning"
+          : /formula|rule|law|equation|theorem/.test(l)
+            ? "formula"
+            : /example|e\.g/.test(l)
+              ? "example"
+              : "note";
+  return { label, kind, body: m[2].trim() };
+}
+
+/** Drops a first line that only repeats the title shown above the text. */
+export function stripLeadingTitle(source: string, title: string) {
+  const norm = (s: string) => s.replace(/[#*_`>"'“”‘’.:!?]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const want = norm(title);
+  if (!want) return source;
+  const lines = source.replace(/\r/g, "").split("\n");
+  const firstIdx = lines.findIndex((l) => l.trim());
+  if (firstIdx >= 0 && norm(lines[firstIdx]) === want) lines.splice(firstIdx, 1);
+  return lines.join("\n").replace(/^\s+/, "");
 }
 
 /** Plain text of a reply, for inbox previews and read-aloud. */

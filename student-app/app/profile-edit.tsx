@@ -8,6 +8,7 @@ import { Select } from "@/src/components/picker-sheet";
 import { AppText, Avatar, Button, Field, Input, PasswordInput } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { actionSheet, notify } from "@/src/lib/feedback";
+import { purgeMyLibrary } from "@/src/lib/library";
 import { useStudentKind } from "@/src/lib/student-kind";
 import { supabase } from "@/src/lib/supabase";
 import { isFullUrl, uploadLocalFile } from "@/src/lib/upload";
@@ -213,6 +214,14 @@ export default function ProfileEditScreen() {
       notify("Wrong password", undefined, undefined, { tone: "danger" });
       return;
     }
+    const blockers = await supabase.rpc("my_account_blockers");
+    const firstBlocker = ((blockers.data as string[] | null) ?? [])[0];
+    if (firstBlocker) {
+      setBusy(null);
+      notify("Couldn't delete account", firstBlocker, undefined, { tone: "danger" });
+      return;
+    }
+    await purgeMyLibrary(user.id).catch(() => undefined);
     const { error } = await supabase.rpc("delete_my_account", { p_confirm: "DELETE" });
     if (error) {
       setBusy(null);

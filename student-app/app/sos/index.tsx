@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Pressable, StyleSheet, Vibration, View } from "react-native";
 import { Notice, PageShell, Pill, Section } from "@/src/components/page";
 import { AppText, Avatar, Button } from "@/src/components/ui";
+import { useAuth } from "@/src/lib/auth";
 import { errorText } from "@/src/lib/community";
 import { notify, toast } from "@/src/lib/feedback";
 import {
@@ -12,6 +13,7 @@ import {
   callNumber,
   currentFix,
   ensureLocationPermission,
+  firstNameOf,
   loadSosInbox,
   loadSosOverview,
   postSosLocation,
@@ -20,11 +22,15 @@ import {
   SOS_POST_MS,
   SOS_RED,
   SOS_RED_DARK,
+  sosText,
   startSos,
+  textNumbers,
+  whatsappText,
   type EmergencyContact,
   type Fix,
   type SosInboxItem,
   type SosOverview,
+  type SosStart,
 } from "@/src/lib/sos";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
@@ -37,8 +43,26 @@ const BUTTON = 196;
 
 type Phase = "idle" | "countdown" | "sending" | "active";
 
+const alertedInApp = (c: EmergencyContact) => c.status === "accepted" && c.app_user;
+const phonesOf = (list: EmergencyContact[]) => list.map((c) => c.phone).filter((p): p is string => !!p);
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function statusLine(res: SosStart | null, contacts: EmergencyContact[]) {
+  const alerted = res?.notified ?? contacts.filter(alertedInApp).length;
+  const nudged = res?.pending_nudged ?? 0;
+  const toText = phonesOf(contacts.filter((c) => !alertedInApp(c))).length;
+  const parts: string[] = [];
+  if (alerted > 0) parts.push(`Alerted ${plural(alerted, "contact", "contacts")}`);
+  if (nudged > 0) parts.push(`${nudged} asked to accept`);
+  if (parts.length) return parts.join(" · ");
+  if (toText > 0) return "No one has accepted yet. Text them below";
+  return contacts.length ? "No contacts alerted" : "No contacts yet";
+}
+
 export default function SosScreen() {
   const colors = useTheme();
+  const { user } = useAuth();
+  const firstName = firstNameOf(user);
   const [overview, setOverview] = useState<SosOverview | null>(null);
   const [inbox, setInbox] = useState<SosInboxItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,7 +71,7 @@ export default function SosScreen() {
   const [alertId, setAlertId] = useState<string | null>(null);
   const [fix, setFix] = useState<Fix | null>(null);
   const [locOff, setLocOff] = useState(false);
-  const [notified, setNotified] = useState(0);
+  const [result, setResult] = useState<SosStart | null>(null);
   const [busy, setBusy] = useState(false);
   const lastPost = useRef(0);
 
@@ -97,12 +121,17 @@ export default function SosScreen() {
         : null;
       const res = await startSos({ lat: f?.lat ?? null, lng: f?.lng ?? null, accuracy: f?.accuracy ?? null, address });
       setFix(f);
-      setNotified(res.notified);
+      setResult(res);
       setAlertId(res.id);
       lastPost.current = Date.now();
       Vibration.vibrate([0, 200, 100, 200]);
       setPhase("active");
       void load();
+      // Numbers nobody can reach in the app: open the SMS composer straight away (they tap Send).
+      const list = overview?.contacts ?? [];
+      if (!res.existing && phonesOf(list.filter((c) => !alertedInApp(c))).length) {
+        setTimeout(() => void textNumbers(phonesOf(list), sosText(firstName, f)), 700);
+      }
     } catch (e) {
       setPhase("idle");
       notify("SOS not sent", errorText(e), undefined, { tone: "danger" });
@@ -156,6 +185,7 @@ export default function SosScreen() {
     try {
       await resolveSos(alertId, falseAlarm);
       setAlertId(null);
+      setResult(null);
       setPhase("idle");
       setOverview((o) => (o ? { ...o, active_alert: null } : o));
       toast.success(falseAlarm ? "Marked as false alarm" : "Marked safe", "Your contacts were told.");
@@ -168,8 +198,17 @@ export default function SosScreen() {
   }
 
   const contacts = overview?.contacts ?? [];
-  const covered = contacts.filter((c) => c.status === "accepted").length;
+  const covered = contacts.filter(alertedInApp).length;
+  const textable = phonesOf(contacts).length;
   const active = phase === "active" || phase === "sending";
+  const requests = overview?.requests ?? [];
+
+  async function textAll(via: "sms" | "whatsapp") {
+    const phones = phonesOf(contacts);
+    const text = sosText(firstName, fix);
+    const ok = via === "sms" ? await textNumbers(phones, text) : await whatsappText(phones, text);
+    if (!ok) toast.error(via === "sms" ? "Couldn't open messages" : "WhatsApp isn't available");
+  }
 
   return (
     <PageShell
@@ -209,8 +248,31 @@ export default function SosScreen() {
         </Section>
       ) : null}
 
+      {requests.length > 0 ? (
+        <Pressable
+          onPress={() => router.push("/sos/contacts" as never)}
+          accessibilityRole="button"
+          style={[styles.request, { backgroundColor: colors.surface, borderColor: colors.accent }]}
+        >
+          <Ionicons name="person-add" size={18} color={colors.accent} />
+          <AppText weight="600" size={13} style={{ flex: 1 }} numberOfLines={1}>
+            {requests.length === 1
+              ? `${requests[0].name} wants you as emergency contact`
+              : `${requests.length} emergency contact requests`}
+          </AppText>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted} />
+        </Pressable>
+      ) : null}
+
       {phase === "idle" ? (
-        <IdleView covered={covered} onTrigger={() => { setCount(COUNTDOWN); setPhase("countdown"); }} />
+        <IdleView
+          covered={covered}
+          textable={textable}
+          onTrigger={() => {
+            setCount(COUNTDOWN);
+            setPhase("countdown");
+          }}
+        />
       ) : null}
 
       {phase === "countdown" ? (
@@ -230,18 +292,21 @@ export default function SosScreen() {
       {active ? (
         <ActiveView
           sending={phase === "sending"}
-          notified={notified}
+          status={statusLine(result, contacts)}
+          textable={textable}
           locOff={locOff}
           fix={fix}
           contacts={contacts}
+          firstName={firstName}
           busy={busy}
+          onText={(via) => void textAll(via)}
           onSafe={() => void finish(false)}
           onFalse={() => void finish(true)}
         />
       ) : null}
 
       {phase === "idle" || phase === "countdown" ? (
-        <ContactsStrip contacts={contacts} fix={fix} />
+        <ContactsStrip contacts={contacts} fix={fix} firstName={firstName} active={false} />
       ) : null}
     </PageShell>
   );
@@ -249,7 +314,7 @@ export default function SosScreen() {
 
 /* ------------------------------ idle: press and hold ------------------------------ */
 
-function IdleView({ covered, onTrigger }: { covered: number; onTrigger: () => void }) {
+function IdleView({ covered, textable, onTrigger }: { covered: number; textable: number; onTrigger: () => void }) {
   const colors = useTheme();
   const fill = useRef(new Animated.Value(0)).current;
   const anim = useRef<Animated.CompositeAnimation | null>(null);
@@ -338,7 +403,11 @@ function IdleView({ covered, onTrigger }: { covered: number; onTrigger: () => vo
           color={covered > 0 ? colors.success : colors.warn}
         />
         <AppText size={13} muted>
-          {covered > 0 ? `${covered} ${covered === 1 ? "contact" : "contacts"} ready` : "No contacts yet"}
+          {covered > 0
+            ? `${plural(covered, "contact", "contacts")} ready`
+            : textable > 0
+              ? `None accepted yet · ${plural(textable, "number", "numbers")} to text`
+              : "No contacts yet"}
         </AppText>
       </View>
     </View>
@@ -349,20 +418,26 @@ function IdleView({ covered, onTrigger }: { covered: number; onTrigger: () => vo
 
 function ActiveView({
   sending,
-  notified,
+  status,
+  textable,
   locOff,
   fix,
   contacts,
+  firstName,
   busy,
+  onText,
   onSafe,
   onFalse,
 }: {
   sending: boolean;
-  notified: number;
+  status: string;
+  textable: number;
   locOff: boolean;
   fix: Fix | null;
   contacts: EmergencyContact[];
+  firstName: string | null;
   busy: boolean;
+  onText: (via: "sms" | "whatsapp") => void;
   onSafe: () => void;
   onFalse: () => void;
 }) {
@@ -398,13 +473,35 @@ function ActiveView({
           <View style={styles.row}>
             <Ionicons name="notifications" size={15} color={colors.muted} />
             <AppText size={13} muted>
-              {notified > 0 ? `${notified} alerted` : "No app contacts alerted"}
+              {status}
             </AppText>
           </View>
         ) : null}
       </View>
 
       {locOff ? <Notice tone="warn" icon="location-outline">Location is off. Contacts can't see where you are.</Notice> : null}
+
+      {!sending && textable > 0 ? (
+        <View style={styles.row}>
+          <Pressable
+            onPress={() => onText("sms")}
+            accessibilityRole="button"
+            style={({ pressed }) => [styles.textBtn, { opacity: pressed ? 0.85 : 1 }]}
+          >
+            <Ionicons name="chatbubbles" size={18} color="#fff" />
+            <AppText weight="700" style={{ color: "#fff" }}>
+              Text my contacts ({textable})
+            </AppText>
+          </Pressable>
+          <Pressable
+            onPress={() => onText("whatsapp")}
+            accessibilityLabel="Send on WhatsApp"
+            style={[styles.waBtn, { backgroundColor: colors.surface }]}
+          >
+            <Ionicons name="logo-whatsapp" size={22} color="#25D366" />
+          </Pressable>
+        </View>
+      ) : null}
 
       {!sending ? (
         <View style={{ gap: 10 }}>
@@ -413,14 +510,31 @@ function ActiveView({
         </View>
       ) : null}
 
-      <ContactsStrip contacts={contacts} fix={fix} />
+      <ContactsStrip contacts={contacts} fix={fix} firstName={firstName} active />
     </View>
   );
 }
 
 /* ------------------------------ contacts ------------------------------ */
 
-function ContactsStrip({ contacts, fix }: { contacts: EmergencyContact[]; fix: Fix | null }) {
+function chipFor(c: EmergencyContact, active: boolean): { label: string; tone: "success" | "warn" | "danger" | "neutral" } {
+  if (alertedInApp(c)) return { label: active ? "Alerted" : "Ready", tone: "success" };
+  if (c.status === "declined") return { label: "Declined", tone: "danger" };
+  if (c.app_user) return { label: "Pending", tone: "warn" };
+  return { label: "By text", tone: "neutral" };
+}
+
+function ContactsStrip({
+  contacts,
+  fix,
+  firstName,
+  active,
+}: {
+  contacts: EmergencyContact[];
+  fix: Fix | null;
+  firstName: string | null;
+  active: boolean;
+}) {
   const colors = useTheme();
   if (!contacts.length) {
     return (
@@ -438,6 +552,7 @@ function ContactsStrip({ contacts, fix }: { contacts: EmergencyContact[]; fix: F
       <View style={[styles.group, { backgroundColor: colors.surface }]}>
         {contacts.map((c, i) => {
           const phone = c.phone;
+          const chip = chipFor(c, active);
           return (
             <View
               key={c.id}
@@ -454,13 +569,8 @@ function ContactsStrip({ contacts, fix }: { contacts: EmergencyContact[]; fix: F
                   </AppText>
                 ) : null}
               </View>
-              {c.app_user ? (
-                <Pill
-                  label={c.status === "accepted" ? "Alerted" : c.status === "pending" ? "Pending" : "Declined"}
-                  tone={c.status === "accepted" ? "success" : c.status === "pending" ? "warn" : "danger"}
-                />
-              ) : null}
-              {phone && c.status === "accepted" ? (
+              <Pill label={chip.label} tone={chip.tone} />
+              {phone ? (
                 <View style={styles.row}>
                   <Pressable
                     onPress={() => void callNumber(phone)}
@@ -471,7 +581,7 @@ function ContactsStrip({ contacts, fix }: { contacts: EmergencyContact[]; fix: F
                     <Ionicons name="call" size={16} color={colors.fg} />
                   </Pressable>
                   <Pressable
-                    onPress={() => void smsSos(phone, fix)}
+                    onPress={() => void smsSos(phone, fix, firstName)}
                     hitSlop={6}
                     accessibilityLabel={`Text ${c.name}`}
                     style={[styles.roundBtn, { backgroundColor: colors.soft }]}
@@ -507,5 +617,17 @@ const styles = StyleSheet.create({
   halo: { position: "absolute", width: 132, height: 132, borderRadius: 66, backgroundColor: SOS_RED },
   incoming: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: radii.md },
   group: { borderRadius: radii.lg, overflow: "hidden" },
+  request: { flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: radii.md, borderWidth: 1 },
+  textBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: SOS_RED,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  waBtn: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   contactRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
 });

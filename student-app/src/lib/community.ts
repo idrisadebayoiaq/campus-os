@@ -289,6 +289,11 @@ export const REPLY_POLICIES = [
 
 /* ------------------------------ AI ------------------------------ */
 
+/** Older function versions appended codes like "(model_401)" to messages; students never need them. */
+function aiMessage(raw: string) {
+  return raw.replace(/\s*\((?:model|provider|gemini|groq|openai|openrouter)_[\w-]*\)\s*$/i, "").trim() || "The AI is not available right now. Try again soon.";
+}
+
 export async function callAi<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke("campus-ai", { body });
   if (error) {
@@ -303,10 +308,10 @@ export async function callAi<T = Record<string, unknown>>(body: Record<string, u
     } catch {
       /* keep default */
     }
-    throw new Error(message);
+    throw new Error(aiMessage(message));
   }
   if (data && typeof data === "object" && "error" in data && (data as { error?: string }).error) {
-    throw new Error(String((data as { error: string }).error));
+    throw new Error(aiMessage(String((data as { error: string }).error)));
   }
   return data as T;
 }

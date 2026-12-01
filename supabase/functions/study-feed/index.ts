@@ -404,20 +404,149 @@ async function generate(admin: Admin, opts: { force: boolean; notify: boolean; d
 }
 
 const DETAIL_SHAPE: Record<Kind, string> = {
-  tip: "## Why it matters, ## How to do it (numbered steps), ## Example (a realistic one from this field), ## Mistakes to avoid",
-  topic: "## What it is (with a > **Definition:** blockquote), ## Key ideas, ## Example, ## How it shows up in exams",
-  question: "## The answer (worked step by step), ## Why it works, ## Common mistakes, ## Try this (one similar practice question with its answer)",
+  tip: "## Why it matters (2 to 3 bullets), ## How to do it (3 to 6 numbered steps; each step starts with a short **bold action**, optionally followed by at most two short sub-points), ## Example (a short realistic example from this field, as a normal paragraph or a blockquote), ## Mistakes to avoid (3 to 4 bullets)",
+  topic: "## What it is (one short paragraph, then a > **Definition:** blockquote), ## Key ideas (3 to 6 numbered points, each a short **bold name** and one sentence), ## Example (a short paragraph), ## In the exam (2 to 4 bullets on how it is tested)",
+  question: "## The answer (worked as numbered steps), ## Why it works (a short paragraph or 2 to 4 bullets), ## Common mistakes (2 to 4 bullets), ## Try this (one similar practice question, then its answer in a > **Answer:** blockquote)",
 };
 
-const FORMAT = `FORMAT: the app renders Markdown.
-- Open with a one or two line summary. Do not repeat the title as a heading.
-- Use "## " headings, short paragraphs (1 to 3 sentences), numbered lists for steps and "- " bullets for points. Put **bold** on key terms.
-- Put definitions, formulas, rules and memory tricks in a blockquote that starts with a bold label, for example "> **Remember:** ...".
-- Use a Markdown table when comparing things (at most 4 columns).
-- When a process or relationship is easier to see, add a diagram in a fenced block: \`\`\`flow with one chain per line using "->" (at most 8 steps), or \`\`\`mindmap with the topic on the first line and sub-topics indented by two spaces. Never use mermaid.
-- Show maths step by step in a plain fenced block in plain text (x^2 + 3x = 10). Never use LaTeX or dollar signs. No HTML, no images.
-- Finish with "## Key takeaways" (3 to 5 bullets).
-- About 350 to 700 words.`;
+const FORMAT = `FORMAT: the app renders simple Markdown. Follow these rules exactly:
+- Start with one or two plain sentences that sum up the idea. Never repeat the title.
+- Section headings use "## " only: 2 to 5 words, no bold, numbers or emojis inside them.
+- Paragraphs are 1 to 3 short sentences, separated by a blank line.
+- Steps are a flat numbered list "1.", "2.", "3." with no blank lines between steps. Under a step you may add at most two sub-points, each on its own line indented with three spaces and "- ". Never nest deeper and never number sub-points.
+- Other points use "- " bullets, one level only. Put **bold** on key terms only, never on whole sentences.
+- Put the key rule, definition or memory trick in a blockquote with a bold label, for example "> **Remember:** ...". At most two blockquotes.
+- No tables, no diagrams, no HTML, no emojis, no horizontal rules.
+- Write examples as normal sentences or a blockquote, never in a code block. Use a fenced code block only for real computer code, or maths worked line by line in plain text (x^2 + 3x = 10). Never use LaTeX or dollar signs.
+- Finish with "## Key takeaways": 3 to 5 short bullets.
+- About 300 to 600 words.`;
+
+const CODE_LANGS = /^(js|jsx|ts|tsx|javascript|typescript|python|py|java|c|cpp|c\+\+|cs|csharp|go|rust|php|ruby|kotlin|swift|sql|html|css|bash|sh|shell|json|xml|yaml|r|matlab|dart|vb|pascal|fortran|flow|mindmap)$/;
+
+function proseBlock(lines: string[]) {
+  const text = lines.join("\n");
+  const filled = lines.filter((l) => l.trim());
+  if (!filled.length) return false;
+  const words = filled.reduce((n, l) => n + l.trim().split(/\s+/).length, 0) / filled.length;
+  const symbols = (text.match(/[{}();=<>[\]^\\/_|]/g) ?? []).length / Math.max(1, text.length);
+  return words >= 4 && symbols < 0.02;
+}
+
+function tableToList(rows: string[]) {
+  const cells = (l: string) => l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+  const head = cells(rows[0]);
+  return rows.slice(2).map((r) => {
+    const c = cells(r);
+    const rest = head
+      .slice(1)
+      .map((h, k) => (c[k + 1] ? `${h}: ${c[k + 1]}` : ""))
+      .filter(Boolean)
+      .join("; ");
+    return `- **${c[0] || head[0]}**${rest ? ` - ${rest}` : ""}`;
+  });
+}
+
+const LIST_LINE = /^(\s*)(?:[-*+•–]|(\d{1,2})[.)])\s+(.*)$/;
+const indentWidth = (s: string) => s.replace(/\t/g, "    ").length;
+
+/**
+ * Cleans a model-written guide before it is stored: "## "/"### " headings only, numbered steps with at
+ * most one level of "- " sub-points, tables turned into bullets, prose "code" blocks turned into quotes,
+ * and stray HTML, LaTeX delimiters, lone symbols and unbalanced bold markers removed.
+ */
+function tidyGuide(raw: string, title: string) {
+  const norm = (s: string) => s.replace(/[#*_`>"'“”‘’.:!?]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+  const lines = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/\r/g, "")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/?[a-z][^>\n]*>/gi, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\$\$([^$]+?)\$\$/g, "$1")
+    .replace(/\$([^$\n]+?)\$/g, "$1")
+    .replace(/\\[()[\]]/g, "")
+    .split("\n");
+
+  const out: string[] = [];
+  let top: "ol" | "ul" | null = null;
+  const isListOut = () => {
+    for (let k = out.length - 1; k >= 0; k--) if (out[k].trim()) return LIST_LINE.test(out[k]);
+    return false;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/[ \t]+$/, "");
+
+    const fence = line.match(/^\s*```\s*([\w+-]*)\s*$/);
+    if (fence) {
+      const lang = fence[1].toLowerCase();
+      const body: string[] = [];
+      let j = i + 1;
+      while (j < lines.length && !/^\s*```\s*$/.test(lines[j])) body.push(lines[j++].replace(/[ \t]+$/, ""));
+      i = j;
+      top = null;
+      if (!CODE_LANGS.test(lang) && proseBlock(body)) out.push("", ...body.map((l) => (l.trim() ? `> ${l.trim()}` : ">")), "");
+      else out.push("```" + lang, ...body, "```");
+      continue;
+    }
+
+    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
+      const rows = [line];
+      let j = i + 1;
+      while (j < lines.length && lines[j].includes("|") && lines[j].trim()) rows.push(lines[j++]);
+      out.push(...tableToList(rows));
+      i = j - 1;
+      top = "ul";
+      continue;
+    }
+
+    if (!line.trim()) {
+      // Keep sub-points glued to their step: drop blank lines inside a list.
+      let j = i + 1;
+      while (j < lines.length && !lines[j].trim()) j++;
+      const next = j < lines.length ? lines[j].match(LIST_LINE) : null;
+      if (top && next && isListOut() && (indentWidth(next[1]) >= 2 || (top === "ol") === !!next[2])) continue;
+      if (out.length && out[out.length - 1] !== "") out.push("");
+      continue;
+    }
+
+    // Lone symbols and horizontal rules.
+    if (/^\s*([*_#•–-]{1,3}|([-*_])(\s*\2){2,})\s*$/.test(line)) continue;
+
+    const h = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (h) {
+      const text = h[2].replace(/^\d+[.)]\s+/, "").replace(/^\*\*(.*)\*\*$/, "$1").trim();
+      if (text) out.push("", `${h[1].length <= 2 ? "##" : "###"} ${text}`, "");
+      top = null;
+      continue;
+    }
+
+    const m = line.match(LIST_LINE);
+    if (m) {
+      const nested = indentWidth(m[1]) >= 2 && top !== null;
+      if (nested) out.push(`${top === "ol" ? "   " : "  "}- ${m[3]}`);
+      else {
+        top = m[2] ? "ol" : "ul";
+        out.push(m[2] ? `${m[2]}. ${m[3]}` : `- ${m[3]}`);
+      }
+      continue;
+    }
+
+    if (top && indentWidth(line.match(/^\s*/)![0]) >= 2) {
+      out.push(`${top === "ol" ? "   " : "  "}${line.trim()}`);
+      continue;
+    }
+    top = null;
+    out.push(line);
+  }
+
+  // Unbalanced bold markers break the rest of the line.
+  const fixed = out.map((l) => ((l.match(/\*\*/g) ?? []).length % 2 ? l.replace(/\*\*(?!.*\*\*)/, "") : l));
+  const first = fixed.findIndex((l) => l.trim());
+  if (first >= 0 && norm(fixed[first]) === norm(title)) fixed.splice(first, 1);
+  return fixed.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 
 async function detail(req: Request, admin: Admin, id: string) {
   const url = Deno.env.get("SUPABASE_URL")!;
@@ -469,12 +598,7 @@ async function detail(req: Request, admin: Admin, id: string) {
     );
   }
 
-  const md = out.text
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .replace(/\r/g, "")
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const md = tidyGuide(out.text, item.title);
   await admin
     .from("study_feed_items")
     .update({ detail_md: md, detail_model: out.model, detail_at: new Date().toISOString() })

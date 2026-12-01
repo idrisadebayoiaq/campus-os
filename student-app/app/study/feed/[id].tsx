@@ -5,6 +5,7 @@ import { Notice, PageShell, Panel, Pill } from "@/src/components/page";
 import { RichText } from "@/src/components/rich-text";
 import { AppText, Button } from "@/src/components/ui";
 import { toast } from "@/src/lib/feedback";
+import { stripLeadingTitle } from "@/src/lib/markdown";
 import {
   KIND_META,
   getStudyFeedItem,
@@ -107,22 +108,22 @@ export default function StudyFeedItemScreen() {
             <AppText size={22} weight="700">
               {item.title}
             </AppText>
-            <AppText muted size={15}>
+            <AppText muted size={15} style={{ lineHeight: 22 }}>
               {item.summary}
             </AppText>
           </View>
 
           {item.kind === "question" && item.answer ? (
             <Panel style={{ backgroundColor: colors.accentSoft }}>
-              <AppText size={12} weight="700">
+              <AppText size={12} weight="700" style={{ letterSpacing: 0.6 }}>
                 ANSWER
               </AppText>
-              <AppText size={15}>{item.answer}</AppText>
+              <RichText text={item.answer} selectable />
             </Panel>
           ) : null}
 
           {item.detail_md ? (
-            <RichText text={item.detail_md} />
+            <RichText text={stripLeadingTitle(item.detail_md, item.title)} selectable />
           ) : writing ? (
             <Panel>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>

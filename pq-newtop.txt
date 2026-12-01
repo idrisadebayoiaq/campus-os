@@ -1,0 +1,22 @@
+  // Top up the cache when this student would run short of unseen questions. A random draw costs 1 credit
+  // and brings up to 10 questions; when the cache already holds ~all of a paper, nothing is fetched.
+  const poolYear = years ? years[0] : null;
+  const expected = years
+    ? (yearRows.find((r) => r.year === years![0])?.exams[exam] ?? 0)
+    : yearRows.reduce((n, r) => n + (r.exams[exam] ?? 0), 0);
+  if (credits > MIN_CREDITS) {
+    const [have, left] = await Promise.all([
+      cachedCount(admin, exam, subject, poolYear),
+      unseen(admin, user, exam, subject, years, exclude),
+    ]);
+    const target = Math.max(count * 2, 40);
+    const saturated = expected > 0 && have >= expected * 0.9;
+    const conserve = credits < SOFT_CREDITS;
+    if (!saturated && left < target && (left < count || !conserve)) {
+      const calls = Math.min(MAX_DRAWS_PER_CALL, Math.max(1, Math.ceil((target - left) / 8)));
+      const run = Promise.all(Array.from({ length: calls }, () => guard(() => drawRandom(admin, exam, subject, poolYear), 0)));
+      // Short now: wait for the draws. Enough to answer already: top up after the response.
+      if (left < count) await run;
+      else EdgeRuntime.waitUntil(run.then(() => undefined));
+    }
+  }

@@ -763,6 +763,7 @@ export default function CbtScreen() {
       </View>
 
       <Button title="Start practice CBT" onPress={() => setSetupOpen(true)} />
+      <Button title="Real past questions" variant="secondary" onPress={() => router.push("/study/past-questions" as Href)} />
 
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Button title="Log score" variant="secondary" onPress={() => setLogOpen(true)} style={{ flex: 1 }} />

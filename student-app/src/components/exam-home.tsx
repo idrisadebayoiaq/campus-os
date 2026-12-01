@@ -34,7 +34,8 @@ const TOOLS: Tool[] = [
   { key: "tasks", title: "Tasks", icon: "checkbox-outline", href: "/study/assignments" },
   { key: "exams", title: "Exam dates", icon: "alarm-outline", href: "/study/exams" },
   { key: "focus", title: "Focus timer", icon: "timer-outline", href: "/study/focus" },
-  { key: "notes", title: "Saved notes", icon: "library-outline", href: "/study/library" },
+  { key: "library", title: "Library", icon: "library-outline", href: "/study/books" as never },
+  { key: "notes", title: "Saved notes", icon: "create-outline", href: "/study/library" },
   { key: "rooms", title: "Prep rooms", icon: "people-outline", href: "/(tabs)/community" },
   { key: "insights", title: "Insights", icon: "analytics-outline", href: "/study/insights" },
 ];
@@ -257,6 +258,21 @@ export function ExamHome() {
             <Ionicons name="chevron-forward" size={18} color={colors.heroMuted} />
           </Pressable>
         ) : null}
+
+        <Pressable onPress={() => router.push("/study/past-questions")} style={[styles.slim, { backgroundColor: colors.accentSoft }]}>
+          <View style={[styles.slimIcon, { backgroundColor: colors.accent }]}>
+            <Ionicons name="document-text" size={18} color={colors.onAccent} />
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <AppText weight="700" size={14}>
+              Past questions
+            </AppText>
+            <AppText muted size={12}>
+              Real JAMB & WAEC papers by year
+            </AppText>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </Pressable>
 
         <View style={styles.glanceRow}>
           <Pressable onPress={() => router.push("/wallet")} style={[styles.glanceCard, { backgroundColor: colors.surface }]}>

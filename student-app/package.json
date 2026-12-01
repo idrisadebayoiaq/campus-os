@@ -28,6 +28,7 @@
     "expo-notifications": "~58.1.9",
     "expo-router": "~58.0.32",
     "expo-screen-capture": "~58.0.6",
+    "expo-sms": "~58.0.3",
     "expo-speech": "~58.0.4",
     "expo-splash-screen": "^58.0.14",
     "expo-status-bar": "~58.0.5",

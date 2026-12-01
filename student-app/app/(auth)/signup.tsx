@@ -17,6 +17,7 @@ import {
 } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
 import { EXAMS } from "@/src/lib/exams";
+import { normalizePhone } from "@/src/lib/sos";
 import { useTheme } from "@/src/theme/ThemeProvider";
 import { radii } from "@/src/theme/tokens";
 
@@ -40,6 +41,7 @@ export default function SignupScreen() {
   const [lastName, setLastName] = useState("");
   const [preferredName, setPreferredName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [location, setLocation] = useState<PickedLocation | null>(null);
   const [exams, setExams] = useState<string[]>([]);
@@ -71,6 +73,10 @@ export default function SignupScreen() {
     }
     if (!EMAIL_RE.test(email.trim())) {
       setError("Enter a valid email address.");
+      return;
+    }
+    if (phone.trim() && !normalizePhone(phone)) {
+      setError("Check the phone number, or leave it empty.");
       return;
     }
     if (!longEnough || !hasNumber) {
@@ -109,6 +115,7 @@ export default function SignupScreen() {
       firstName,
       lastName,
       preferredName,
+      phone: normalizePhone(phone),
       marketing,
       location: location ? { label: location.label, lat: location.lat, lng: location.lng } : null,
       studentKind: examPrep ? "exam_prep" : "enrolled",
@@ -218,6 +225,16 @@ export default function SignupScreen() {
             placeholder={examPrep ? "you@gmail.com" : "you@school.edu.ng"}
             value={email}
             onChangeText={setEmail}
+          />
+        </Field>
+        <Field label="Phone">
+          <Input
+            autoComplete="tel"
+            keyboardType="phone-pad"
+            placeholder="Optional · 0803 123 4567"
+            value={phone}
+            onChangeText={setPhone}
+            maxLength={20}
           />
         </Field>
         <Field label="Password">
