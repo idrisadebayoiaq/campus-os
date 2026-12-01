@@ -56,6 +56,7 @@ import {
 import { AiAvatar } from "@/src/lib/ai-avatars";
 import { useAuth } from "@/src/lib/auth";
 import { liveCallIn, placeCall, type LiveCall } from "@/src/lib/calls";
+import { isEncrypted, readableRealtimeRow, withReadableBody } from "@/src/lib/chat-crypto";
 import { callAi } from "@/src/lib/community";
 import { actionSheet, notify } from "@/src/lib/feedback";
 import { setOpenConversation } from "@/src/lib/push";
@@ -324,7 +325,7 @@ export default function ChatThreadScreen() {
         .eq("id", id)
         .maybeSingle(),
       supabase
-        .from("messages")
+        .from("messages_readable")
         .select(MESSAGE_COLUMNS)
         .eq("conversation_id", id)
         .is("deleted_at", null)
@@ -345,9 +346,9 @@ export default function ChatThreadScreen() {
     setSendPolicy(conv?.send_policy === "admins" ? "admins" : "all");
     void loadExtras();
     const clearedAt = (me?.cleared_at as string | null) ?? null;
-    const msgs = ((msgsAll as ChatMessage[]) || []).filter(
-      (m) => !clearedAt || new Date(m.created_at) > new Date(clearedAt),
-    );
+    const msgs = ((msgsAll as ChatMessage[]) || [])
+      .filter((m) => !clearedAt || new Date(m.created_at) > new Date(clearedAt))
+      .map(withReadableBody);
     if (conv) {
       if (conv.kind === "ai") allowPath(`/inbox/${id}`);
       setKind(conv.kind);
@@ -500,12 +501,12 @@ export default function ChatThreadScreen() {
           filter: `conversation_id=eq.${id}`,
         },
         (payload) => {
-          const row = payload.new as ChatMessage;
-          setMessages((prev) =>
-            prev.some((m) => m.id === row.id) ? prev : [...prev, row],
+          const incoming = payload.new as ChatMessage;
+          void readableRealtimeRow(supabase, incoming, MESSAGE_COLUMNS).then((row) =>
+            setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row])),
           );
           if (user) void markConversationRead(supabase, id, user.id);
-          if (row.sender_id && row.sender_id !== user?.id) void loadPeerReads();
+          if (incoming.sender_id && incoming.sender_id !== user?.id) void loadPeerReads();
         },
       )
       .on(
@@ -533,8 +534,19 @@ export default function ChatThreadScreen() {
         },
         (payload) => {
           const row = payload.new as ChatMessage;
-          if (row.deleted_at) setMessages((prev) => prev.filter((m) => m.id !== row.id));
-          else setMessages((prev) => prev.map((m) => (m.id === row.id ? { ...m, ...row } : m)));
+          if (row.deleted_at) {
+            setMessages((prev) => prev.filter((m) => m.id !== row.id));
+          } else if (!isEncrypted(row.body)) {
+            setMessages((prev) => prev.map((m) => (m.id === row.id ? { ...m, ...row } : m)));
+          } else {
+            // Keep the text already shown (the server may just have re-encrypted it); fetch it again after an edit.
+            setMessages((prev) => prev.map((m) => (m.id === row.id ? { ...m, ...row, body: m.body } : m)));
+            if (row.edited_at) {
+              void readableRealtimeRow(supabase, row, MESSAGE_COLUMNS).then((fresh) =>
+                setMessages((prev) => prev.map((m) => (m.id === fresh.id ? { ...m, ...fresh } : m))),
+              );
+            }
+          }
         },
       )
       .on(

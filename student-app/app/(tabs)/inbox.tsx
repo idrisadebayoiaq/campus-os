@@ -104,16 +104,19 @@ export default function InboxScreen() {
 
   useEffect(() => {
     if (!user) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     const channel = liveChannel(`inbox-${user.id}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "messages" },
         () => {
-          void refresh();
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => void refresh(), 400);
         },
       )
       .subscribe();
     return () => {
+      if (timer) clearTimeout(timer);
       void supabase.removeChannel(channel);
     };
   }, [user, refresh]);

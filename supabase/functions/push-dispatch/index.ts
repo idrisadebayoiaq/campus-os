@@ -241,7 +241,7 @@ Deno.serve(async (req) => {
     };
   } else if (kind === "message" && id) {
     const { data: m } = await admin
-      .from("messages")
+      .from("messages_readable")
       .select("conversation_id, sender_id, body, message_type, created_at")
       .eq("id", id)
       .maybeSingle();

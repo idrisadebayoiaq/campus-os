@@ -364,7 +364,7 @@ Deno.serve(async (req) => {
     // ---- chats ----
     const readMessages = async (conversationId: string, since: string | null, until: string | null, limit: number) => {
       let q = admin
-        .from("messages")
+        .from("messages_readable")
         .select("sender_id, body, message_type, created_at")
         .eq("conversation_id", conversationId)
         .is("deleted_at", null)

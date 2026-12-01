@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isEncrypted, readableBody } from "@/src/lib/chat-crypto";
 import { stripMarkdown } from "@/src/lib/markdown";
 
 export type ConversationKind =
@@ -132,15 +133,16 @@ export function previewForMessage(msg: {
   message_type?: string | null;
 } | null) {
   if (!msg) return null;
+  const body = readableBody(msg.body);
   if (msg.message_type === "audio") return "Voice message";
-  if (msg.message_type === "image") return msg.body ? `Photo · ${msg.body}` : "Photo";
-  if (msg.message_type === "video") return msg.body ? `Video · ${msg.body}` : "Video";
-  if (msg.message_type === "file") return msg.body ? `File · ${msg.body}` : "File";
+  if (msg.message_type === "image") return body ? `Photo · ${body}` : "Photo";
+  if (msg.message_type === "video") return body ? `Video · ${body}` : "Video";
+  if (msg.message_type === "file") return body ? `File · ${body}` : "File";
   if (msg.message_type === "location") return "Location";
   if (msg.message_type === "contact") return "Contact";
-  if (msg.message_type === "system") return msg.body || "Update";
-  if (msg.message_type === "assistant" && msg.body) return stripMarkdown(msg.body).replace(/\s*\n+\s*/g, " ");
-  return msg.body || null;
+  if (msg.message_type === "system") return body || "Update";
+  if (msg.message_type === "assistant" && body) return stripMarkdown(body).replace(/\s*\n+\s*/g, " ");
+  return body || null;
 }
 
 const aiChatIds = new Map<string, string>();
@@ -386,7 +388,7 @@ export async function loadConversations(
 
   const { data: recentMessages } = convIds.length
     ? await supabase
-        .from("messages")
+        .from("messages_readable")
         .select("conversation_id, body, created_at, message_type, sender_id")
         .in("conversation_id", convIds)
         .is("deleted_at", null)
@@ -512,7 +514,8 @@ export async function sendTextMessage(
     .select("*")
     .single();
   if (error) throw error;
-  return data as ChatMessage;
+  const row = data as ChatMessage;
+  return isEncrypted(row.body) ? { ...row, body: input.body } : row;
 }
 
 type OutgoingAttachment = {
@@ -549,13 +552,15 @@ export async function sendMessage(
     p_forwarded: input.forwarded ?? false,
   });
   if (error) throw error;
-  return data as ChatMessage;
+  const row = data as ChatMessage;
+  return isEncrypted(row.body) ? { ...row, body: input.body ?? "" } : row;
 }
 
 export async function editMessage(supabase: SupabaseClient, messageId: string, body: string) {
   const { data, error } = await supabase.rpc("edit_message", { p_message: messageId, p_body: body });
   if (error) throw error;
-  return data as ChatMessage;
+  const row = data as ChatMessage;
+  return isEncrypted(row.body) ? { ...row, body } : row;
 }
 
 export async function hideMessage(supabase: SupabaseClient, messageId: string) {

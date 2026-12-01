@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readableBody } from "@/lib/chat-crypto";
 
 export type BizConversation = {
   id: string;
@@ -57,7 +58,7 @@ export async function loadBusinessConversations(
   const [{ data: recent }, { data: names }] = await Promise.all([
     convIds.length
       ? supabase
-          .from("messages")
+          .from("messages_readable")
           .select("conversation_id, body, created_at, message_type")
           .in("conversation_id", convIds)
           .is("deleted_at", null)
@@ -84,7 +85,7 @@ export async function loadBusinessConversations(
   for (const msg of recent || []) {
     if (!lastBy.has(msg.conversation_id)) {
       lastBy.set(msg.conversation_id, {
-        body: msg.message_type === "audio" ? "Voice message" : msg.body,
+        body: msg.message_type === "audio" ? "Voice message" : readableBody(msg.body),
         created_at: msg.created_at,
         message_type: msg.message_type || "text",
       });

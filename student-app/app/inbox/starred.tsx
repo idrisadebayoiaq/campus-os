@@ -4,6 +4,7 @@ import { ActivityIndicator, View } from "react-native";
 import { Card, Divider, InfoScreen, Row } from "@/src/components/info-parts";
 import { AppText } from "@/src/components/ui";
 import { useAuth } from "@/src/lib/auth";
+import { decryptBodies } from "@/src/lib/chat-crypto";
 import { supabase } from "@/src/lib/supabase";
 
 type Starred = { message_id: string; messages: { body: string | null; created_at: string; message_type: string; sender_id: string | null; conversation_id: string } };
@@ -24,7 +25,15 @@ export default function StarredScreen() {
         .eq("messages.conversation_id", id)
         .order("created_at", { ascending: false })
         .limit(100);
-      setRows(((data ?? []) as unknown as Starred[]).filter((r) => r.messages));
+      const starred = ((data ?? []) as unknown as Starred[]).filter((r) => r.messages);
+      setRows(
+        await decryptBodies(
+          supabase,
+          starred,
+          (r) => ({ id: r.message_id, body: r.messages.body }),
+          (r, body) => ({ ...r, messages: { ...r.messages, body } }),
+        ),
+      );
     })();
   }, [id, user]);
 

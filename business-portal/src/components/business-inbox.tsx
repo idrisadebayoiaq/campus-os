@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { isEncrypted, readableRealtimeRow, withReadableBody } from "@/lib/chat-crypto";
 import {
   conversationTitle,
   loadBusinessConversations,
@@ -16,6 +17,8 @@ type MessageRow = {
   created_at: string;
   message_type?: string | null;
 };
+
+const MESSAGE_COLUMNS = "id, body, sender_id, created_at, message_type";
 
 const KIND_LABEL: Record<string, string> = { listing: "Housing", order: "Order" };
 
@@ -78,12 +81,12 @@ export function BusinessInbox({
   async function loadMessages(conversationId: string) {
     const supabase = createClient();
     const { data } = await supabase
-      .from("messages")
-      .select("id, body, sender_id, created_at, message_type")
+      .from("messages_readable")
+      .select(MESSAGE_COLUMNS)
       .eq("conversation_id", conversationId)
       .is("deleted_at", null)
       .order("created_at", { ascending: true });
-    setMessages((data as MessageRow[]) || []);
+    setMessages(((data as MessageRow[]) || []).map(withReadableBody));
     await supabase
       .from("conversation_participants")
       .upsert(
@@ -115,8 +118,9 @@ export function BusinessInbox({
           filter: `conversation_id=eq.${activeId}`,
         },
         (payload) => {
-          const row = payload.new as MessageRow;
-          setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
+          void readableRealtimeRow(supabase, payload.new as MessageRow, MESSAGE_COLUMNS).then((row) =>
+            setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row])),
+          );
         },
       )
       .subscribe();
@@ -154,7 +158,7 @@ export function BusinessInbox({
         body,
         message_type: "text",
       })
-      .select("id, body, sender_id, created_at, message_type")
+      .select(MESSAGE_COLUMNS)
       .single();
     setSending(false);
     if (error) {
@@ -162,7 +166,9 @@ export function BusinessInbox({
       return;
     }
     if (data) {
-      setMessages((prev) => (prev.some((m) => m.id === data.id) ? prev : [...prev, data as MessageRow]));
+      const row = data as MessageRow;
+      const sent = isEncrypted(row.body) ? { ...row, body } : row;
+      setMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
       setConversations((prev) =>
         prev.map((c) => (c.id === activeId ? { ...c, lastMessage: body, updated_at: data.created_at } : c)),
       );
